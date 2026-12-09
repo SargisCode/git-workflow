@@ -1,0 +1,243 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { mainDirectory, registerCommand } from '../config/repositories.js';
+import { getCurrentBranch, getHeadCommit } from '../git/repository.js';
+import { describeChange, isStaged } from '../git/status.js';
+import { getStagedFiles, stagePaths } from '../git/staging.js';
+import { createState, saveState } from '../state/manager.js';
+import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
+import { prefixIsInside } from '../utils/paths.js';
+import {
+  analyzeWorkingTree,
+  isNestedRepository,
+  isPartiallyStaged,
+  isPending,
+} from '../workflow/area-detector.js';
+
+const CONFLICT_MARKER = /^(<{7}|>{7})(?: |$)/m;
+
+/**
+ * @typedef {object} CommandContext
+ * @property {import('../git/repository.js').Repository} repo
+ * @property {import('../config/schema.js').WorkflowConfig} config
+ * @property {'file' | 'detected'} configSource
+ * @property {ReturnType<import('../prompts/index.js').createInteractiveUi>} ui
+ * @property {ReturnType<import('../utils/logger.js').createLogger>} logger
+ */
+
+/** Unmerged files whose content still contains conflict markers. */
+async function filesWithConflictMarkers(repo, entries) {
+  const flagged = [];
+  for (const entry of entries) {
+    try {
+      const content = await readFile(path.join(repo.root, entry.path.text), 'utf8');
+      if (CONFLICT_MARKER.test(content)) flagged.push(entry.path.text);
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'EISDIR') flagged.push(entry.path.text);
+    }
+  }
+  return flagged;
+}
+
+/** Counts shown before the menu (spec: modified, untracked, deleted, renamed, already staged). */
+export function summarizeChanges(entries) {
+  const pending = entries.filter(isPending);
+  return {
+    modified: pending.filter((e) => e.kind !== 'untracked' && ['M', 'T'].includes(e.y)).length,
+    untracked: pending.filter((e) => e.kind === 'untracked').length,
+    deleted: pending.filter((e) => e.y === 'D').length,
+    conflicted: pending.filter((e) => e.kind === 'unmerged').length,
+    renamed: entries.filter((e) => e.kind === 'renamed').length,
+    staged: entries.filter(isStaged).length,
+    partiallyStaged: entries.filter(isPartiallyStaged).length,
+  };
+}
+
+/** The area containing the current directory (if it has changes), else the first with changes. */
+function pickDefault(areaCounts, prefix) {
+  const withChanges = areaCounts.filter((item) => item.count > 0);
+  const containing = withChanges.find((item) =>
+    item.area.paths.some((areaPath) => prefixIsInside(prefix, areaPath)),
+  );
+  return (containing ?? withChanges[0])?.area.name ?? 'all';
+}
+
+/**
+ * Interactive replacement for `git add .`: stage the changes of one project area.
+ *
+ * Guarantees:
+ *   - only files inside the selected area are staged: exactly the previewed list,
+ *   - changes that are already staged stay as they are; partially staged files are
+ *     left alone unless the user explicitly asks to stage their remaining changes,
+ *   - untracked nested repositories are never staged (that would create a gitlink),
+ *   - nothing is reset, stashed, discarded or overwritten,
+ *   - cancelling at any point leaves the index untouched.
+ *
+ * @param {CommandContext} context
+ * @param {{ area?: string, yes?: boolean, includePartial?: boolean }} [options]
+ */
+export async function runAdd({ repo, config, configSource, configFile, ui, logger }, options = {}) {
+  const tree = await analyzeWorkingTree(repo, config.areas);
+  const pendingAll = tree.files.filter(isPending);
+  const nestedAll = tree.files.filter(isNestedRepository);
+  const staged = tree.files.filter(isStaged);
+
+  if (configSource === 'detected') {
+    logger.info(
+      configFile
+        ? 'No project areas are configured for this repository; using areas detected from its layout. Add them with "git-workflow repo update --area NAME=PATH".'
+        : `No project areas are configured for this repository: it is not registered, so areas are detected from its layout. Register it with: ${registerCommand(mainDirectory(repo))}`,
+    );
+  }
+
+  if (pendingAll.length === 0) {
+    if (staged.length > 0) {
+      logger.info(`Nothing new to stage. ${staged.length} file(s) are already staged.`);
+      logger.hint('Next: git commit');
+    } else {
+      logger.info('Nothing to stage: the working tree is clean.');
+    }
+    for (const nested of nestedAll) {
+      logger.warn(`Skipped nested repository ${nested.path.text} (never staged automatically).`);
+    }
+    return ExitCode.OK;
+  }
+
+  const areaCounts = tree.byArea.map(({ area, files }) => ({
+    area,
+    count: files.filter(isPending).length,
+  }));
+  const unassignedCount = tree.unassigned.filter(isPending).length;
+
+  let selection = options.area;
+  if (selection !== undefined) {
+    if (selection !== 'all' && !config.areas.some((area) => area.name === selection)) {
+      const names = [...config.areas.map((area) => area.name), 'all'].join(', ');
+      throw new UsageError(`Unknown project area "${selection}".`, {
+        hint: `Available areas: ${names}.`,
+      });
+    }
+  } else {
+    ui.showChangeSummary({
+      totals: summarizeChanges(tree.files),
+      areaCounts,
+      unassignedCount,
+      stagedFiles: staged.map((entry) => entry.path.text),
+    });
+    selection = await ui.selectArea({
+      areaCounts,
+      totalCount: pendingAll.length,
+      defaultValue: pickDefault(areaCounts, repo.prefix),
+    });
+  }
+  if (selection === 'cancel') throw new UserCancelledError('Cancelled. Nothing was staged.');
+
+  const area =
+    selection === 'all' ? null : config.areas.find((candidate) => candidate.name === selection);
+  const label = area ? area.name : 'all';
+  const inTarget = area ? tree.files.filter((file) => file.areas.includes(area.name)) : tree.files;
+
+  const unmerged = inTarget.filter((entry) => entry.kind === 'unmerged');
+  const stillConflicted = await filesWithConflictMarkers(repo, unmerged);
+  if (stillConflicted.length > 0) {
+    throw new WorkflowError(
+      `${stillConflicted.length} file(s) in "${label}" still contain merge conflict markers:\n${stillConflicted.map((file) => `    ${file}`).join('\n')}`,
+      {
+        hint: 'Resolve the conflicts (remove the <<<<<<< / >>>>>>> markers), then run "git add ." again. Nothing was staged.',
+      },
+    );
+  }
+
+  const pending = inTarget.filter(isPending);
+  const partial = pending.filter(isPartiallyStaged);
+  const fresh = pending.filter((entry) => !isPartiallyStaged(entry));
+  const nested = inTarget.filter(isNestedRepository);
+  const stagedInTarget = new Set(inTarget.filter(isStaged).map((entry) => entry.path.text));
+  const stagedOutside = (await getStagedFiles(repo))
+    .map((file) => file.path.text)
+    .filter((file) => !stagedInTarget.has(file));
+
+  const branch = await getCurrentBranch(repo);
+  const head = await getHeadCommit(repo);
+  const remember = (fileCount) => {
+    try {
+      saveState(
+        repo,
+        createState({
+          repositoryId: repo.id,
+          branch,
+          head,
+          area: area ? area.name : 'all',
+          scope: area ? area.scope : null,
+          fileCount,
+        }),
+      );
+    } catch (error) {
+      logger.warn(`Could not save the area selection (${error.message}).`);
+    }
+  };
+
+  for (const entry of nested) {
+    logger.warn(
+      `Skipping nested repository ${entry.path.text}: staging it would record a gitlink. Add it deliberately as a submodule ("command git submodule add ...") if that is intended.`,
+    );
+  }
+
+  if (pending.length === 0) {
+    if (area && stagedInTarget.size > 0) {
+      logger.info(
+        `Nothing new to stage in ${label}; ${stagedInTarget.size} file(s) from it are already staged.`,
+      );
+      remember(stagedInTarget.size);
+      logger.hint('Next: git commit');
+    } else {
+      logger.info(`No changes in ${label}. Nothing was staged.`);
+    }
+    return ExitCode.OK;
+  }
+
+  const describe = (entry) => ({
+    change: entry.kind === 'unmerged' ? 'resolved' : describeChange(entry),
+    path: entry.path.text,
+  });
+  ui.showStagingPreview({
+    label,
+    paths: area ? area.paths : ['.'],
+    files: fresh.map(describe),
+    partial: partial.map(describe),
+    stagedOutside,
+  });
+
+  let toStage = fresh;
+  if (partial.length > 0) {
+    const includePartial = options.yes
+      ? Boolean(options.includePartial)
+      : await ui.choosePartialHandling({ count: partial.length });
+    if (includePartial) toStage = pending;
+    else if (partial.length > 0) {
+      logger.info(`${partial.length} partially staged file(s) are left exactly as they are.`);
+    }
+  }
+  if (toStage.length === 0) {
+    logger.info('Nothing else to stage.');
+    if (area) remember(stagedInTarget.size);
+    return ExitCode.OK;
+  }
+
+  const confirmed = options.yes ? true : await ui.confirmStaging({ label, count: toStage.length });
+  if (!confirmed) throw new UserCancelledError('Cancelled. Nothing was staged.');
+
+  await stagePaths(repo, toStage);
+
+  const count = toStage.length;
+  logger.success(`Successfully staged ${label} changes. (${count} file${count === 1 ? '' : 's'})`);
+  remember(count);
+  if (area) logger.info(`Selected scope: ${area.scope}`);
+  if (stagedOutside.length > 0) {
+    logger.warn(
+      `${stagedOutside.length} previously staged file(s) outside "${label}" are still staged; Git will commit them too.`,
+    );
+  }
+  logger.hint('Next: git commit');
+  return ExitCode.OK;
+}

@@ -1,0 +1,36 @@
+# git-workflow — example repository configuration.
+#
+# Copy to ~/.git-workflow/config/repositories/<any-name>.conf, or run "git-workflow init"
+# inside the repository to generate one. Nothing is stored inside the repository.
+
+[repository]
+	# Which repositories this file is for (one or more lines; the most specific wins):
+	#   path:<directory>          this repository and all of its linked worktrees
+	#   remote:<url>              any clone of this remote (SSH/HTTPS forms are equivalent)
+	#   root-commit:<commit id>   any repository containing this root commit
+	match = path:~/work/shop
+	match = remote:git@github.com:acme/shop.git
+
+[area "frontend"]
+	path = frontend/
+	scope = frontend
+	description = React application
+
+[area "backend"]
+	path = backend/
+	scope = api
+
+[area "ci"]
+	path = .github/
+	scope = ci
+
+# Optional overrides of the global defaults:
+# [commit]
+# 	type = feat
+# 	type = fix
+# 	type = deploy: Deployment changes
+# 	confirm = true
+# [push]
+# 	confirm = true
+# [workflow]
+# 	mode = on

@@ -1,0 +1,76 @@
+import { UsageError } from '../utils/errors.js';
+import * as area from './area.prompt.js';
+import * as commitType from './commit-type.prompt.js';
+import * as commitMessage from './commit-message.prompt.js';
+import * as pushPrompts from './push.prompt.js';
+import * as initPrompts from './init.prompt.js';
+
+/**
+ * The user interface used by the commands. Commands never call @inquirer directly, which
+ * keeps them testable with a scripted UI.
+ *
+ * @param {ReturnType<import('../utils/logger.js').createLogger>} logger
+ */
+export function createInteractiveUi(logger) {
+  const withLogger =
+    (fn) =>
+    (options = {}) =>
+      fn({ logger, ...options });
+  return {
+    showChangeSummary: withLogger(area.showChangeSummary),
+    selectArea: withLogger(area.selectArea),
+    showStagingPreview: withLogger(area.showStagingPreview),
+    choosePartialHandling: withLogger(area.choosePartialHandling),
+    confirmStaging: withLogger(area.confirmStaging),
+    showStagedAnalysis: withLogger(commitMessage.showStagedAnalysis),
+    showInconsistencies: withLogger(commitMessage.showInconsistencies),
+    reviewInconsistencies: withLogger(commitMessage.reviewInconsistencies),
+    showStagedFiles: withLogger(commitMessage.showStagedFiles),
+    selectScope: withLogger(commitMessage.selectScope),
+    selectCommitType: withLogger(commitType.selectCommitType),
+    inputDescription: withLogger(commitMessage.inputDescription),
+    showCommitPreview: withLogger(commitMessage.showCommitPreview),
+    confirmCommit: withLogger(commitMessage.confirmCommit),
+    editDraft: withLogger(commitMessage.editDraft),
+    showPushSummary: withLogger(pushPrompts.showPushSummary),
+    confirmPush: withLogger(pushPrompts.confirmPush),
+    confirmSetUpstream: withLogger(pushPrompts.confirmSetUpstream),
+    selectRemote: withLogger(pushPrompts.selectRemote),
+    showConfigProposal: withLogger(initPrompts.showConfigProposal),
+    confirmWriteConfig: withLogger(initPrompts.confirmWriteConfig),
+    confirmUnregister: withLogger(initPrompts.confirmUnregister),
+  };
+}
+
+/**
+ * UI for non-interactive use (no TTY, or --yes): previews are printed, but any question
+ * fails with the flag that answers it instead of hanging.
+ */
+export function createNonInteractiveUi(logger) {
+  const ui = createInteractiveUi(logger);
+  const missing = (what, flag) => () => {
+    throw new UsageError(`Input required: ${what}, but no interactive terminal is available.`, {
+      hint: `Run in a terminal, or pass ${flag}.`,
+    });
+  };
+  return {
+    ...ui,
+    selectArea: missing('project area', '--area <name>'),
+    choosePartialHandling: missing(
+      'partial staging choice',
+      '--yes (add --include-partial to stage them)',
+    ),
+    confirmStaging: missing('staging confirmation', '--yes'),
+    reviewInconsistencies: missing('confirmation for unexpected staged files', '--yes'),
+    selectScope: missing('commit scope', '--scope <scope> or --no-scope'),
+    selectCommitType: missing('commit type', '--type <type>'),
+    inputDescription: missing('commit description', '--message <description>'),
+    confirmCommit: missing('commit confirmation', '--yes'),
+    editDraft: missing('commit edit', '--yes'),
+    confirmPush: missing('push confirmation', '--yes'),
+    confirmSetUpstream: missing('upstream confirmation', '--yes --set-upstream'),
+    selectRemote: missing('remote', '--remote <name>'),
+    confirmWriteConfig: missing('confirmation to write the repository configuration', '--yes'),
+    confirmUnregister: missing('confirmation to remove the registration', '--yes'),
+  };
+}

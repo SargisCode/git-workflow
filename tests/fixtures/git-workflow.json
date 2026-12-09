@@ -1,0 +1,40 @@
+{
+  "areas": {
+    "frontend": {
+      "paths": ["frontend/"],
+      "scope": "frontend"
+    },
+    "backend": {
+      "paths": ["backend/"],
+      "scope": "backend"
+    },
+    "package": {
+      "paths": ["package.json", "package-lock.json"],
+      "scope": "package"
+    },
+    "docs": {
+      "paths": ["docs/"],
+      "scope": "docs"
+    }
+  },
+  "commit": {
+    "types": [
+      "feat",
+      "fix",
+      "docs",
+      "style",
+      "refactor",
+      "perf",
+      "test",
+      "build",
+      "ci",
+      "chore",
+      "revert"
+    ],
+    "suggestType": true,
+    "confirm": true
+  },
+  "push": {
+    "confirm": true
+  }
+}

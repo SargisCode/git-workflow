@@ -1,0 +1,77 @@
+# git-workflow — Zsh integration.
+#
+# Defines a `git` shell function that starts the interactive workflow for exactly:
+#
+#     git add .      git commit      git push
+#
+# Every other invocation (git add -p, git commit --amend, git push --force-with-lease,
+# git -C dir add ., ...) is passed unchanged to the real Git binary via `command git`.
+#
+# The workflow only starts when ALL of these hold:
+#   - stdin and stdout are terminals (scripts, pipes and IDEs get native Git),
+#   - the current directory is inside a Git working tree,
+#   - GIT_WORKFLOW_MODE is not "off" ("configured" mode, and the [workflow] mode
+#     setting of the global or repository configuration, are applied by the CLI, which
+#     then runs the same native Git command when the repository is not handled),
+#   - the call does not come from a Git process git-workflow itself started
+#     (GIT_WORKFLOW_ACTIVE=1), which prevents recursion.
+#
+# Native Git is always reached with `command git`, which skips shell functions and
+# aliases, so this function can never call itself.
+#
+# Bypass once:      command git add .        (or: GIT_WORKFLOW_MODE=off git add .)
+# Disable a shell:  export GIT_WORKFLOW_MODE=off
+#
+# Git completion keeps working: zsh completes the `git` function with _git.
+
+if [[ -z "${GIT_WORKFLOW_HOME:-}" ]]; then
+  GIT_WORKFLOW_HOME="${${(%):-%x}:A:h:h}"
+fi
+
+__git_workflow_should_intercept() {
+  emulate -L zsh
+  case "${GIT_WORKFLOW_MODE:-on}" in
+    off|OFF|0|false|disabled) return 1 ;;
+  esac
+  [[ "${GIT_WORKFLOW_ACTIVE:-}" == "1" ]] && return 1
+  case "$#" in
+    1) [[ "$1" == "commit" || "$1" == "push" ]] || return 1 ;;
+    2) [[ "$1" == "add" && "$2" == "." ]] || return 1 ;;
+    *) return 1 ;;
+  esac
+  if [[ "${GIT_WORKFLOW_REQUIRE_TTY:-1}" != "0" ]]; then
+    [[ -t 0 && -t 1 ]] || return 1
+  fi
+  [[ "$(command git rev-parse --is-inside-work-tree 2>/dev/null)" == "true" ]] || return 1
+  return 0
+}
+
+__git_workflow_run() {
+  emulate -L zsh
+  local node_bin="${GIT_WORKFLOW_NODE:-node}"
+  local cli="${GIT_WORKFLOW_CLI:-${GIT_WORKFLOW_HOME:-}/bin/git-workflow.js}"
+  if ! command -v "$node_bin" >/dev/null 2>&1; then
+    print -ru2 -- "git-workflow: Node.js (\"$node_bin\") was not found on PATH; nothing was done."
+    print -ru2 -- "  Use native Git with: command git $*"
+    return 127
+  fi
+  if [[ ! -f "$cli" ]]; then
+    print -ru2 -- "git-workflow: CLI not found at \"$cli\" (check GIT_WORKFLOW_HOME); nothing was done."
+    print -ru2 -- "  Use native Git with: command git $*"
+    return 127
+  fi
+  GIT_WORKFLOW_SHELL=zsh "$node_bin" "$cli" "$@"
+}
+
+# `function` keyword: an existing `git` alias cannot break this definition.
+function git {
+  if __git_workflow_should_intercept "$@"; then
+    __git_workflow_run "$@"
+  else
+    command git "$@"
+  fi
+}
+
+function git-workflow {
+  __git_workflow_run "$@"
+}

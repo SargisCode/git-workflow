@@ -1,0 +1,24 @@
+{
+  "name": "git-workflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Git Workflow: a globally installed, interactive add / commit / push with Conventional Commits.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "git-workflow": "./bin/git-workflow.js"
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "9.0.0"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}
