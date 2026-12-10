@@ -7,6 +7,9 @@ import { getStagedFiles, stagePaths } from '../git/staging.js';
 import { createState, saveState } from '../state/manager.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { prefixIsInside } from '../utils/paths.js';
+import { selectEntries, selectionLabel, toRepoPath } from '../workflow/selection.js';
+import { stageInto } from '../staging/isolated.js';
+import { routeFiles } from '../staging/router.js';
 import {
   analyzeWorkingTree,
   isNestedRepository,
@@ -109,13 +112,35 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   }));
   const unassignedCount = tree.unassigned.filter(isPending).length;
 
-  let selection = options.area;
-  if (selection !== undefined) {
-    if (selection !== 'all' && !config.areas.some((area) => area.name === selection)) {
-      const names = [...config.areas.map((area) => area.name), 'all'].join(', ');
-      throw new UsageError(`Unknown project area "${selection}".`, {
-        hint: `Available areas: ${names}.`,
-      });
+  // What to stage: one area, "all", several areas, or chosen files/directories.
+  /** @type {{ kind: 'area' | 'all' | 'selection', label: string, area?: object, areas?: object[], paths: string[], files: object[] }} */
+  let target;
+  const all = { kind: 'all', label: 'all', paths: ['.'], files: tree.files };
+  const fromSelection = (areaNames, paths) => {
+    const files = selectEntries(tree.files, { areas: areaNames, paths }, config);
+    const areas = config.areas.filter((candidate) => areaNames.includes(candidate.name));
+    if (areas.length === 1 && paths.length === 0) {
+      return { kind: 'area', label: areas[0].name, area: areas[0], paths: areas[0].paths, files };
+    }
+    return {
+      kind: 'selection',
+      label: selectionLabel({ areas: [...areaNames, ...paths], files: paths }),
+      areas,
+      paths: [...areas.flatMap((candidate) => candidate.paths), ...paths.map((entry) => entry || '.')],
+      files,
+    };
+  };
+
+  const areaOptions = options.areas ?? [];
+  const pathOptions = (options.paths ?? []).map((entry) => toRepoPath(repo, entry));
+  if (areaOptions.length > 0 || pathOptions.length > 0) {
+    if (areaOptions.includes('all')) {
+      if (areaOptions.length > 1 || pathOptions.length > 0) {
+        throw new UsageError('"--area all" cannot be combined with other areas or paths.');
+      }
+      target = all;
+    } else {
+      target = fromSelection(areaOptions, pathOptions);
     }
   } else {
     ui.showChangeSummary({
@@ -124,18 +149,39 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
       unassignedCount,
       stagedFiles: staged.map((entry) => entry.path.text),
     });
-    selection = await ui.selectArea({
+    const selection = await ui.selectArea({
       areaCounts,
       totalCount: pendingAll.length,
       defaultValue: pickDefault(areaCounts, repo.prefix),
     });
+    if (selection === 'cancel') throw new UserCancelledError('Cancelled. Nothing was staged.');
+    if (selection === 'all') target = all;
+    else if (selection === 'several') {
+      const names = await ui.selectAreas({ areaCounts: areaCounts.filter((item) => item.count > 0) });
+      if (names.length === 0) throw new UserCancelledError('No area selected. Nothing was staged.');
+      target = fromSelection(names, []);
+    } else if (selection === 'files') {
+      const picked = await ui.selectFiles({ tree, files: pendingAll });
+      if (picked.length === 0) throw new UserCancelledError('No file selected. Nothing was staged.');
+      const chosen = tree.files.filter((entry) => picked.includes(entry.path.text));
+      target = {
+        kind: 'selection',
+        label: selectionLabel({ files: picked }),
+        paths: picked,
+        files: chosen,
+        // Picking a file is an explicit request to stage it whole (also if partially staged).
+        explicit: true,
+      };
+    } else if (selection === 'hunks') {
+      return stageHunks({ repo, config, ui, logger }, pendingAll);
+    } else {
+      target = fromSelection([selection], []);
+    }
   }
-  if (selection === 'cancel') throw new UserCancelledError('Cancelled. Nothing was staged.');
 
-  const area =
-    selection === 'all' ? null : config.areas.find((candidate) => candidate.name === selection);
-  const label = area ? area.name : 'all';
-  const inTarget = area ? tree.files.filter((file) => file.areas.includes(area.name)) : tree.files;
+  const area = target.kind === 'area' ? target.area : null;
+  const label = target.label;
+  const inTarget = target.files;
 
   const unmerged = inTarget.filter((entry) => entry.kind === 'unmerged');
   const stillConflicted = await filesWithConflictMarkers(repo, unmerged);
@@ -159,6 +205,7 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
 
   const branch = await getCurrentBranch(repo);
   const head = await getHeadCommit(repo);
+  let toStageList = [];
   const remember = (fileCount) => {
     try {
       saveState(
@@ -167,9 +214,15 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
           repositoryId: repo.id,
           branch,
           head,
-          area: area ? area.name : 'all',
+          area: target.kind === 'selection' ? 'selection' : area ? area.name : 'all',
           scope: area ? area.scope : null,
           fileCount,
+          ...(target.kind === 'selection'
+            ? {
+                label,
+                paths: [...new Set([...stagedInTarget, ...toStageList.map((entry) => entry.path.text)])],
+              }
+            : {}),
         }),
       );
     } catch (error) {
@@ -184,7 +237,7 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   }
 
   if (pending.length === 0) {
-    if (area && stagedInTarget.size > 0) {
+    if (target.kind !== 'all' && stagedInTarget.size > 0) {
       logger.info(
         `Nothing new to stage in ${label}; ${stagedInTarget.size} file(s) from it are already staged.`,
       );
@@ -202,14 +255,17 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   });
   ui.showStagingPreview({
     label,
-    paths: area ? area.paths : ['.'],
+    paths: target.paths,
     files: fresh.map(describe),
     partial: partial.map(describe),
     stagedOutside,
   });
 
   let toStage = fresh;
-  if (partial.length > 0) {
+  if (partial.length > 0 && target.explicit) {
+    toStage = pending;
+    logger.info(`${partial.length} chosen file(s) were partially staged; their remaining changes are staged too.`);
+  } else if (partial.length > 0) {
     const includePartial = options.yes
       ? Boolean(options.includePartial)
       : await ui.choosePartialHandling({ count: partial.length });
@@ -220,14 +276,31 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   }
   if (toStage.length === 0) {
     logger.info('Nothing else to stage.');
-    if (area) remember(stagedInTarget.size);
+    if (target.kind !== 'all') remember(stagedInTarget.size);
     return ExitCode.OK;
   }
 
   const confirmed = options.yes ? true : await ui.confirmStaging({ label, count: toStage.length });
   if (!confirmed) throw new UserCancelledError('Cancelled. Nothing was staged.');
 
+  if (config.staging?.mode === 'isolated') {
+    // Isolated staging areas: each file goes to its component's own index; Git's shared
+    // index is not touched.
+    const groups = await routeFiles(
+      repo,
+      config,
+      toStage.map((entry) => entry.path.text),
+      { to: area ? area.name : undefined },
+    );
+    for (const [name, files] of groups) await stageInto(repo, name, files);
+    logger.success(
+      `Staged into component staging areas: ${[...groups].map(([name, files]) => `${name} (${files.length})`).join(', ')}`,
+    );
+    logger.hint('Other staging areas were not touched. Next: git commit');
+    return ExitCode.OK;
+  }
   await stagePaths(repo, toStage);
+  toStageList = toStage;
 
   const count = toStage.length;
   logger.success(`Successfully staged ${label} changes. (${count} file${count === 1 ? '' : 's'})`);
@@ -235,9 +308,66 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   if (area) logger.info(`Selected scope: ${area.scope}`);
   if (stagedOutside.length > 0) {
     logger.warn(
-      `${stagedOutside.length} previously staged file(s) outside "${label}" are still staged; Git will commit them too.`,
+      `${stagedOutside.length} previously staged file(s) outside "${label}" are still staged. "git commit" will ask whether to commit only "${label}" or everything staged.`,
     );
   }
   logger.hint('Next: git commit');
+  return ExitCode.OK;
+}
+
+/**
+ * Stage chosen hunks: the user picks modified tracked files, then Git's own interactive
+ * patch mode (`git add --patch`) asks hunk by hunk. Nothing else is staged.
+ */
+async function stageHunks({ repo, config, ui, logger }, pending) {
+  const candidates = pending.filter(
+    (entry) => (entry.kind === 'changed' || entry.kind === 'renamed') && entry.y === 'M',
+  );
+  if (candidates.length === 0) {
+    logger.info('No modified tracked files: hunks can only be chosen in files Git already tracks.');
+    logger.hint('Use "Choose files…" for new files. Nothing was staged.');
+    return ExitCode.OK;
+  }
+  const picked = await ui.selectHunkFiles({ files: candidates.map((entry) => entry.path.text) });
+  if (picked.length === 0) throw new UserCancelledError('No file selected. Nothing was staged.');
+  if (config.staging?.mode === 'isolated') {
+    const groups = await routeFiles(repo, config, picked);
+    for (const [name, files] of groups) await stageInto(repo, name, files, { patch: true });
+    logger.success(`Chose hunks into: ${[...groups.keys()].join(', ')}`);
+    logger.hint('Review with "git-workflow staged <component> --diff", then: git commit');
+    return ExitCode.OK;
+  }
+  const result = await repo.git.interactive(['--literal-pathspecs', 'add', '--patch', '--', ...picked]);
+  if (result.code !== 0) {
+    throw new WorkflowError(`"git add --patch" exited with code ${result.code}.`, {
+      hint: 'Hunks you had already accepted stay staged; check with "git diff --staged".',
+      exitCode: result.code,
+    });
+  }
+  const nowStaged = new Set((await getStagedFiles(repo)).map((file) => file.path.text));
+  const stagedPicked = picked.filter((file) => nowStaged.has(file));
+  if (stagedPicked.length === 0) {
+    logger.info('No hunk was staged.');
+    return ExitCode.OK;
+  }
+  try {
+    saveState(
+      repo,
+      createState({
+        repositoryId: repo.id,
+        branch: await getCurrentBranch(repo),
+        head: await getHeadCommit(repo),
+        area: 'selection',
+        scope: null,
+        fileCount: stagedPicked.length,
+        label: selectionLabel({ files: stagedPicked }),
+        paths: stagedPicked,
+      }),
+    );
+  } catch (error) {
+    logger.warn(`Could not save the selection (${error.message}).`);
+  }
+  logger.success(`Staged the chosen hunks of ${stagedPicked.length} file(s).`);
+  logger.hint('Review with "git diff --staged", then: git commit');
   return ExitCode.OK;
 }

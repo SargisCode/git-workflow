@@ -7,6 +7,7 @@ import {
   WORKFLOW_COMMANDS,
 } from './cli/router.js';
 import { notRegistered } from './commands/repo.js';
+import { parseShellAdd, runStage } from './commands/staging.js';
 import { mainDirectory } from './config/repositories.js';
 import { USAGE, parseArguments } from './cli/arguments.js';
 import { loadConfig } from './config/loader.js';
@@ -47,6 +48,11 @@ export async function main(argv, io = {}) {
   const stdin = io.stdin ?? process.stdin;
 
   try {
+    // "git add <paths>" from the shell integration: isolated staging areas when the
+    // repository uses them, otherwise exactly the native command.
+    if (argv[0] === 'add' && argv.length > 1 && !(argv.length === 2 && argv[1] === '.') && env.GIT_WORKFLOW_SHELL) {
+      return await shellAdd(argv, { cwd: io.cwd ?? process.cwd(), env, logger, terminal: io.terminal });
+    }
     const { command, options } = parseArguments(argv);
     if (command === 'help') {
       logger.log(USAGE.trimEnd());
@@ -61,7 +67,7 @@ export async function main(argv, io = {}) {
     if (STANDALONE_ROUTES[command])
       return await STANDALONE_ROUTES[command]({ cwd, env, logger }, options);
 
-    if (env[ACTIVE_MARKER] === '1' && WORKFLOW_COMMANDS.includes(command)) {
+    if (env[ACTIVE_MARKER] === '1' && [...WORKFLOW_COMMANDS, 'stage', 'unstage'].includes(command)) {
       throw new UsageError(
         `Recursive invocation refused: "git-workflow ${command}" was started by a Git process that git-workflow itself launched.`,
         {
@@ -98,6 +104,9 @@ export async function main(argv, io = {}) {
       // "configured" mode does not handle: registration is required.
       throw notRegistered(mainDirectory(repo), env);
     }
+    if (['stage', 'unstage', 'staged'].includes(command) && !loaded.configured) {
+      throw notRegistered(mainDirectory(repo), env);
+    }
     for (const warning of loaded.config.warnings ?? []) logger.warn(warning);
 
     return await ROUTES[command](
@@ -117,6 +126,27 @@ export async function main(argv, io = {}) {
   } catch (error) {
     return reportError(error, logger, env);
   }
+}
+
+/**
+ * "git add <args>" typed in the shell. Native Git runs unless the repository is registered,
+ * handled by the current mode, and uses isolated staging areas.
+ */
+async function shellAdd(argv, { cwd, env, logger, terminal }) {
+  const git = createGit({ cwd, env, terminal });
+  const native = async () => (await git.interactive(argv)).code;
+  if (env[ACTIVE_MARKER] === '1' || argv.includes('-h') || argv.includes('--help')) return native();
+  let repo;
+  try {
+    repo = await openRepository(git);
+  } catch {
+    return native(); // let Git report it exactly as it would
+  }
+  const loaded = await loadConfig(repo, { env });
+  const handled = loaded.mode === 'on' || (loaded.mode === 'configured' && loaded.configured);
+  if (!handled || !loaded.configured || loaded.config.staging.mode !== 'isolated') return native();
+  const options = parseShellAdd(argv.slice(1));
+  return runStage({ repo, config: loaded.config, logger }, options);
 }
 
 /**

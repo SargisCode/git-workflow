@@ -5,6 +5,7 @@ import { runDoctor } from '../commands/doctor.js';
 import { runInit } from '../commands/init.js';
 import { runPush } from '../commands/push.js';
 import { runRepo } from '../commands/repo.js';
+import { runStage, runStaged, runUnstage } from '../commands/staging.js';
 import { runStatus } from '../commands/status.js';
 
 /** Commands that need a repository and a valid configuration (file or detected). */
@@ -14,6 +15,9 @@ export const ROUTES = Object.freeze({
   push: runPush,
   status: runStatus,
   config: runConfig,
+  stage: runStage,
+  unstage: runUnstage,
+  staged: runStaged,
 });
 
 /** Commands that need a repository but must work without a configuration. */

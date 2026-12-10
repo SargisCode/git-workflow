@@ -13,6 +13,9 @@ Commands:
   init           Propose a configuration for this repository (asks first; written to
                  ~/.git-workflow/config/repositories/, never into the repository)
   repo           Register and manage repositories (see "Repository registration" below)
+  stage <path>   Isolated staging: stage paths into their component's own staging area
+  unstage        Isolated staging: unstage paths, or clear a component (--area)
+  staged         Isolated staging: list staging areas; "staged <component> [--diff]"
   status         Repository, branch, upstream and changes per project area
   config         Validate and display the active configuration
   doctor         Diagnose Node.js, Git, shell integration, hooks and conflicts
@@ -20,11 +23,17 @@ Commands:
   version        Show the version (also --version)
 
 Options for add:
-  --area <name>              Stage this area without the menu ("all" for everything)
+  --area <name>              Stage this area without the menu ("all" for everything);
+                             repeat to stage several areas
+  --path <path>              Stage this file or directory (repeatable; any path, also
+                             combined with --area). For hunks use the menu or: git add -p
   --include-partial          With --yes: also stage the rest of partially staged files
   -y, --yes                  Do not ask for confirmation
 
 Options for commit:
+      --area <name>          Commit only the staged changes of this area (repeatable)
+      --path <path>          Commit only the staged changes in this file or directory
+                             (repeatable). Other staged changes stay staged.
   -t, --type <type>          Commit type
   -m, --message <text>       Commit description (only the description)
   -s, --scope <scope>        Use this scope instead of the detected one
@@ -34,6 +43,15 @@ Options for commit:
       --body <text>          Optional body (may contain newlines)
       --footer <text>        Optional footer (e.g. "Closes #123")
   -y, --yes                  No questions: warnings are printed, the commit is created
+
+Isolated staging areas (repository setting staging.mode = isolated):
+  git add <path>... / git-workflow stage <path>...   each file goes to its component's area
+      -p, --patch            Choose hunks (git add --patch) into the component's area
+      --to <component>       Put the files into this component (files outside components)
+  git commit                 Component Commit Manager: pick ONE area, review, commit it
+  git-workflow commit --area <component> -t <type> -m <text> --yes
+  git-workflow unstage [--area <component>] [<path>...]
+  git-workflow staged [<component>] [--diff | --stat] [--json]
 
 Options for push:
   -y, --yes                  Push without the confirmation menu
@@ -74,12 +92,15 @@ const COMMON = { help: { type: 'boolean', short: 'h' } };
 const COMMAND_OPTIONS = {
   add: {
     ...COMMON,
-    area: { type: 'string' },
+    area: { type: 'string', multiple: true },
+    path: { type: 'string', multiple: true },
     'include-partial': { type: 'boolean' },
     yes: { type: 'boolean', short: 'y' },
   },
   commit: {
     ...COMMON,
+    area: { type: 'string', multiple: true },
+    path: { type: 'string', multiple: true },
     type: { type: 'string', short: 't' },
     message: { type: 'string', short: 'm' },
     scope: { type: 'string', short: 's' },
@@ -110,6 +131,9 @@ const COMMAND_OPTIONS = {
     yes: { type: 'boolean', short: 'y' },
     json: { type: 'boolean' },
   },
+  stage: { ...COMMON, patch: { type: 'boolean', short: 'p' }, to: { type: 'string' } },
+  unstage: { ...COMMON, area: { type: 'string', multiple: true } },
+  staged: { ...COMMON, diff: { type: 'boolean' }, stat: { type: 'boolean' }, json: { type: 'boolean' } },
   status: COMMON,
   config: { ...COMMON, json: { type: 'boolean' } },
   doctor: COMMON,
@@ -148,6 +172,20 @@ export function parseArguments(argv) {
 
   if (command === 'repo') return { command, options: repoOptions(values, positionals) };
 
+  if (command === 'stage' || command === 'unstage') {
+    const options = { paths: positionals, areas: values.area, patch: Boolean(values.patch), to: values.to };
+    for (const key of Object.keys(options)) if (options[key] === undefined) delete options[key];
+    return { command, options };
+  }
+  if (command === 'staged') {
+    if (positionals.length > 1) throw new UsageError('"staged" takes at most one component name.');
+    if (values.diff && values.stat) throw new UsageError('Use either --diff or --stat.');
+    return {
+      command,
+      options: { target: positionals[0], diff: Boolean(values.diff), stat: Boolean(values.stat), json: Boolean(values.json) },
+    };
+  }
+
   if (command === 'add') {
     if (positionals.length > 1 || (positionals.length === 1 && positionals[0] !== '.')) {
       throw new UsageError(
@@ -168,7 +206,8 @@ export function parseArguments(argv) {
   }
 
   const options = {
-    area: values.area,
+    areas: values.area,
+    paths: values.path,
     yes: Boolean(values.yes),
     type: values.type,
     message: values.message,

@@ -29,6 +29,8 @@ function runShell(shell, script, { cwd, env = {} } = {}) {
 }
 
 /** Source the integration, then run `command` with a stub CLI that records its argv. */
+const REAL_CLI = path.join(PACKAGE_ROOT, 'bin', 'git-workflow.js');
+
 function withIntegration(shell, cwd, command, env = {}) {
   const log = path.join(tempDir('gw-stub-'), 'calls.log');
   writeFileSync(log, '');
@@ -100,10 +102,11 @@ describe.each(SHELLS)('%s integration', (shell) => {
       'git log -1 --format=%B',
     ].join('\n');
 
-    const result = withIntegration(shell, repo.dir, script);
+    // The real CLI: "git add <args>" reaches it and, without isolated staging areas, runs
+    // exactly the native command; every other form never reaches it.
+    const result = withIntegration(shell, repo.dir, script, { GIT_WORKFLOW_CLI: REAL_CLI });
 
-    expect(result.calls).toEqual([]);
-    expect(result.status).toBe(0);
+    expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(`amended: keep  spaces  & ${process.env.HOME} literal-ish`);
     expect(repo.git(['show', '--name-only', '--format=', 'HEAD'])).toBe('frontend/my file (1).js');
     expect(repo.git(['status', '--porcelain'])).toBe(' M backend/server.js');
@@ -118,14 +121,35 @@ describe.each(SHELLS)('%s integration', (shell) => {
       shell,
       repo.dir,
       'git add -- "a b.txt" "*.nomatch" 2>/dev/null; git diff --cached --name-only',
+      { GIT_WORKFLOW_CLI: REAL_CLI },
     );
     expect(result.stdout.trim()).toBe('');
     const ok = withIntegration(
       shell,
       repo.dir,
       'git add -- "a b.txt"; git diff --cached --name-only',
+      { GIT_WORKFLOW_CLI: REAL_CLI },
     );
     expect(ok.stdout.trim()).toBe('a b.txt');
+  });
+
+  it('sends "git add <args>" (for isolated staging) and the three workflow forms to the CLI, nothing else', () => {
+    const repo = createRepo();
+    const result = withIntegration(
+      shell,
+      repo.dir,
+      [
+        'git add -- "x y.js"',
+        'git add -p web',
+        'git add .',
+        'git add',
+        'git -C . add web',
+        'git commit -m x',
+        'git status --short',
+        'git stage web',
+      ].join('; '),
+    );
+    expect(result.calls).toEqual([['add', '--', 'x y.js'], ['add', '-p', 'web'], ['add', '.']]);
   });
 
   it('intercepts in repositories without a configuration (configuration is optional)', () => {

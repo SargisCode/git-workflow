@@ -89,6 +89,7 @@ describe('git commit — scope from the index', () => {
     repo.write('backend/auth.js', '2\n');
     repo.git(['add', 'frontend', 'backend']);
     const ui = commitUi({
+      reviewInconsistencies: 'continue',
       selectScope: 'frontend',
       selectCommitType: 'feat',
       inputDescription: 'add user authentication',
@@ -97,6 +98,11 @@ describe('git commit — scope from the index', () => {
     const result = await run(['commit'], { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
+    // Several areas staged: the user is first asked what to commit (here: everything).
+    expect(ui.called('reviewInconsistencies')[0].options.groups.map((g) => g.label)).toEqual([
+      'frontend',
+      'backend',
+    ]);
     const { options } = ui.called('selectScope')[0];
     expect(options.kind).toBe('multiple');
     expect(options.candidates.map((area) => area.name)).toEqual(['backend', 'frontend']);
@@ -109,7 +115,12 @@ describe('git commit — scope from the index', () => {
     repo.write('backend/server.js', '2\n');
     repo.write('README.md', '2\n');
     repo.git(['add', 'backend/server.js', 'README.md']);
-    const ui = commitUi({ selectScope: 'backend', selectCommitType: 'fix', inputDescription: 'x' });
+    const ui = commitUi({
+      reviewInconsistencies: 'continue',
+      selectScope: 'backend',
+      selectCommitType: 'fix',
+      inputDescription: 'x',
+    });
 
     await run(['commit'], { cwd: repo.dir, ui });
 
@@ -492,14 +503,23 @@ describe('git commit — staging inconsistencies', () => {
     repo.write('frontend/app.js', 'x\n');
     repo.git(['add', 'frontend/app.js']);
     repo.git(['switch', '-q', '-c', 'feature/other']);
-    const ui = commitUi({ selectScope: 'backend', selectCommitType: 'fix', inputDescription: 'x' });
+    const ui = commitUi({
+      reviewInconsistencies: 'continue',
+      selectScope: 'backend',
+      selectCommitType: 'fix',
+      inputDescription: 'x',
+    });
 
     const result = await run(['commit'], { cwd: repo.dir, ui });
 
     expect(result.output).toContain(
       'Previous "git add ." selection not used: The area was selected on branch "main"',
     );
-    expect(ui.called('reviewInconsistencies')).toEqual([]);
+    // The stale selection is not used: the prompt lists the staged areas instead.
+    expect(ui.called('reviewInconsistencies')[0].options).toMatchObject({
+      selectedArea: null,
+      outside: [],
+    });
   });
 });
 

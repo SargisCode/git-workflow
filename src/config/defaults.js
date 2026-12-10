@@ -20,6 +20,13 @@ export const DEFAULT_COMMIT_TYPES = Object.freeze(Object.keys(COMMIT_TYPE_DESCRI
 
 /** Defaults for every optional setting. */
 export const DEFAULT_SETTINGS = Object.freeze({
+  staging: Object.freeze({
+    /**
+     * shared:   one staging area (Git's index), as in plain Git.
+     * isolated: one independent staging area per project area (component).
+     */
+    mode: 'shared',
+  }),
   commit: Object.freeze({
     /** Suggest a likely type from the staged files and branch name. */
     suggestType: true,

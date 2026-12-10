@@ -9,7 +9,7 @@ import {
 } from './defaults.js';
 
 const AREA_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const TOP_LEVEL_KEYS = ['$schema', 'areas', 'commit', 'push', 'state', 'commitTypes'];
+const TOP_LEVEL_KEYS = ['$schema', 'areas', 'commit', 'push', 'state', 'staging', 'commitTypes'];
 const AREA_KEYS = ['paths', 'scope', 'description'];
 
 const isPlainObject = (value) =>
@@ -181,6 +181,8 @@ const positiveNumber = (value) =>
     ? null
     : 'must be a positive number';
 const boolean = (value) => (typeof value === 'boolean' ? null : 'must be true or false');
+const stagingMode = (value) =>
+  value === 'shared' || value === 'isolated' ? null : 'must be "shared" or "isolated"';
 
 /**
  * Validate a parsed configuration object and fill in defaults.
@@ -222,6 +224,7 @@ export function validateConfig(raw, { source = 'configuration' } = {}) {
     },
     push: validateSection(raw.push, 'push', { confirm: boolean }, problems),
     state: validateSection(raw.state, 'state', { ttlHours: positiveNumber }, problems),
+    staging: validateSection(raw.staging, 'staging', { mode: stagingMode }, problems),
   };
 
   const scopes = new Map();

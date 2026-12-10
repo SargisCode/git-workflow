@@ -214,5 +214,7 @@ export function createGit({ cwd = process.cwd(), env = process.env, binary, term
     interactive,
     /** Same executor, different working directory. */
     at: (directory) => createGit({ cwd: directory, env, binary: gitBinary, terminal }),
+    /** Same executor with extra environment variables (e.g. GIT_INDEX_FILE). */
+    withEnv: (extra) => createGit({ cwd, env: { ...env, ...extra }, binary: gitBinary, terminal }),
   };
 }

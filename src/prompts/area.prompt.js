@@ -1,4 +1,5 @@
-import { select } from '@inquirer/prompts';
+import { checkbox, select, Separator } from '@inquirer/prompts';
+import { describeChange } from '../git/status.js';
 import { renderBox } from '../utils/box.js';
 import { confirmYesNo } from './confirmation.prompt.js';
 
@@ -63,6 +64,22 @@ export async function selectArea({ logger, areaCounts, totalCount, defaultValue 
       value: 'all',
       description: 'Everything in the repository (git add .)',
     },
+    new Separator(),
+    {
+      name: 'Several areas…',
+      value: 'several',
+      description: 'Pick any combination of areas',
+    },
+    {
+      name: 'Choose files…',
+      value: 'files',
+      description: 'Pick individual files from any directory',
+    },
+    {
+      name: 'Choose changes (hunks)…',
+      value: 'hunks',
+      description: 'Pick files, then stage chosen hunks with git add --patch',
+    },
     { name: 'cancel', value: 'cancel', description: 'Leave the index unchanged' },
   );
   return select({
@@ -70,6 +87,62 @@ export async function selectArea({ logger, areaCounts, totalCount, defaultValue 
     choices,
     default: defaultValue,
     pageSize: Math.min(choices.length, 15),
+    loop: false,
+  });
+}
+
+/** Checkbox of areas with changes. @returns {Promise<string[]>} area names */
+export function selectAreas({ logger, areaCounts }) {
+  const width = Math.max(8, ...areaCounts.map((item) => item.area.name.length));
+  return checkbox({
+    message: 'Areas to stage (space: toggle, enter: confirm):',
+    choices: areaCounts.map(({ area, count }) => ({
+      name: `${area.name.padEnd(width)}  ${logger.style('dim', plural(count, 'file'))}`,
+      short: area.name,
+      value: area.name,
+    })),
+    pageSize: Math.min(areaCounts.length, 15),
+    loop: false,
+  });
+}
+
+/**
+ * Checkbox of changed files, grouped by area. @returns {Promise<string[]>} path.text values
+ */
+export function selectFiles({ logger, tree, files }) {
+  const pending = new Set(files.map((entry) => entry.path.text));
+  const seen = new Set();
+  const choices = [];
+  const add = (label, entries) => {
+    const fresh = entries.filter((entry) => pending.has(entry.path.text) && !seen.has(entry.path.text));
+    if (fresh.length === 0) return;
+    choices.push(new Separator(logger.style('bold', `── ${label}`)));
+    for (const entry of fresh) {
+      seen.add(entry.path.text);
+      const partial = entry.x !== '.' && entry.x !== '?' && entry.y !== '.' && entry.kind !== 'untracked';
+      choices.push({
+        name: `${describeChange(entry).padEnd(9)} ${entry.path.text}${partial ? logger.style('yellow', '  (partially staged: the rest is staged too)') : ''}`,
+        short: entry.path.text,
+        value: entry.path.text,
+      });
+    }
+  };
+  for (const group of tree.byArea) add(group.area.name, group.files);
+  add('outside every area', tree.unassigned);
+  return checkbox({
+    message: 'Files to stage (space: toggle, a: all, enter: confirm):',
+    choices,
+    pageSize: Math.min(choices.length, 20),
+    loop: false,
+  });
+}
+
+/** Checkbox of modified tracked files for hunk staging. @returns {Promise<string[]>} */
+export function selectHunkFiles({ files }) {
+  return checkbox({
+    message: 'Files to choose hunks from (space: toggle, enter: confirm):',
+    choices: files.map((file) => ({ name: file, value: file })),
+    pageSize: Math.min(files.length, 20),
     loop: false,
   });
 }

@@ -1,4 +1,4 @@
-import { editor, input, select, Separator } from '@inquirer/prompts';
+import { checkbox, editor, input, select, Separator } from '@inquirer/prompts';
 import { normalizeDescription, validateScope } from '../workflow/commit-builder.js';
 import { UserCancelledError } from '../utils/errors.js';
 import { renderBox } from '../utils/box.js';
@@ -38,8 +38,13 @@ export function showStagedAnalysis({ logger, analysis }) {
   logger.log(renderBox('Create Git Commit', lines));
 }
 
-function inconsistencyLines(logger, { selectedArea, outside, partial }) {
+function inconsistencyLines(logger, { selectedArea, outside, partial, groups = [] }) {
   const lines = [];
+  if (outside.length === 0 && groups.length > 1) {
+    lines.push('The staging area contains changes from several parts of the repository:', '');
+    for (const group of groups) lines.push(`  ${group.label}: ${plural(group.count, 'file')}`);
+    lines.push('');
+  }
   if (outside.length > 0) {
     lines.push(
       `You selected: ${logger.style('bold', selectedArea)}`,
@@ -60,7 +65,9 @@ function inconsistencyLines(logger, { selectedArea, outside, partial }) {
     if (partial.length > 12) lines.push(`  … and ${partial.length - 12} more`);
     lines.push('');
   }
-  lines.push('Git commits all staged changes, not only the latest selection.');
+  if (outside.length > 0 || groups.length > 1) {
+    lines.push('Git commits everything that is staged, unless you choose a part of it below.');
+  }
   return lines;
 }
 
@@ -69,16 +76,63 @@ export function showInconsistencies({ logger, ...details }) {
   logger.log(renderBox('Warning', inconsistencyLines(logger, details)));
 }
 
-/** @returns {Promise<'review' | 'continue' | 'cancel'>} */
+/**
+ * What to commit when the index holds more than the latest selection, or several areas.
+ * @returns {Promise<'only-last' | 'choose' | 'continue' | 'review' | 'cancel'>}
+ */
 export async function reviewInconsistencies({ logger, ...details }) {
   showInconsistencies({ logger, ...details });
-  return select({
-    message: 'Continue?',
-    choices: [
-      { name: 'Review staged changes', value: 'review' },
-      { name: 'Continue', value: 'continue' },
-      { name: 'Cancel (unstage with "git restore --staged <file>" and retry)', value: 'cancel' },
-    ],
+  const { selectedArea, outside, groups = [], total, lastCount } = details;
+  const mixed = outside.length > 0 || groups.length > 1;
+  const choices = [];
+  if (outside.length > 0 && lastCount > 0) {
+    choices.push({
+      name: `Commit only "${selectedArea}" (${plural(lastCount, 'file')}); the other ${plural(outside.length, 'file')} stay staged`,
+      value: 'only-last',
+    });
+  }
+  if (mixed) choices.push({ name: 'Choose what to commit…', value: 'choose' });
+  choices.push(
+    {
+      name: mixed && total ? `Commit everything staged (${plural(total, 'file')})` : 'Continue',
+      value: 'continue',
+    },
+    { name: 'Review staged changes', value: 'review' },
+    { name: 'Cancel (nothing is committed; the index is unchanged)', value: 'cancel' },
+  );
+  return select({ message: 'What do you want to commit?', choices, loop: false });
+}
+
+/**
+ * Pick the staged files to commit, grouped by area. Unselected files stay staged.
+ * @returns {Promise<string[]>} Paths (path.text) of the files to commit.
+ */
+export async function selectCommitFiles({ logger, analysis, preselected = [] }) {
+  const checked = new Set(preselected);
+  const choices = [];
+  const seen = new Set();
+  const add = (label, files) => {
+    const fresh = files.filter((file) => !seen.has(file.path.text));
+    if (fresh.length === 0) return;
+    choices.push(new Separator(logger.style('bold', `── ${label}`)));
+    for (const file of fresh) {
+      seen.add(file.path.text);
+      const from = file.originalPath ? `${file.originalPath.text} → ` : '';
+      choices.push({
+        name: `${(STATUS[file.status] ?? file.status).padEnd(9)} ${from}${file.path.text}`,
+        short: file.path.text,
+        value: file.path.text,
+        checked: checked.has(file.path.text),
+      });
+    }
+  };
+  for (const group of analysis.present) add(group.area.name, group.files);
+  add('outside every area', analysis.unassigned);
+  return checkbox({
+    message: 'Files to commit (space: toggle, a: all, i: invert, enter: confirm):',
+    choices,
+    pageSize: Math.min(choices.length, 20),
+    loop: false,
   });
 }
 

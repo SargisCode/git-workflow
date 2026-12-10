@@ -64,6 +64,8 @@ export function createState(fields, now = new Date()) {
     area: fields.area,
     scope: fields.scope ?? null,
     fileCount: fields.fileCount ?? 0,
+    // Optional: the exact files of the selection (several areas, picked files or hunks).
+    ...(fields.paths ? { paths: fields.paths, label: fields.label ?? null } : {}),
     createdAt: now.toISOString(),
   };
 }

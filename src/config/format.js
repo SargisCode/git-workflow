@@ -157,11 +157,14 @@ export function entriesToSettings(entries, { file, kind }) {
     } else if (name === 'state') {
       if (field === 'ttlhours') section('state').ttlHours = toNumber(value);
       else unknown('ttlHours');
+    } else if (name === 'staging') {
+      if (field === 'mode') section('staging').mode = value === null ? value : value.toLowerCase();
+      else unknown('mode');
     } else {
       unknown(
         kind === 'global'
-          ? 'sections [commit], [push], [state], [workflow]'
-          : 'sections [repository], [area "name"], [commit], [push], [state], [workflow]',
+          ? 'sections [commit], [push], [state], [staging], [workflow]'
+          : 'sections [repository], [area "name"], [commit], [push], [state], [staging], [workflow]',
       );
     }
   }
@@ -187,7 +190,7 @@ export function entriesToSettings(entries, { file, kind }) {
  */
 export function mergeSettings(global, repository) {
   const merged = { ...global, ...repository };
-  for (const name of ['commit', 'push', 'state']) {
+  for (const name of ['commit', 'push', 'state', 'staging']) {
     if (global[name] || repository[name]) merged[name] = { ...global[name], ...repository[name] };
   }
   return merged;
@@ -230,6 +233,7 @@ export function formatRepositoryConfig({ matches, settings, comment }) {
   if (commitLines.length) lines.push('[commit]', ...commitLines);
   if (settings.push?.confirm !== undefined) lines.push('[push]', `\tconfirm = ${settings.push.confirm}`);
   if (settings.state?.ttlHours !== undefined) lines.push('[state]', `\tttlHours = ${settings.state.ttlHours}`);
+  if (settings.staging?.mode !== undefined) lines.push('[staging]', `\tmode = ${settings.staging.mode}`);
   if (settings.workflow?.mode !== undefined) lines.push('[workflow]', `\tmode = ${settings.workflow.mode}`);
   return `${lines.join('\n')}\n`;
 }

@@ -33,6 +33,7 @@ Git configuration. When Git's state is ambiguous it asks; it never guesses.
 3. [Installation](#3-installation)
 4. [Configuration](#4-configuration)
 5. [Workflow](#5-workflow)
+   - [Isolated staging areas (one per component)](#isolated-staging-areas-one-per-component)
 6. [Commands](#6-commands)
 7. [Conventional Commits](#7-conventional-commits)
 8. [Shell integration](#8-shell-integration)
@@ -410,7 +411,29 @@ the question or pass `--include-partial`.
 - Ignored files stay ignored.
 
 **The selection is saved.** The chosen area goes into `~/.git-workflow/state/`, one file
-per worktree, never into the repository. The commit step uses it only for warnings.
+per worktree, never into the repository. `git commit` uses it to offer committing only
+this latest selection (see [Committing part of what is staged](#committing-part-of-what-is-staged)).
+
+#### Staging any combination: areas, files, hunks
+
+Below the areas, the menu offers:
+
+| Entry                      | Stages                                                            |
+| -------------------------- | ----------------------------------------------------------------- |
+| `Several areas…`           | Any combination of areas (checkbox)                               |
+| `Choose files…`            | Individual files from any directory, grouped by area (checkbox)   |
+| `Choose changes (hunks)…`  | Pick modified files, then Git's own `git add --patch` asks hunk by hunk |
+
+Without the menu: `--area` can be repeated, and `--path` stages any file or directory
+(repeatable, relative to the current directory, names with spaces are fine):
+
+```bash
+git-workflow add . --area docker --area infrastructure --yes
+git-workflow add . --path "docs/my notes.md" --path config.yaml --yes
+```
+
+Native Git keeps working for everything else, since only the exact `git add .` is
+intercepted: `git add <paths>`, `git add -p`, `git add -i`.
 
 ### `git commit`
 
@@ -505,6 +528,49 @@ The suggestion is deterministic and does not use AI. The first rule that applies
 The suggested type appears first in the menu, marked "(suggested)". It is only a default:
 any type can be chosen, and **custom** lets you type your own.
 
+#### Committing part of what is staged
+
+Git keeps **one** staging area (the index) per working tree, and `git commit` records all of
+it. Staging `frontend/` and, later, `infrastructure/` therefore puts both in the next commit.
+That is Git working as designed, not a malfunction.
+
+`git commit` lets you commit only part of the index; the rest **stays staged** for a later
+commit. When the index holds more than your latest `git add .` selection, or changes from
+several areas, it asks:
+
+```text
+? What do you want to commit?
+❯ Commit only "infrastructure" (1 file); the other 1 file stay staged
+  Choose what to commit…               (checkbox of the staged files, by area)
+  Commit everything staged (2 files)
+  Review staged changes
+  Cancel
+```
+
+Without the menu, select with `--area` and `--path` (both repeatable, combinable):
+
+```bash
+git-workflow commit --area backend -t fix -m "token refresh" --yes
+git-workflow commit --path "docs/my notes.md" -t docs -m "notes" --yes
+git-workflow commit --area docker --path .github --path config.yaml -t build -m "pipeline" --yes
+```
+
+How it works: a temporary index is built from `HEAD` plus the selected entries of the real
+index, and a normal `git commit` runs with `GIT_INDEX_FILE` pointing at it. This is the same
+mechanism Git uses for `git commit --only`, with one important difference: the files are
+committed **as staged**, not as they are in the working tree. So:
+
+- hunks staged with `git add -p` are committed as staged; their unstaged hunks are not;
+- the real index is never modified: unselected files stay staged with the same content;
+- unstaged and untracked changes are never touched; nothing is reset, stashed or unstaged;
+- a rename is committed whole when either of its paths is selected;
+- hooks and signing run as usual. If a hook re-adds files (a formatter, for example), the
+  commit contains its changes and the index is updated to match, so nothing appears undone;
+- the temporary index lives in the system temp directory and is deleted afterwards.
+
+Check the result with `git show --stat` and `git diff HEAD^ HEAD`; `git diff --staged`
+shows what is still waiting.
+
 #### Description and message editing
 
 You type only the description. These inputs are refused:
@@ -573,10 +639,145 @@ the flag that is needed:
 ```bash
 git-workflow add . --area backend --yes
 git-workflow commit --type fix --message "authentication endpoint path" --yes
+git-workflow commit --area backend --type fix --message "only the backend part" --yes
 git-workflow commit -t feat -m "new login" --breaking --breaking-description "v1 removed" \
   --body $'First line\nSecond line' --footer "Closes #42" --yes
 git-workflow push --yes
 ```
+
+### Isolated staging areas (one per component)
+
+By default a repository has **one** staging area (Git's index), as in plain Git. With
+`staging.mode = isolated`, every component (project area) gets **its own, independent
+staging area**. Staging or committing one component never changes another one's staged
+changes, and `git commit` opens a **Component Commit Manager** where you pick exactly one
+component to commit. Everything stays in one repository, one branch, one normal history.
+
+#### Setup
+
+```bash
+git-workflow repo register ~/work/shop                      # if not registered yet
+git-workflow repo update ~/work/shop --set staging.mode=isolated
+```
+
+Components are the repository's areas; add or change them at any time without touching
+the program:
+
+```bash
+git-workflow repo update --area front=front/ --area back=back/ --area infra=infra/ --area docks=docks/
+git-workflow repo update --area shared=package.json,.github/,scripts/ --scope shared=repo
+```
+
+which is stored as:
+
+```ini
+[area "front"]
+	path = front/
+[area "shared"]
+	path = package.json
+	path = .github/
+	scope = repo
+[staging]
+	mode = isolated
+```
+
+**Files outside every component** (root `README.md`, monorepo scripts, ...) are never
+routed silently. Either give them a component (as `shared` above), or name one when
+staging: `git add --to docs README.md`. A file that matches two components needs `--to`
+too. When any file cannot be assigned, nothing at all is staged.
+
+#### Staging
+
+```bash
+git add front/                  # → front's staging area
+git add back/ infra/            # → back's and infra's areas (each file to its own)
+git add -p back/src/auth.ts     # chosen hunks → back's area
+git add --to docs README.md     # a file outside the components
+git add .                       # the usual menu; the choice goes to its component(s)
+git-workflow stage <path>...    # the same without the shell integration
+```
+
+In such a repository, the shell integration sends `git add <paths>` to git-workflow. In
+other repositories it runs exactly the native command. Forms that cannot be honoured per
+component (`-A`, `-u`, `-i`, `-N`, ...) are refused; `command git add ...` still stages
+into Git's shared index when you really want that.
+
+#### Committing: the Component Commit Manager
+
+```text
+╭──────────────────────────────────────────────╮
+│           COMPONENT COMMIT MANAGER           │
+├──────────────────────────────────────────────┤
+│  Available staging areas:                    │
+│    [1] back      2 staged files              │
+│    [2] docks     No staged changes           │
+│    [3] front     2 staged files              │
+│    [4] infra     1 staged file               │
+╰──────────────────────────────────────────────╯
+? Select a component to commit:
+```
+
+`git commit` then shows the chosen component's staged files with line counts (and, on
+request, the full diff), asks for the type and description, shows the Conventional Commit
+preview, and commits **only that staging area**. The scope is the component's scope.
+Without a terminal: `git-workflow commit --area back -t feat -m "user endpoints" --yes`.
+
+#### Inspecting and unstaging
+
+```bash
+git-workflow staged                    # every area: staged files, or OUT OF DATE / UNREADABLE
+git-workflow staged back               # back's staged files and its index file
+git-workflow staged back --diff        # the staged patch (--stat for a summary)
+git-workflow staged --json
+git-workflow unstage back/src/auth.ts  # remove from whichever area has it
+git-workflow unstage --area infra      # clear one area
+```
+
+Unstaging never touches the working tree. Native `git status`, `git diff --staged`,
+`git restore --staged` and IDEs only see Git's shared index, not the component areas.
+
+#### How it works
+
+Each area is a real Git index file, used through `GIT_INDEX_FILE`, so staging is plain
+`git add` / `git add -p` and every Git rule (renames, deletions, modes, untracked files,
+`.gitignore`) applies unchanged. The files live outside the repository:
+
+```text
+~/.git-workflow/state/staging/<worktree id>/<component>.index   the area's index
+~/.git-workflow/state/staging/<worktree id>/<component>.json    the HEAD tree it is based on
+```
+
+- **HEAD synchronization.** An area holds "base tree + its staged changes". When HEAD moves
+  (another component's commit, a native commit, a pull, a branch switch), the area is
+  re-based onto the new HEAD before use: each staged change is carried over. When HEAD
+  changed the same path differently, the area is reported **out of date** for that path
+  and left untouched; drop the path with `unstage` and stage it again.
+- **Commit.** `git commit` runs normally, so hooks, `commit.gpgsign`, `commit-msg` and
+  `post-commit` all apply, with `GIT_INDEX_FILE` pointing at a temporary copy of the
+  re-based area. The tree is therefore HEAD plus exactly that component's changes, and the
+  parent is the current HEAD. Only after success is the area cleared. The other areas'
+  index files are not written by the commit.
+- **Git's shared index** (`.git/index`) is updated for the committed paths only where it
+  still matched the old HEAD, so a native `git status` shows no phantom "staged undo".
+  Changes you staged there with native Git are kept and reported.
+- **Concurrency.** Staging and committing take a per-worktree lock
+  (`…/<worktree id>/.lock`); a second git-workflow process refuses instead of interleaving.
+  A lock left by a process that no longer exists is taken over.
+- **Refusals.** No component commit while a merge, rebase, cherry-pick, revert or `am` is
+  in progress (Git would add extra parents): finish it with native Git first. The areas are
+  kept. An area with unreadable metadata or objects removed by `git gc` is reported and
+  never committed; the other areas keep working.
+
+#### Recovery
+
+| Situation | What to do |
+| --- | --- |
+| `OUT OF DATE` for a path | `git-workflow unstage --area <c> <path>`, then stage it again |
+| `UNREADABLE` metadata | The index is kept: `GIT_INDEX_FILE=<index file> git diff --cached HEAD` shows what it holds; re-stage, then `git-workflow unstage --area <c>` |
+| Missing objects after `git gc` | Re-stage the files (`git add <path>`); the content is taken from the working tree again |
+| Stale lock after a crash | Removed automatically; otherwise delete `…/staging/<worktree id>/.lock` when no git-workflow runs |
+| Move a component's staged changes to Git's index | `GIT_INDEX_FILE=<index file> git diff --cached HEAD --binary \| command git apply --cached` |
+| Turn the feature off | `git-workflow repo update --set staging.mode=shared` (stored areas are kept, not deleted) |
 
 ## 6. Commands
 
@@ -586,6 +787,9 @@ git-workflow commit       detect scope from the index, build a Conventional Comm
 git-workflow push         show destination and ahead/behind, push after confirmation
 git-workflow init         propose a repository file (in ~/.git-workflow) and ask first
 git-workflow repo ...     register | list | show | update | unregister repositories
+git-workflow stage <path> isolated staging: stage into the path's component area (-p, --to)
+git-workflow unstage      isolated staging: unstage paths, or clear an area (--area)
+git-workflow staged       isolated staging: list areas, or one area's files (--diff, --stat)
 git-workflow status       branch, upstream, and staged/unstaged/untracked per area
 git-workflow config       show the matching files, mode and settings (--json)
 git-workflow doctor       diagnose Node.js, Git, shell integration, hooks, conflicts
@@ -786,6 +990,24 @@ unset -f git git-workflow                     # or open a new terminal
   is set). Git's `core.editor` is not used. The inline alternative takes a single paragraph.
 - **Submodules.** A submodule whose only change is dirty content inside it cannot be staged
   from the parent repository, so it is not offered.
+- **Partial commits and hooks.** If a hook changes a file that you also re-staged in
+  another terminal while the commit was running, your staged version is kept; the hook's
+  version is only in the commit.
+- **Isolated staging areas.**
+  - One component per commit; to combine components, commit them one after another.
+  - Native `git status`, `git diff --staged`, `git restore --staged` and IDE commit dialogs
+    see only Git's shared index, not the component areas (use `git-workflow staged`).
+  - `git gc` does not know the area index files. Content staged only there and older than
+    `gc.pruneExpire` (two weeks by default) can be pruned; git-workflow detects this and
+    asks you to re-stage, but cannot bring the content back.
+  - A rename between two components (e.g. `front/a` → `back/a`) is two changes: the
+    deletion is staged and committed with `front`, the addition with `back`.
+  - Another program committing at the very moment a component commit runs: Git has no
+    "expected parent" check for `git commit`. git-workflow detects it afterwards and warns.
+  - In such repositories every interactive `git add <paths>` starts Node.js (about 0.1 s).
+- **Other Git clients.** IDE commit dialogs and native `git commit -- <paths>` commit the
+  working-tree content of those paths, not their staged content. Use `git commit` (the
+  workflow) or `git-workflow commit --path` to commit exactly what is staged.
 
 ## 13. Architecture
 
@@ -793,7 +1015,9 @@ unset -f git git-workflow                     # or open a new terminal
 bin/git-workflow.js          Node version check, signal handling, exit code
 src/index.js                 argument parsing → routing → error reporting
 src/cli/                     arguments.js (parseArgs, usage), router.js
-src/commands/                add, commit, push, init, repo, status, config, doctor
+src/commands/                add, commit, push, init, repo, staging, status, config, doctor
+src/staging/                 isolated.js (per-component index files, HEAD sync, commit,
+                             lock), router.js (which component a file belongs to)
 src/workflow/                pure logic: area-detector, scope-resolver,
                              commit-suggester, commit-builder
 src/git/                     executor (spawn, no shell, absolute binary), repository,

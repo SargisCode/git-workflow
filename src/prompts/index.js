@@ -4,6 +4,7 @@ import * as commitType from './commit-type.prompt.js';
 import * as commitMessage from './commit-message.prompt.js';
 import * as pushPrompts from './push.prompt.js';
 import * as initPrompts from './init.prompt.js';
+import * as componentPrompts from './component.prompt.js';
 
 /**
  * The user interface used by the commands. Commands never call @inquirer directly, which
@@ -19,6 +20,9 @@ export function createInteractiveUi(logger) {
   return {
     showChangeSummary: withLogger(area.showChangeSummary),
     selectArea: withLogger(area.selectArea),
+    selectAreas: withLogger(area.selectAreas),
+    selectFiles: withLogger(area.selectFiles),
+    selectHunkFiles: withLogger(area.selectHunkFiles),
     showStagingPreview: withLogger(area.showStagingPreview),
     choosePartialHandling: withLogger(area.choosePartialHandling),
     confirmStaging: withLogger(area.confirmStaging),
@@ -27,6 +31,10 @@ export function createInteractiveUi(logger) {
     reviewInconsistencies: withLogger(commitMessage.reviewInconsistencies),
     showStagedFiles: withLogger(commitMessage.showStagedFiles),
     selectScope: withLogger(commitMessage.selectScope),
+    selectComponent: withLogger(componentPrompts.selectComponent),
+    reviewComponent: withLogger(componentPrompts.reviewComponent),
+    showComponentReview: withLogger(componentPrompts.showComponentReview),
+    selectCommitFiles: withLogger(commitMessage.selectCommitFiles),
     selectCommitType: withLogger(commitType.selectCommitType),
     inputDescription: withLogger(commitMessage.inputDescription),
     showCommitPreview: withLogger(commitMessage.showCommitPreview),
@@ -55,13 +63,22 @@ export function createNonInteractiveUi(logger) {
   };
   return {
     ...ui,
-    selectArea: missing('project area', '--area <name>'),
+    selectArea: missing('project area', '--area <name> or --path <path>'),
+    selectAreas: missing('project areas', '--area <name> (repeatable)'),
+    selectFiles: missing('files', '--path <path> (repeatable)'),
+    selectHunkFiles: missing('files for hunk selection', 'a terminal (or use: git add -p <file>)'),
     choosePartialHandling: missing(
       'partial staging choice',
       '--yes (add --include-partial to stage them)',
     ),
     confirmStaging: missing('staging confirmation', '--yes'),
-    reviewInconsistencies: missing('confirmation for unexpected staged files', '--yes'),
+    reviewInconsistencies: missing(
+      'a choice of what to commit',
+      '--area <name> / --path <path> to commit part of the index, or --yes to commit everything staged',
+    ),
+    selectCommitFiles: missing('files to commit', '--area <name> or --path <path>'),
+    selectComponent: missing('component to commit', '--area <component>'),
+    reviewComponent: missing('confirmation of the component commit', '--yes'),
     selectScope: missing('commit scope', '--scope <scope> or --no-scope'),
     selectCommitType: missing('commit type', '--type <type>'),
     inputDescription: missing('commit description', '--message <description>'),

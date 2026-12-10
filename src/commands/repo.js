@@ -44,6 +44,7 @@ const SETTINGS = Object.freeze({
   'push.confirm': 'push.confirm',
   'state.ttlhours': 'state.ttlHours',
   'workflow.mode': 'workflow.mode',
+  'staging.mode': 'staging.mode',
 });
 
 const nameOf = (file) => path.basename(file, '.conf');

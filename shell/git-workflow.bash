@@ -4,7 +4,12 @@
 #
 #     git add .      git commit      git push
 #
-# Every other invocation (git add -p, git commit --amend, git push --force-with-lease,
+# and, for repositories with isolated staging areas (staging.mode = isolated), for
+#
+#     git add <path>...    git add -p <path>...
+#
+# (the CLI runs exactly the native command when the repository does not use them).
+# Every other invocation (git commit --amend, git push --force-with-lease,
 # git -C dir add ., ...) is passed unchanged to the real Git binary via `command git`.
 #
 # The workflow only starts when ALL of these hold:
@@ -37,8 +42,9 @@ __git_workflow_should_intercept() {
   [ "${GIT_WORKFLOW_ACTIVE:-}" = "1" ] && return 1
   case "$#" in
     1) [ "$1" = "commit" ] || [ "$1" = "push" ] || return 1 ;;
-    2) [ "$1" = "add" ] && [ "$2" = "." ] || return 1 ;;
-    *) return 1 ;;
+    # "git add <anything>": the CLI runs native Git unless the repository uses
+    # isolated staging areas (then each path goes to its component's staging area).
+    *) [ "$1" = "add" ] || return 1 ;;
   esac
   if [ "${GIT_WORKFLOW_REQUIRE_TTY:-1}" != "0" ]; then
     [ -t 0 ] && [ -t 1 ] || return 1

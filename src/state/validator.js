@@ -62,6 +62,12 @@ export function validateState(loaded, { repositoryId, branch, head, config, now 
   }
 
   if (state.area === 'all') return { valid: true, state, area: null, scope: null };
+  if (state.area === 'selection') {
+    if (!Array.isArray(state.paths) || !state.paths.every((entry) => typeof entry === 'string')) {
+      return invalid('corrupt', 'The saved selection is malformed.');
+    }
+    return { valid: true, state, area: null, scope: null, paths: state.paths };
+  }
 
   const area = config.areas.find((candidate) => candidate.name === state.area);
   if (!area) {
