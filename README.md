@@ -63,6 +63,8 @@ Git configuration. When Git's state is ambiguous it asks; it never guesses.
 ### `git push`
 
 - Shows the branch, remote, upstream and ahead/behind counts.
+- When the unpushed commits belong to several components, asks which component to push and
+  lists every earlier commit that Git must publish with it.
 - A diverged branch is explained and never pushed.
 - Pushing waits for your confirmation.
 
@@ -635,6 +637,70 @@ printed.
 **The tool never fetches**, because fetching changes remote-tracking refs. Run `git fetch`
 first if you want fresh counts.
 
+#### Pushing one component at a time
+
+When the unpushed commits belong to more than one component, `git push` asks which one to
+push. Components are listed in configuration order, never in commit order, and nothing is
+pre-selected:
+
+```text
+? What do you want to push?
+❯ front  (2 unpushed commits)
+  back   (1 unpushed commit)
+  infra  (1 unpushed commit)
+  Cancel (nothing is pushed)
+```
+
+**What Git can and cannot do.** All components share one branch, so its history is one
+chain of commits. Git publishes a commit by moving the remote branch to it, and a branch
+always contains everything before that commit. A commit therefore **cannot be pushed
+without the unpushed commits before it**. git-workflow never reorders, rebases or
+rewrites commits to get around this. Instead it pushes the branch **up to the selected
+component's last unpushed commit**, and tells you exactly which earlier commits of other
+components go with it:
+
+```text
+A --- B --- C --- D --- E        A: on the remote   B, E: front   C: back   D: infra
+
+push infra   →  publishes B, C, D   (B and C are listed as dependencies; E stays local)
+push back    →  publishes B, C      (B is a dependency; D and E stay local)
+push front   →  publishes B ... E   (its last commit is E)
+```
+
+```text
+│  Selected component: infra                                             │
+│  Commits to push:                                                      │
+│    - infra: 1 commit                                                   │
+│  Additional dependent commits (they come first in the branch history,  │
+│  so Git must publish them too; they become available on origin/main):  │
+│    - front: 1 commit                                                   │
+│    - back: 1 commit                                                    │
+│  Stays unpushed: front (1)                                             │
+? Proceed with push?
+❯ Yes, push all required commits (3)
+  Cancel
+```
+
+The menu shows, for each component, whether it can be pushed on its own or which earlier
+commits it would publish. To keep components independently pushable, push each one soon
+after committing it, or commit components in the order you intend to push them.
+
+- **Which commits belong to a component:** every commit that changes a file under the
+  component's configured paths, matched by Git like `git add` and `git commit` do. A
+  commit changing several components counts for each and is marked as shared. Merge
+  commits, empty commits and commits changing files outside every component are listed as
+  `(other commits)`.
+- **"Unpushed"** means not on the push destination (`@{push}` / upstream) as of the last
+  fetch. Without an upstream, it means not on any branch of the chosen remote; after the
+  push, the new remote branch becomes the upstream.
+- **The push** is `git push <remote> <commit>:refs/heads/<branch>`: a normal fast-forward
+  push. Hooks run, nothing is forced, and a remote that moved on rejects it.
+- **No menu** when the choice would not change anything: all commits belong to one
+  component, or every component's last commit is the same one, such as a single commit
+  touching all of them. The usual confirmation is shown instead.
+- **Without a terminal:** `git-workflow push --yes --area infra` (dependencies are
+  printed), or `--all` to push every commit. `--yes` alone never pushes several components.
+
 ### Non-interactive use
 
 Without a terminal, every question needs a flag. When a flag is missing, the error names
@@ -646,7 +712,8 @@ git-workflow commit --type fix --message "authentication endpoint path" --yes
 git-workflow commit --area backend --type fix --message "only the backend part" --yes
 git-workflow commit -t feat -m "new login" --breaking --breaking-description "v1 removed" \
   --body $'First line\nSecond line' --footer "Closes #42" --yes
-git-workflow push --yes
+git-workflow push --yes --area backend   # one component (+ the commits before it)
+git-workflow push --yes --all            # every unpushed commit
 ```
 
 ### Isolated staging areas (one per component)
@@ -784,7 +851,7 @@ Each area is a real Git index file, used through `GIT_INDEX_FILE`, so staging is
 ```text
 git-workflow add [.]      choose an area, preview, stage
 git-workflow commit       detect scope from the index, build a Conventional Commit
-git-workflow push         show destination and ahead/behind, push after confirmation
+git-workflow push         pick a component, show what is published, push after confirmation
 git-workflow init         propose a repository file (in ~/.git-workflow) and ask first
 git-workflow repo ...     register | list | show | update | unregister repositories
 git-workflow stage <path> isolated staging: stage into the path's component area (-p, --to)

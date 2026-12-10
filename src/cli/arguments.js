@@ -9,7 +9,7 @@ commands start it:   git add .    git commit    git push
 Commands:
   add [.]        Choose a project area, preview, and stage only its changes
   commit         Inspect the index, detect the scope, build a Conventional Commit
-  push           Show the destination and ahead/behind state, push after confirmation
+  push           Pick a component with unpushed commits, show what is published, push
   init           Propose a configuration for this repository (asks first; written to
                  ~/.git-workflow/config/repositories/, never into the repository)
   repo           Register and manage repositories (see "Repository registration" below)
@@ -57,6 +57,9 @@ Options for push:
   -y, --yes                  Push without the confirmation menu
       --set-upstream         With --yes: allow setting the upstream for a new branch
       --remote <name>        Remote for a branch without upstream
+      --area <component>     Push this component's unpushed commits (and the earlier
+                             commits they depend on, which are listed); later ones stay
+      --all                  Push every unpushed commit (no component menu)
 
 Options for init:  -y, --yes   Write the proposal without asking
 Options for config: --json     Print the normalized configuration as JSON
@@ -116,6 +119,8 @@ const COMMAND_OPTIONS = {
     yes: { type: 'boolean', short: 'y' },
     'set-upstream': { type: 'boolean' },
     remote: { type: 'string' },
+    area: { type: 'string', multiple: true },
+    all: { type: 'boolean' },
   },
   init: { ...COMMON, yes: { type: 'boolean', short: 'y' } },
   repo: {
@@ -221,6 +226,7 @@ export function parseArguments(argv) {
     includePartial: Boolean(values['include-partial']),
     json: Boolean(values.json),
     remote: values.remote,
+    all: Boolean(values.all),
   };
   for (const key of Object.keys(options)) if (options[key] === undefined) delete options[key];
   return { command, options };

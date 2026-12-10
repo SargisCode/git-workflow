@@ -111,7 +111,7 @@ describe('git push — with an upstream', () => {
     commitChange(repo, 'frontend/app.js', 'feat(frontend): second');
     const ui = scriptedUi({ confirmPush: true });
 
-    await run(['push'], { cwd: repo.dir, ui });
+    await run(['push', '--all'], { cwd: repo.dir, ui });
 
     expect(ui.called('showPushSummary')[0].options).toMatchObject({ ahead: 2, behind: 0 });
     expect(git(remote, ['rev-parse', 'main'])).toBe(repo.head());

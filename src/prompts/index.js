@@ -42,6 +42,9 @@ export function createInteractiveUi(logger) {
     confirmPush: withLogger(pushPrompts.confirmPush),
     confirmSetUpstream: withLogger(pushPrompts.confirmSetUpstream),
     selectRemote: withLogger(pushPrompts.selectRemote),
+    selectPushComponent: withLogger(pushPrompts.selectPushComponent),
+    showComponentPushPlan: withLogger(pushPrompts.showComponentPushPlan),
+    confirmComponentPush: withLogger(pushPrompts.confirmComponentPush),
     showConfigProposal: withLogger(initPrompts.showConfigProposal),
     confirmWriteConfig: withLogger(initPrompts.confirmWriteConfig),
     confirmUnregister: withLogger(initPrompts.confirmUnregister),
@@ -81,6 +84,8 @@ export function createNonInteractiveUi(logger) {
     confirmPush: missing('push confirmation', '--yes'),
     confirmSetUpstream: missing('upstream confirmation', '--yes --set-upstream'),
     selectRemote: missing('remote', '--remote <name>'),
+    selectPushComponent: missing('component to push', '--area <component> (or --all for every commit)'),
+    confirmComponentPush: missing('push confirmation', '--yes'),
     confirmWriteConfig: missing('confirmation to write the repository configuration', '--yes'),
     confirmUnregister: missing('confirmation to remove the registration', '--yes'),
   };

@@ -16,6 +16,65 @@ import {
   resolveDefaultRemote,
 } from '../git/remote.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
+import { describeGroups, countGroups, listUnpushedCommits, planPush, pushChoices } from '../workflow/push-plan.js';
+
+/**
+ * Component push: when the unpushed commits belong to more than one component (or
+ * --area is given), let the user pick ONE component and publish exactly the commits that
+ * Git needs for it: that component's commits plus every earlier unpushed commit (its
+ * ancestors), which are listed and confirmed explicitly. Later commits stay unpushed.
+ *
+ * @returns {Promise<null | { plan: ReturnType<typeof planPush>, remaining: string }>}
+ *   null: not applicable (no components, one group only, or --all): use the plain push.
+ */
+async function chooseComponentPush({ repo, config, ui, logger }, { exclude, destination, options }) {
+  if (options.all || config.areas.length === 0) return null;
+  const commits = await listUnpushedCommits(repo, config, exclude);
+  const choices = pushChoices(commits, config);
+  const wanted = options.areas ?? [];
+  if (wanted.length > 1) {
+    throw new UsageError('Push one component at a time (one --area).', {
+      hint: 'Each push publishes one component and the commits before it.',
+    });
+  }
+  // A menu only when the choice changes what is published: if every component's last
+  // commit is the same one (a single component, or one commit touching them all, such as
+  // the first commit of a new branch), all choices would push the same commits.
+  if (wanted.length === 0 && new Set(choices.map((choice) => choice.tip)).size <= 1) return null;
+
+  if (wanted.length === 0 && options.yes) {
+    throw new UsageError(
+      `The unpushed commits belong to ${choices.length} components (${choices.map((c) => c.label).join(', ')}); choose one.`,
+      { hint: 'Pass --area <component> to push one component (and the commits it depends on), or --all to push every commit.' },
+    );
+  }
+  const key = wanted[0] ?? (await ui.selectPushComponent({ components: choices }));
+  if (key === 'cancel') throw new UserCancelledError('Push cancelled. Nothing was pushed.');
+  const plan = planPush(commits, key);
+  if (!plan) {
+    const known = config.areas.some((area) => area.name === key);
+    throw new UsageError(
+      known ? `"${key}" has no unpushed commits; nothing was pushed.` : `Unknown component "${key}".`,
+      { hint: choices.length ? `Components with unpushed commits: ${describeGroups(choices)}.` : undefined },
+    );
+  }
+  const remaining = describeGroups(countGroups(plan.remaining, config));
+  ui.showComponentPushPlan({ plan, destination, remaining });
+  const mustAsk = !options.yes && (config.push.confirm || plan.dependencies.length > 0 || !wanted.length);
+  if (mustAsk && !(await ui.confirmComponentPush({ dependencies: plan.dependencies.length > 0, count: plan.published.length }))) {
+    throw new UserCancelledError('Push cancelled. Nothing was pushed.');
+  }
+  if (options.yes && plan.dependencies.length) {
+    logger.warn(`Also publishing ${plan.dependencies.length} dependent commit(s): ${plan.dependencyGroups.map((g) => `${g.label} (${g.count})`).join(', ')}.`);
+  }
+  return { plan, remaining };
+}
+
+/** "refs/remotes/<remote>/<branch>" of @{upstream} / @{push}, or null. */
+async function trackingRef(repo, which) {
+  const result = await repo.git.run(['rev-parse', '--symbolic-full-name', which]);
+  return result.code === 0 ? result.stdout.trim() || null : null;
+}
 
 /**
  * Interactive replacement for a bare `git push`.
@@ -54,6 +113,9 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
   const shouldConfirm = config.push.confirm && !options.yes;
   let args;
   let destination;
+  /** Set when one component was chosen; the push then moves the branch to its last commit. */
+  let selection = null;
+  let trackAfterPush = null;
 
   if (upstream) {
     const remote =
@@ -96,10 +158,24 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
       }
       return ExitCode.OK;
     }
-    if (shouldConfirm && !(await ui.confirmPush({ destination }))) {
-      throw new UserCancelledError('Push cancelled. Nothing was pushed.');
+    const ref = await trackingRef(repo, destination === upstream ? '@{upstream}' : '@{push}');
+    const prefix = `refs/remotes/${remote}/`;
+    selection = ref
+      ? await chooseComponentPush({ repo, config, ui, logger }, { exclude: [ref], destination, options })
+      : null;
+    if (selection) {
+      if (!ref.startsWith(prefix)) {
+        throw new WorkflowError(`Cannot tell which branch of "${remote}" ${destination} is; nothing was pushed.`, {
+          hint: 'Push everything with "git-workflow push --all", or use native "command git push".',
+        });
+      }
+      args = [remote, `${selection.plan.tip.sha}:refs/heads/${ref.slice(prefix.length)}`];
+    } else {
+      if (shouldConfirm && !(await ui.confirmPush({ destination }))) {
+        throw new UserCancelledError('Push cancelled. Nothing was pushed.');
+      }
+      args = [];
     }
-    args = [];
   } else {
     const resolved = await resolveDefaultRemote(repo, branch, remotes);
     let remote = options.remote ?? (resolved.ambiguous ? null : resolved.remote);
@@ -111,6 +187,11 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
     if (!remote)
       remote = await ui.selectRemote({ remotes, defaultValue: resolved.remote ?? remotes[0] });
     destination = `${remote}/${branch}`;
+    selection = await chooseComponentPush({ repo, config, ui, logger }, {
+      exclude: [`--remotes=${remote}`],
+      destination,
+      options,
+    });
 
     ui.showPushSummary({
       branch,
@@ -137,7 +218,13 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
       throw new UserCancelledError(
         'Push cancelled. Nothing was pushed and no upstream was configured.',
       );
-    args = ['--set-upstream', remote, 'HEAD'];
+    if (selection) {
+      // "--set-upstream" needs a branch as source; set the tracking after the push instead.
+      args = [remote, `${selection.plan.tip.sha}:refs/heads/${branch}`];
+      trackAfterPush = `${remote}/${branch}`;
+    } else {
+      args = ['--set-upstream', remote, 'HEAD'];
+    }
   }
 
   const result = await push(repo, args);
@@ -145,6 +232,19 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
     const failure = classifyPushFailure(result.stderr);
     throw new WorkflowError(failure.message, { hint: failure.hint, exitCode: result.code });
   }
-  logger.success(`Pushed "${branch}" to ${destination}.`);
+  if (!selection) {
+    logger.success(`Pushed "${branch}" to ${destination}.`);
+    return ExitCode.OK;
+  }
+  if (trackAfterPush) {
+    const tracked = await repo.git.run(['branch', `--set-upstream-to=${trackAfterPush}`, branch]);
+    if (tracked.code !== 0) logger.warn(`Pushed, but the upstream could not be set: ${tracked.stderr.trim()}`);
+  }
+  const { plan, remaining } = selection;
+  const extra = plan.dependencies.length
+    ? ` together with the ${plan.dependencies.length} commit(s) it depends on: ${plan.dependencyGroups.map((g) => `${g.label} (${g.count})`).join(', ')}`
+    : '';
+  logger.success(`Pushed ${plan.label} (${plan.own.length} commit(s))${extra} to ${destination}; it is now at ${plan.tip.short}.`);
+  logger.info(remaining ? `Still unpushed: ${remaining}. Run "git push" again to choose the next one.` : 'Nothing is left to push.');
   return ExitCode.OK;
 }

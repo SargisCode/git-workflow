@@ -269,7 +269,7 @@ describe('repositories stay untouched', () => {
     expect((await run(['add', '.', '--area', 'web', '--yes'], { cwd: dir })).code).toBe(0);
     const commit = await run(['commit', '--type', 'feat', '--message', 'add page', '--yes'], { cwd: dir });
     expect(commit.code).toBe(0);
-    expect((await run(['push', '--yes', '--set-upstream'], { cwd: dir })).code).toBe(0);
+    expect((await run(['push', '--yes', '--all', '--set-upstream'], { cwd: dir })).code).toBe(0);
 
     expect(git(dir, ['log', '-1', '--format=%s'])).toBe('feat(web): add page');
     expect(git(remote, ['rev-parse', 'main'])).toBe(git(dir, ['rev-parse', 'HEAD']));
