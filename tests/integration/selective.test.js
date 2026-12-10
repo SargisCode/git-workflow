@@ -80,16 +80,16 @@ describe('independent commits from a shared index', () => {
     expect(repo.staged()).toEqual(['M\tfrontend/app.js', 'M\tinfrastructure/main.tf']);
   });
 
-  it('2. stage A, later stage B: "git commit" offers only B, and A is committed separately later', async () => {
+  it('2. stage A, later stage B: "git commit" lists both, the developer picks B, then A', async () => {
     const repo = makeRepo();
     repo.write('frontend/app.js', 'app 2\n');
     repo.write('infrastructure/main.tf', 'resource 2\n');
     expect((await run(['add', '.', '--area', 'frontend', '--yes'], { cwd: repo.dir })).code).toBe(0);
     const later = await run(['add', '.', '--area', 'infrastructure', '--yes'], { cwd: repo.dir });
-    expect(later.output).toContain('"git commit" will ask whether to commit only "infrastructure"');
+    expect(later.output).toContain('"git commit" will ask which component to commit; the others stay staged');
 
     const ui = scriptedUi({
-      reviewInconsistencies: 'only-last',
+      selectComponent: 'infrastructure',
       selectCommitType: 'feat',
       inputDescription: 'add bucket',
       confirmCommit: 'yes',
@@ -97,8 +97,8 @@ describe('independent commits from a shared index', () => {
     const first = await run(['commit'], { cwd: repo.dir, ui });
 
     expect(first.code, first.output).toBe(0);
-    const offered = ui.called('reviewInconsistencies')[0].options;
-    expect(offered).toMatchObject({ selectedArea: 'infrastructure', outside: ['frontend/app.js'], lastCount: 1 });
+    const offered = ui.called('selectComponent')[0].options.components.map((component) => component.name);
+    expect(offered).toEqual(['frontend', 'infrastructure']); // configuration order, nothing pre-picked
     expect(lastCommitFiles(repo)).toEqual(['infrastructure/main.tf']);
     expect(repo.lastMessage()).toBe('feat(infra): add bucket');
     expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
@@ -273,28 +273,6 @@ describe('selective commit edge cases', () => {
     expect(repo.index()).toBe(index);
   });
 
-  it('lets the user pick files to commit interactively', async () => {
-    const repo = makeRepo();
-    repo.write('frontend/app.js', 'app 2\n');
-    repo.write('frontend/styles.css', 'body { x }\n');
-    repo.write('docker/Dockerfile', 'FROM node:26\n');
-    repo.git(['add', 'frontend', 'docker']);
-
-    const ui = scriptedUi({
-      reviewInconsistencies: 'choose',
-      selectCommitFiles: () => ['frontend/styles.css', 'docker/Dockerfile'],
-      selectScope: null,
-      selectCommitType: 'style',
-      inputDescription: 'tidy',
-      confirmCommit: 'yes',
-    });
-    const result = await run(['commit'], { cwd: repo.dir, ui });
-
-    expect(result.code, result.output).toBe(0);
-    expect(lastCommitFiles(repo)).toEqual(['docker/Dockerfile', 'frontend/styles.css']);
-    expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
-  });
-
   it('asks instead of guessing without a terminal, and rejects selections that match nothing', async () => {
     const repo = makeRepo();
     repo.write('frontend/app.js', 'app 2\n');
@@ -314,7 +292,7 @@ describe('selective commit edge cases', () => {
     const outside = await run([...COMMIT, '--path', '/etc'], { cwd: repo.dir });
 
     expect(noTerminal.code).toBe(2);
-    expect(noTerminal.output).toContain('--area <name> / --path <path>');
+    expect(noTerminal.output).toContain('--area <component>');
     expect(nothing.output).toContain('No staged changes match');
     expect(unknown.output).toContain('Unknown project area "nope"');
     expect(outside.output).toContain('outside the repository');
@@ -371,11 +349,16 @@ describe('independent staging of any directory, file or area combination', () =>
     ]);
     expect(repo.git(['diff', '--name-only']).split('\n').sort()).toEqual(['backend/server.js', 'frontend/app.js']);
 
-    // The latest selection is remembered: commit offers exactly those two files.
-    const ui = scriptedUi({ reviewInconsistencies: 'only-last', selectScope: null, selectCommitType: 'docs', inputDescription: 'x', confirmCommit: 'yes' });
+    // "git commit" lists every staged component; the developer picks one.
+    const ui = scriptedUi({ selectComponent: 'docs', selectCommitType: 'docs', inputDescription: 'x', confirmCommit: 'yes' });
     await run(['commit'], { cwd: repo.dir, ui });
-    expect(ui.called('reviewInconsistencies')[0].options.selectedArea).toBe('docs/my notes.md + config.yaml');
-    expect(lastCommitFiles(repo)).toEqual(['config.yaml', 'docs/my notes.md']);
+    expect(ui.called('selectComponent')[0].options.components.map((c) => c.name)).toEqual([
+      'infrastructure',
+      'docker',
+      'docs',
+      'config',
+    ]);
+    expect(lastCommitFiles(repo)).toEqual(['docs/my notes.md']);
   });
 
   it('stages files picked from the menu, including the rest of a partially staged file only when picked', async () => {

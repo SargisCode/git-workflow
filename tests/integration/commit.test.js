@@ -89,20 +89,15 @@ describe('git commit — scope from the index', () => {
     repo.write('backend/auth.js', '2\n');
     repo.git(['add', 'frontend', 'backend']);
     const ui = commitUi({
-      reviewInconsistencies: 'continue',
       selectScope: 'frontend',
       selectCommitType: 'feat',
       inputDescription: 'add user authentication',
     });
 
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    // Two components combined on purpose: the scope is asked, never guessed.
+    const result = await run(['commit', '--area', 'frontend', '--area', 'backend'], { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
-    // Several areas staged: the user is first asked what to commit (here: everything).
-    expect(ui.called('reviewInconsistencies')[0].options.groups.map((g) => g.label)).toEqual([
-      'frontend',
-      'backend',
-    ]);
     const { options } = ui.called('selectScope')[0];
     expect(options.kind).toBe('multiple');
     expect(options.candidates.map((area) => area.name)).toEqual(['backend', 'frontend']);
@@ -116,13 +111,12 @@ describe('git commit — scope from the index', () => {
     repo.write('README.md', '2\n');
     repo.git(['add', 'backend/server.js', 'README.md']);
     const ui = commitUi({
-      reviewInconsistencies: 'continue',
       selectScope: 'backend',
       selectCommitType: 'fix',
       inputDescription: 'x',
     });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run(['commit', '--path', 'backend/server.js', '--path', 'README.md'], { cwd: repo.dir, ui });
 
     expect(ui.called('selectScope')[0].options).toMatchObject({
       kind: 'multiple',
@@ -438,31 +432,82 @@ describe('git commit — message', () => {
 });
 
 describe('git commit — staging inconsistencies', () => {
-  it('warns about staged files outside the area chosen in "git add ." and allows a review', async () => {
-    const repo = await stagedBackend();
-    repo.write('frontend/app.js', 'also staged\n');
-    repo.git(['add', 'frontend/app.js']);
-    const ui = commitUi({
-      reviewInconsistencies: ['review', 'continue'],
-      selectScope: 'backend',
-      selectCommitType: 'feat',
-      inputDescription: 'x',
-    });
+  it('lists every staged component in configuration order, never the last "git add" first', async () => {
+    const repo = createRepo();
+    repo.write('frontend/app.js', '2\n');
+    repo.write('backend/server.js', '2\n');
+    repo.write('docs/guide.md', '2\n');
+    // Staged in this order; "docs" is the most recent "git add".
+    for (const area of ['backend', 'frontend', 'docs']) {
+      await run(['add', '.', '--area', area, '--yes'], { cwd: repo.dir });
+    }
 
+    const ui = commitUi({ selectComponent: 'frontend', selectCommitType: 'feat', inputDescription: 'x' });
     const result = await run(['commit'], { cwd: repo.dir, ui });
 
-    expect(result.code).toBe(0);
-    expect(ui.called('reviewInconsistencies')[0].options).toMatchObject({
-      selectedArea: 'backend',
-      outside: ['frontend/app.js'],
-      partial: [],
-    });
-    const review = ui.called('showStagedFiles')[0].options;
-    expect(review.files.map((f) => f.path.text).sort()).toEqual([
-      'backend/server.js',
-      'frontend/app.js',
+    expect(result.code, result.output).toBe(0);
+    const offered = ui.called('selectComponent')[0].options;
+    expect(offered.components.map((c) => [c.name, c.count])).toEqual([
+      ['frontend', 1],
+      ['backend', 1],
+      ['docs', 1],
     ]);
-    expect(ui.called('selectScope')[0].options.kind).toBe('multiple');
+    expect(offered).not.toHaveProperty('defaultValue');
+    expect(ui.called('reviewInconsistencies')).toEqual([]);
+    expect(repo.git(['show', '--name-only', '--format=', 'HEAD'])).toBe('frontend/app.js');
+    expect(repo.lastMessage()).toBe('feat(frontend): x');
+    expect(repo.staged()).toEqual(['M\tbackend/server.js', 'M\tdocs/guide.md']);
+
+    // Next time only the components still staged are offered; the developer picks the order.
+    const next = commitUi({ selectComponent: 'docs', selectCommitType: 'docs', inputDescription: 'y' });
+    await run(['commit'], { cwd: repo.dir, ui: next });
+    expect(next.called('selectComponent')[0].options.components.map((c) => c.name)).toEqual(['backend', 'docs']);
+    expect(repo.git(['show', '--name-only', '--format=', 'HEAD'])).toBe('docs/guide.md');
+    expect(repo.staged()).toEqual(['M\tbackend/server.js']);
+
+    // One component left: it is committed without a menu.
+    const last = commitUi({ selectCommitType: 'fix', inputDescription: 'z' });
+    await run(['commit'], { cwd: repo.dir, ui: last });
+    expect(last.called('selectComponent')).toEqual([]);
+    expect(repo.lastMessage()).toBe('fix(backend): z');
+    expect(repo.staged()).toEqual([]);
+  });
+
+  it('Cancel in the component menu commits nothing and changes nothing', async () => {
+    const repo = createRepo();
+    repo.write('frontend/app.js', '2\n');
+    repo.write('backend/server.js', '2\n');
+    repo.write('docs/guide.md', 'unstaged\n');
+    repo.write('notes.txt', 'untracked\n');
+    repo.git(['add', 'frontend', 'backend']);
+    const head = repo.head();
+    const index = repo.index();
+    const status = repo.git(['status', '--porcelain', '--untracked-files=all']);
+
+    const result = await run(['commit'], { cwd: repo.dir, ui: scriptedUi({ selectComponent: 'cancel' }) });
+
+    expect(result.code).toBe(3);
+    expect(repo.head()).toBe(head);
+    expect(repo.index()).toBe(index);
+    expect(repo.git(['status', '--porcelain', '--untracked-files=all'])).toBe(status);
+  });
+
+  it('files outside every component are offered as "(no component)", and --yes never mixes components', async () => {
+    const repo = createRepo();
+    repo.write('backend/server.js', '2\n');
+    repo.write('README.md', '2\n');
+    repo.git(['add', 'backend', 'README.md']);
+
+    const refused = await run(['commit', '-t', 'fix', '-m', 'x', '--yes'], { cwd: repo.dir });
+    expect(refused.code).toBe(2);
+    expect(refused.output).toContain('belong to 2 components (backend, (no component))');
+    expect(refused.output).toContain('--area <name>');
+
+    const ui = commitUi({ selectComponent: ':no-component', selectScope: null, selectCommitType: 'docs', inputDescription: 'readme' });
+    expect((await run(['commit'], { cwd: repo.dir, ui })).code).toBe(0);
+    expect(ui.called('selectComponent')[0].options.components.map((c) => c.label)).toEqual(['backend', '(no component)']);
+    expect(repo.git(['show', '--name-only', '--format=', 'HEAD'])).toBe('README.md');
+    expect(repo.staged()).toEqual(['M\tbackend/server.js']);
   });
 
   it('warns about staged files with further unstaged changes; cancel changes nothing', async () => {
@@ -496,30 +541,6 @@ describe('git commit — staging inconsistencies', () => {
     expect(ui.called('showInconsistencies')[0].options.partial).toEqual(['backend/server.js']);
     expect(repo.git(['show', 'HEAD:backend/server.js'])).toBe('export const server = 2;');
     expect(repo.read('backend/server.js')).toBe('unstaged on top\n');
-  });
-
-  it('ignores a selection made on another branch (and still detects the scope from the index)', async () => {
-    const repo = await stagedBackend();
-    repo.write('frontend/app.js', 'x\n');
-    repo.git(['add', 'frontend/app.js']);
-    repo.git(['switch', '-q', '-c', 'feature/other']);
-    const ui = commitUi({
-      reviewInconsistencies: 'continue',
-      selectScope: 'backend',
-      selectCommitType: 'fix',
-      inputDescription: 'x',
-    });
-
-    const result = await run(['commit'], { cwd: repo.dir, ui });
-
-    expect(result.output).toContain(
-      'Previous "git add ." selection not used: The area was selected on branch "main"',
-    );
-    // The stale selection is not used: the prompt lists the staged areas instead.
-    expect(ui.called('reviewInconsistencies')[0].options).toMatchObject({
-      selectedArea: null,
-      outside: [],
-    });
   });
 });
 

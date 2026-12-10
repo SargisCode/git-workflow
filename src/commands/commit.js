@@ -12,11 +12,10 @@ import {
 } from '../git/commits.js';
 import { getCurrentBranch, getHeadCommit, getOperationInProgress } from '../git/repository.js';
 import { commitSelected } from '../git/partial-commit.js';
-import { areaDiff, areaNumstat, commitArea, listAreas, StagingConflictError } from '../staging/isolated.js';
+import { areaNumstat, commitArea, listAreas, StagingConflictError } from '../staging/isolated.js';
 import { getStatus } from '../git/status.js';
 import { getUnmergedPaths, hasStagedChanges } from '../git/staging.js';
-import { clearState, loadState } from '../state/manager.js';
-import { validateState } from '../state/validator.js';
+import { clearState } from '../state/manager.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { analyzeStaged, isPartiallyStaged } from '../workflow/area-detector.js';
 import {
@@ -58,44 +57,38 @@ async function checkPreconditions({ repo, logger }) {
   }
 }
 
+/** Menu value for staged files that belong to no component. */
+const NO_COMPONENT = ':no-component';
+
 /**
- * The latest "git add ." selection, if it is still valid: a label and a membership test.
- * @returns {Promise<null | { label: string, includes: (file: { path: { text: string }, areas: string[] }) => boolean }>}
+ * Staged files grouped by component, in configuration order. A file inside several
+ * (overlapping) components belongs to the first one; files in no component form one
+ * extra group, listed last.
+ * @returns {{ name: string, label: string, files: object[] }[]}
  */
-async function lastSelection({ repo, config, logger }) {
-  const branch = await getCurrentBranch(repo);
-  const head = await getHeadCommit(repo);
-  const verdict = validateState(loadState(repo), { repositoryId: repo.id, branch, head, config });
-  if (!verdict.valid) {
-    if (verdict.reason !== 'missing') {
-      logger.info(`Previous "git add ." selection not used: ${verdict.message}`);
-    }
-    return null;
+export function componentGroups(analysis, config) {
+  const groups = [];
+  const taken = new Set();
+  for (const area of config.areas) {
+    const files = analysis.files.filter((file) => file.areas.includes(area.name) && !taken.has(file.path.text));
+    for (const file of files) taken.add(file.path.text);
+    if (files.length) groups.push({ name: area.name, label: area.name, files });
   }
-  if (verdict.area) {
-    const name = verdict.area.name;
-    return { label: name, includes: (file) => file.areas.includes(name) };
-  }
-  if (verdict.paths) {
-    const paths = new Set(verdict.paths);
-    return {
-      label: verdict.state.label ?? 'your last selection',
-      includes: (file) => paths.has(file.path.text),
-    };
-  }
-  return null;
+  const rest = analysis.files.filter((file) => !taken.has(file.path.text));
+  if (rest.length) groups.push({ name: NO_COMPONENT, label: '(no component)', files: rest });
+  return groups;
 }
 
 /**
- * Decide WHAT to commit. Git commits the whole index; when the index holds more than the
- * latest selection, or changes from several areas, the user chooses: only the latest
- * selection, a chosen set of files, or everything. Nothing is unstaged: files that are
- * not committed simply stay staged.
+ * Decide WHAT to commit. Git commits the whole index; when it holds changes of more than
+ * one component, the user picks ONE component from the list of every component with
+ * staged changes. Nothing is pre-selected from earlier "git add" commands, and nothing is
+ * unstaged: the other components simply stay staged.
  *
  * @returns {Promise<Set<string> | null>} path.text of the files to commit, or null for all.
  */
 async function chooseContent(context, analysis, options) {
-  const { repo, config, ui, logger } = context;
+  const { repo, config, ui } = context;
   const all = analysis.files;
 
   if (options.areas?.length || options.paths?.length) {
@@ -109,30 +102,29 @@ async function chooseContent(context, analysis, options) {
     return chosen.length === all.length ? null : new Set(chosen.map((file) => file.path.text));
   }
 
-  const last = await lastSelection(context);
-  const outside = last ? all.filter((file) => !last.includes(file)) : [];
-  const lastFiles = last ? all.filter((file) => last.includes(file)) : [];
-  const groups = analysis.present.map((group) => ({ label: group.area.name, count: group.files.length }));
-  if (analysis.unassigned.length > 0) {
-    groups.push({ label: 'outside every area', count: analysis.unassigned.length });
+  const groups = componentGroups(analysis, config);
+  if (groups.length > 1) {
+    if (options.yes) {
+      throw new UsageError(
+        `The staged changes belong to ${groups.length} components (${groups.map((group) => group.label).join(', ')}); choose one.`,
+        { hint: 'Commit one component with --area <name> (or files with --path <path>); the others stay staged.' },
+      );
+    }
+    const picked = await ui.selectComponent({
+      components: groups.map((group) => ({ name: group.name, label: group.label, count: group.files.length })),
+    });
+    if (picked === 'cancel') throw new UserCancelledError(CANCELLED);
+    const group = groups.find((candidate) => candidate.name === picked);
+    if (!group) throw new UsageError(`Unknown component "${picked}".`);
+    return new Set(group.files.map((file) => file.path.text));
   }
+
+  // One component: commit it. Only warn about files that also have unstaged changes.
   const statusEntries = await getStatus(repo);
   const partial = statusEntries.filter(isPartiallyStaged).map((entry) => entry.path.text);
-
-  const details = {
-    selectedArea: last?.label ?? null,
-    outside: outside.map((file) => file.path.text),
-    partial,
-    // Several areas staged without a selection that explains them (an area that covers
-    // every staged file, e.g. with overlapping areas, is not "several").
-    groups: last || analysis.present.some((group) => group.files.length === all.length) ? [] : groups,
-    total: all.length,
-    lastCount: lastFiles.length,
-  };
-  if (details.outside.length === 0 && details.groups.length <= 1 && partial.length === 0) return null;
-
+  if (partial.length === 0) return null;
+  const details = { partial };
   if (options.yes) {
-    // Explicit non-interactive consent: still print the warning, never hide it.
     ui.showInconsistencies(details);
     return null;
   }
@@ -140,18 +132,6 @@ async function chooseContent(context, analysis, options) {
     const decision = await ui.reviewInconsistencies(details);
     if (decision === 'continue') return null;
     if (decision === 'cancel') throw new UserCancelledError(CANCELLED);
-    if (decision === 'only-last') return new Set(lastFiles.map((file) => file.path.text));
-    if (decision === 'choose') {
-      const picked = await ui.selectCommitFiles({
-        analysis,
-        preselected: (lastFiles.length ? lastFiles : all).map((file) => file.path.text),
-      });
-      if (picked.length === 0) {
-        logger.warn('No file selected.');
-        continue;
-      }
-      return picked.length === all.length ? null : new Set(picked);
-    }
     ui.showStagedFiles({ files: all, numstat: await getStagedNumstat(repo), partial });
   }
 }
@@ -364,11 +344,16 @@ async function runComponentCommit(context, options) {
   const sharedCount = shared
     ? (await repo.git.output(['diff', '--cached', '--name-only', '-z'], { trim: false })).split('\0').filter(Boolean).length
     : 0;
-  const summary = areas.map((entry) => ({
-    name: entry.name,
-    count: entry.files.length,
-    conflicts: entry.conflicts.length || (entry.error ? 1 : 0),
-  }));
+  // Only components with staged changes are offered; ones that cannot be committed right
+  // now (out of date with HEAD, unreadable) are listed but disabled, with the reason.
+  const components = areas
+    .filter((entry) => entry.files.length || entry.conflicts.length || entry.error)
+    .map((entry) => ({
+      name: entry.name,
+      label: entry.name,
+      count: entry.files.length,
+      disabled: entry.error ? 'unreadable (see git-workflow staged)' : entry.conflicts.length ? 'out of date with HEAD (see git-workflow staged)' : false,
+    }));
   if (!options.areas?.length && !areas.some((entry) => entry.files.length > 0)) {
     const stale = areas.filter((entry) => entry.conflicts.length);
     throw new WorkflowError(
@@ -383,38 +368,25 @@ async function runComponentCommit(context, options) {
     );
   }
 
-  let name = options.areas?.[0];
-  let entry;
-  for (;;) {
-    const chosen = name ?? (await ui.selectComponent({ areas: summary, sharedCount }));
-    if (chosen === 'cancel') throw new UserCancelledError('Commit cancelled. All staging areas are untouched.');
-    entry = areas.find((candidate) => candidate.name === chosen);
-    if (!entry) {
-      throw new UsageError(`Unknown component "${chosen}".`, {
-        hint: `Components: ${areas.map((candidate) => candidate.name).join(', ')}.`,
-      });
-    }
-    if (entry.error) throw new WorkflowError(entry.error, { hint: `The "${entry.name}" staging area was left as it is. See "git-workflow staged".` });
-    if (entry.conflicts.length) throw new StagingConflictError(entry.name, entry.conflicts);
-    if (entry.files.length === 0) throw new WorkflowError(`Nothing is staged in the "${entry.name}" staging area.`);
-
-    const numstat = await areaNumstat(repo, entry.name, head);
-    const others = areas
-      .filter((candidate) => candidate !== entry && candidate.files.length)
-      .map((candidate) => `${candidate.name} (${candidate.files.length})`);
-    if (options.yes) {
-      ui.showComponentReview({ name: entry.name, files: entry.files, numstat, others });
-      break;
-    }
-    const decision = await ui.reviewComponent({ name: entry.name, files: entry.files, numstat, others });
-    if (decision === 'commit') break;
-    if (decision === 'cancel') throw new UserCancelledError('Commit cancelled. All staging areas are untouched.');
-    if (decision === 'diff') {
-      logger.log((await areaDiff(repo, entry.name, head)).trimEnd());
-      continue;
-    }
-    name = undefined; // back: choose another component
+  const chosen = options.areas?.[0] ?? (await ui.selectComponent({ components }));
+  if (chosen === 'cancel') throw new UserCancelledError(CANCELLED);
+  const entry = areas.find((candidate) => candidate.name === chosen);
+  if (!entry) {
+    throw new UsageError(`Unknown component "${chosen}".`, {
+      hint: `Components: ${areas.map((candidate) => candidate.name).join(', ')}.`,
+    });
   }
+  if (entry.error) throw new WorkflowError(entry.error, { hint: `The "${entry.name}" staging area was left as it is. See "git-workflow staged".` });
+  if (entry.conflicts.length) throw new StagingConflictError(entry.name, entry.conflicts);
+  if (entry.files.length === 0) throw new WorkflowError(`Nothing is staged in the "${entry.name}" staging area.`);
+  ui.showComponentReview({
+    name: entry.name,
+    files: entry.files,
+    numstat: await areaNumstat(repo, entry.name, head),
+    others: areas
+      .filter((candidate) => candidate !== entry && candidate.files.length)
+      .map((candidate) => `${candidate.name} (${candidate.files.length})`),
+  });
 
   const files = entry.files.map((file) => ({ ...file, areas: [entry.name] }));
   const group = entry.area ? [{ area: entry.area, files }] : [];

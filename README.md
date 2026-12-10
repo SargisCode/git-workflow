@@ -534,18 +534,22 @@ Git keeps **one** staging area (the index) per working tree, and `git commit` re
 it. Staging `frontend/` and, later, `infrastructure/` therefore puts both in the next commit.
 That is Git working as designed, not a malfunction.
 
-`git commit` lets you commit only part of the index; the rest **stays staged** for a later
-commit. When the index holds more than your latest `git add .` selection, or changes from
-several areas, it asks:
+`git commit` commits one component at a time; the others **stay staged** for a later
+commit. When the index holds changes from several components, it lists every one of them,
+in configuration order, and you pick which to commit. Nothing is pre-selected from your
+last `git add`, so you decide the order:
 
 ```text
 ? What do you want to commit?
-❯ Commit only "infrastructure" (1 file); the other 1 file stay staged
-  Choose what to commit…               (checkbox of the staged files, by area)
-  Commit everything staged (2 files)
-  Review staged changes
-  Cancel
+❯ front
+  back
+  infra
+  Cancel (nothing is committed; the index is unchanged)
 ```
+
+After `infra` is committed, the next `git commit` lists only `front` and `back`. When only
+one component is staged, it is committed without the menu. Staged files outside every
+component appear as `(no component)`.
 
 Without the menu, select with `--area` and `--path` (both repeatable, combinable):
 
@@ -705,20 +709,16 @@ into Git's shared index when you really want that.
 #### Committing: the Component Commit Manager
 
 ```text
-╭──────────────────────────────────────────────╮
-│           COMPONENT COMMIT MANAGER           │
-├──────────────────────────────────────────────┤
-│  Available staging areas:                    │
-│    [1] back      2 staged files              │
-│    [2] docks     No staged changes           │
-│    [3] front     2 staged files              │
-│    [4] infra     1 staged file               │
-╰──────────────────────────────────────────────╯
-? Select a component to commit:
+? What do you want to commit?
+❯ front
+  back
+  infra
+  Cancel (nothing is committed; the index is unchanged)
 ```
 
-`git commit` then shows the chosen component's staged files with line counts (and, on
-request, the full diff), asks for the type and description, shows the Conventional Commit
+Only components with staged changes are listed (an out-of-date one is shown but cannot be
+chosen). `git commit` then shows the chosen component's staged files with line counts,
+asks for the type and description, shows the Conventional Commit
 preview, and commits **only that staging area**. The scope is the component's scope.
 Without a terminal: `git-workflow commit --area back -t feat -m "user endpoints" --yes`.
 

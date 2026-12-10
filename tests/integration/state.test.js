@@ -264,7 +264,6 @@ describe('state validation', () => {
     const result = await run(['commit'], { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
-    expect(result.output).toContain('Previous "git add ." selection not used');
     expect(repo.lastMessage()).toBe('fix(backend): x');
   });
 

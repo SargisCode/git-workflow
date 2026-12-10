@@ -308,7 +308,7 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   if (area) logger.info(`Selected scope: ${area.scope}`);
   if (stagedOutside.length > 0) {
     logger.warn(
-      `${stagedOutside.length} previously staged file(s) outside "${label}" are still staged. "git commit" will ask whether to commit only "${label}" or everything staged.`,
+      `${stagedOutside.length} previously staged file(s) outside "${label}" are still staged. "git commit" will ask which component to commit; the others stay staged.`,
     );
   }
   logger.hint('Next: git commit');

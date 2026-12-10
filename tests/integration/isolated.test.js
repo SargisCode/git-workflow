@@ -97,7 +97,6 @@ describe('Scenario A: several components staged, commit only one', () => {
 
     const ui = scriptedUi({
       selectComponent: 'back',
-      reviewComponent: 'commit',
       selectCommitType: 'feat',
       inputDescription: 'user endpoints',
       confirmCommit: 'yes',
@@ -105,10 +104,14 @@ describe('Scenario A: several components staged, commit only one', () => {
     const result = await run(['commit'], { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
-    const offered = ui.called('selectComponent')[0].options.areas;
-    expect(offered.map((area) => [area.name, area.count])).toEqual([
-      ['front', 2], ['back', 2], ['infra', 1], ['docks', 0], ['docs', 0], ['shared', 0],
+    // Only components with staged changes, in configuration order; nothing pre-selected.
+    const offered = ui.called('selectComponent')[0].options.components;
+    expect(offered.map((component) => [component.name, component.count])).toEqual([
+      ['front', 2],
+      ['back', 2],
+      ['infra', 1],
     ]);
+    expect(ui.called('showComponentReview')[0].options.name).toBe('back');
     expect(commitFiles(repo)).toEqual(['back/src/auth.ts', 'back/src/users.ts']);
     expect(repo.lastMessage()).toBe('feat(back): user endpoints');
     // The commit did not write the other components' indexes ...
