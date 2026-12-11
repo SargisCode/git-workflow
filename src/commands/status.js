@@ -1,10 +1,10 @@
 import path from 'node:path';
-import { displayPath } from '../config/home.js';
 import { isStaged } from '../git/status.js';
 import { loadState } from '../state/manager.js';
 import { validateState } from '../state/validator.js';
 import { ExitCode } from '../utils/errors.js';
 import { analyzeWorkingTree } from '../workflow/area-detector.js';
+import { WorkflowHome } from '../config/home.js';
 
 /** Count staged / unstaged / untracked entries. */
 export function countEntries(entries) {
@@ -42,7 +42,7 @@ export async function runStatus({ repo, config, configSource, configFile, logger
     logger.log(`Upstream:   ${upstream} (${state}, as of the last fetch)`);
   }
   logger.log(
-    `Config:     ${configFile ? displayPath(configFile) : 'none: not registered (git-workflow repo register)'}${configSource === 'detected' ? ' (areas detected from the layout)' : ''}`,
+    `Config:     ${configFile ? new WorkflowHome().display(configFile) : 'none: not registered (git-workflow repo register)'}${configSource === 'detected' ? ' (areas detected from the layout)' : ''}`,
   );
   logger.log('');
 

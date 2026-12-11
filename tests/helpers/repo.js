@@ -14,9 +14,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { formatRepositoryConfig } from '../../src/config/format.js';
-import { repositoriesDir, stateDir, workflowHome } from '../../src/config/home.js';
 import { main } from '../../src/index.js';
 import { createMemoryLogger } from '../../src/utils/logger.js';
+import { WorkflowHome } from '../../src/config/home.js';
 
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const FIXTURES = path.join(PACKAGE_ROOT, 'tests/fixtures');
@@ -30,7 +30,7 @@ const created = [];
 export function cleanupTemp() {
   while (created.length) rmSync(created.pop(), { recursive: true, force: true });
   // Configuration and state written for those repositories (under the test HOME).
-  rmSync(workflowHome(process.env), { recursive: true, force: true });
+  rmSync(new WorkflowHome(process.env).root, { recursive: true, force: true });
 }
 
 export function tempDir(prefix = 'gw-') {
@@ -119,7 +119,7 @@ function makeHandle(dir) {
     /** Exact index contents, for "nothing changed" assertions. */
     index: () => git(dir, ['ls-files', '--stage', '-z']),
     /** Repository configuration file for this repository (outside the repository). */
-    configFile: () => path.join(repositoriesDir(process.env), `${path.basename(path.dirname(dir))}.conf`),
+    configFile: () => path.join(new WorkflowHome(process.env).repositoriesDir, `${path.basename(path.dirname(dir))}.conf`),
     /** Write the configuration for this repository, matched by its path. */
     writeConfig(settings, { matches = [`path:${dir}`] } = {}) {
       const file = this.configFile();
@@ -133,9 +133,9 @@ function makeHandle(dir) {
       writeFileSync(file, text);
       return file;
     },
-    statePath: () => path.join(stateDir(process.env), `${repositoryId(dir)}.json`),
+    statePath: () => path.join(new WorkflowHome(process.env).stateDir, `${repositoryId(dir)}.json`),
     readState() {
-      const file = path.join(stateDir(process.env), `${repositoryId(dir)}.json`);
+      const file = path.join(new WorkflowHome(process.env).stateDir, `${repositoryId(dir)}.json`);
       return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
     },
     head: () => git(dir, ['rev-parse', 'HEAD']),
@@ -158,7 +158,7 @@ export function repositoryId(dir) {
 
 /** Every file git-workflow owns (config and state) under the test HOME. */
 export function workflowFiles() {
-  return workflowHome(process.env);
+  return new WorkflowHome(process.env).root;
 }
 
 /** Bare repository to use as a remote. */

@@ -8,9 +8,9 @@ import {
 } from './cli/router.js';
 import { notRegistered } from './commands/repo.js';
 import { parseShellAdd, runStage } from './commands/staging.js';
-import { mainDirectory, registrationStatus } from './config/repositories.js';
+import { mainDirectory, RepositoryRegistry } from './config/repositories.js';
 import { USAGE, parseArguments } from './cli/arguments.js';
-import { loadConfig, modeFromEnv } from './config/loader.js';
+import { ConfigLoader, modeFromEnv } from './config/loader.js';
 import { ACTIVE_MARKER, GitClient } from './git/git-client.js';
 import { Repository } from './git/repository.js';
 import { createInteractiveUi, createNonInteractiveUi } from './prompts/index.js';
@@ -91,7 +91,7 @@ export async function main(argv, io = {}) {
       return await SETUP_ROUTES[command]({ repo, ui, logger, env }, options);
 
     const shellStarted = WORKFLOW_COMMANDS.includes(command) && Boolean(env.GIT_WORKFLOW_SHELL);
-    const loaded = shellStarted ? await loadForShell(repo, env, logger) : await loadConfig(repo, { env });
+    const loaded = shellStarted ? await loadForShell(repo, env, logger) : await new ConfigLoader({ env }).load(repo);
     if (shellStarted) {
       // Started by the shell integration for "git add ." / "git commit" / "git push":
       // when the mode says this repository is not handled, run exactly that native command.
@@ -161,10 +161,10 @@ async function shellAdd(argv, { cwd, env, logger, terminal }) {
  */
 async function loadForShell(repo, env, logger) {
   try {
-    return await loadConfig(repo, { env });
+    return await new ConfigLoader({ env }).load(repo);
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
-    if (modeFromEnv(env) === 'on' || (await registrationStatus(repo, env)) !== 'no') throw error;
+    if (modeFromEnv(env) === 'on' || (await new RepositoryRegistry({ env }).registrationStatus(repo)) !== 'no') throw error;
     logger.warn(`git-workflow configuration problem: ${error.message} Running native Git (this repository is not registered).`);
     logger.hint('See the details with "git-workflow config" or "git-workflow doctor".');
     return null;

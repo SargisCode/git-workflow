@@ -1,4 +1,3 @@
-import { displayPath } from '../config/home.js';
 import {
   areaDiff,
   areaStagedFiles,
@@ -10,6 +9,7 @@ import {
 import { routeFiles } from '../staging/router.js';
 import { ExitCode, UsageError } from '../utils/errors.js';
 import { pathMatches, toRepoPath } from '../workflow/selection.js';
+import { WorkflowHome } from '../config/home.js';
 
 /**
  * Commands for isolated (per-component) staging areas:
@@ -196,7 +196,7 @@ export async function runStaged({ repo, config, logger }, options = {}) {
     logger.log(`  ${file.status.padEnd(2)} ${file.originalPath ? `${file.originalPath.text} → ` : ''}${file.path.text}`);
   }
   logger.log('');
-  logger.log(`Index file: ${displayPath(entry.indexFile)}`);
+  logger.log(`Index file: ${new WorkflowHome().display(entry.indexFile)}`);
   logger.hint(`Full diff: git-workflow staged ${entry.name} --diff`);
   return ExitCode.OK;
 }

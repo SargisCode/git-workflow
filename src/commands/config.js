@@ -1,5 +1,5 @@
-import { displayPath } from '../config/home.js';
 import { ExitCode } from '../utils/errors.js';
+import { WorkflowHome } from '../config/home.js';
 
 /**
  * git-workflow config: the configuration has already been loaded and validated by the
@@ -17,14 +17,14 @@ export async function runConfig(
     return ExitCode.OK;
   }
   if (configFile) {
-    logger.success(`Configuration is valid: ${displayPath(configFile)}`);
+    logger.success(`Configuration is valid: ${new WorkflowHome().display(configFile)}`);
     logger.log(`Matched by:     ${matchedBy}`);
   } else {
     logger.success(
       'No repository configuration matches this repository: it is not registered (register it with "git-workflow repo register", or "git-workflow init").',
     );
   }
-  logger.log(`Global file:    ${globalFile ? displayPath(globalFile) : '(none; built-in defaults)'}`);
+  logger.log(`Global file:    ${globalFile ? new WorkflowHome().display(globalFile) : '(none; built-in defaults)'}`);
   logger.log(`Mode:           ${mode}`);
   logger.log('');
   logger.log(`Project areas${configSource === 'detected' ? ' (detected from the layout)' : ''}:`);

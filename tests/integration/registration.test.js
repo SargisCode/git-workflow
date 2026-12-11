@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { globalConfigFile, repositoriesDir } from '../../src/config/home.js';
 import { cleanupTemp, git, run, scriptedUi, tempDir } from '../helpers/repo.js';
+import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
 
@@ -38,11 +38,11 @@ function snapshot(dir) {
 }
 
 const registrations = () => {
-  const dir = repositoriesDir(process.env);
+  const dir = new WorkflowHome(process.env).repositoriesDir;
   return existsSync(dir) ? readdirSync(dir).sort() : [];
 };
 const confFiles = () => registrations().filter((name) => name.endsWith('.conf'));
-const confPath = (name) => path.join(repositoriesDir(process.env), name);
+const confPath = (name) => path.join(new WorkflowHome(process.env).repositoriesDir, name);
 
 async function register(target, extra = [], cwd = tempDir()) {
   return run(['repo', 'register', ...(target === undefined ? [] : [target]), '--yes', ...extra], { cwd });
@@ -193,7 +193,7 @@ describe('repository detection', () => {
 
   it('by default, refuses to run the workflow until the repository is registered', async () => {
     const dir = makeRepo();
-    expect(existsSync(globalConfigFile(process.env))).toBe(false);
+    expect(existsSync(new WorkflowHome(process.env).globalConfigFile)).toBe(false);
     writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
 
     for (const args of [['commit', '--type', 'feat', '--message', 'x', '--yes'], ['push', '--yes']]) {

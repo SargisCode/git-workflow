@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { stateDir } from '../config/home.js';
+import { WorkflowHome } from '../config/home.js';
 
 /** Bump when the stored shape changes; older files are then ignored. */
 export const STATE_VERSION = 1;
@@ -22,7 +22,7 @@ const PRUNE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
  * @param {import('../git/repository.js').Repository} repo
  */
 export function statePath(repo) {
-  return path.join(stateDir(repo.git?.env ?? process.env), `${repo.id}.json`);
+  return path.join(new WorkflowHome(repo.git?.env ?? process.env).stateDir, `${repo.id}.json`);
 }
 
 /** Remove selections nobody has touched for 30 days. Best effort, never throws. */

@@ -9,7 +9,7 @@ import {
   scriptedUi,
   tempDir,
 } from '../helpers/repo.js';
-import { listRepositoryFiles } from '../../src/config/repositories.js';
+import { RepositoryRegistry } from '../../src/config/repositories.js';
 
 afterEach(cleanupTemp);
 
@@ -32,12 +32,12 @@ describe('git-workflow init', () => {
       ui: scriptedUi({ confirmWriteConfig: false }),
     });
     expect(declined.code).toBe(3);
-    expect(listRepositoryFiles(process.env)).toEqual([]);
+    expect(new RepositoryRegistry({ env: process.env }).files()).toEqual([]);
 
     const ui = scriptedUi({ confirmWriteConfig: true });
     const accepted = await run(['init'], { cwd: repo.dir, ui });
     expect(accepted.code).toBe(0);
-    const [file] = listRepositoryFiles(process.env).filter((f) => f.includes('my-repo-'));
+    const [file] = new RepositoryRegistry({ env: process.env }).files().filter((f) => f.includes('my-repo-'));
     expect(file.startsWith(path.join(process.env.HOME, '.git-workflow', 'config', 'repositories'))).toBe(true);
     const get = (key) => repo.git(['config', '--file', file, '--get-all', key]);
     expect(repo.git(['config', '--file', file, '--name-only', '--get-regexp', '^area\\..*\\.scope$']).split('\n'))
@@ -57,7 +57,7 @@ describe('git-workflow init', () => {
     const repo = createRepo({ config: null });
     repo.git(['remote', 'add', 'origin', 'git@github.com:Acme/Shop.git']);
     await run(['init', '--yes'], { cwd: repo.dir });
-    const [file] = listRepositoryFiles(process.env).filter((f) => f.includes('my-repo-'));
+    const [file] = new RepositoryRegistry({ env: process.env }).files().filter((f) => f.includes('my-repo-'));
     expect(repo.git(['config', '--file', file, '--get-all', 'repository.match']).split('\n')).toEqual([
       `path:${repo.dir}`,
       'remote:github.com/acme/shop',
@@ -80,7 +80,7 @@ describe('git-workflow init', () => {
     const repo = createRepo({ config: null });
     const result = await run(['init'], { cwd: repo.dir, ui: null });
     expect(result.code).toBe(2);
-    expect(listRepositoryFiles(process.env).filter((f) => f.includes('my-repo-'))).toEqual([]);
+    expect(new RepositoryRegistry({ env: process.env }).files().filter((f) => f.includes('my-repo-'))).toEqual([]);
   });
 });
 

@@ -1,11 +1,11 @@
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { displayPath, globalConfigFile, workflowHome } from '../config/home.js';
-import { loadConfig, loadGlobalConfig } from '../config/loader.js';
 import { mainDirectory, registerCommand } from '../config/repositories.js';
 import { findAllOnPath, GitClient, resolveGitBinary } from '../git/git-client.js';
 import { MIN_GIT_VERSION, parseGitVersion, Repository, versionAtLeast } from '../git/repository.js';
 import { ExitCode } from '../utils/errors.js';
+import { WorkflowHome } from '../config/home.js';
+import { ConfigLoader } from '../config/loader.js';
 
 export const MIN_NODE_MAJOR = 26;
 const MARKER_BEGIN = '# >>> git-workflow >>>';
@@ -62,11 +62,11 @@ export async function collectDiagnostics({ cwd, env }) {
       : `Install Node.js ${MIN_NODE_MAJOR} or newer (e.g. "nvm install ${MIN_NODE_MAJOR}").`,
   );
 
-  const home = workflowHome(env);
+  const home = new WorkflowHome(env).root;
   add(
     existsSync(path.join(home, 'bin', 'git-workflow.js')) ? 'ok' : 'warn',
     'Installation',
-    displayPath(home, env),
+    new WorkflowHome(env).display(home),
     existsSync(path.join(home, 'bin', 'git-workflow.js'))
       ? undefined
       : 'Not installed there; run install.sh from the git-workflow sources.',
@@ -130,11 +130,11 @@ export async function collectDiagnostics({ cwd, env }) {
   );
 
   try {
-    const global = await loadGlobalConfig(git, env);
+    const global = await new ConfigLoader({ env }).loadGlobal(git);
     add(
       global ? 'ok' : 'warn',
       'Global config',
-      global ? displayPath(global.file, env) : `${displayPath(globalConfigFile(env), env)} not found`,
+      global ? new WorkflowHome(env).display(global.file) : `${new WorkflowHome(env).display(new WorkflowHome(env).globalConfigFile)} not found`,
       global ? undefined : 'Built-in defaults are used; install.sh creates this file.',
     );
   } catch (error) {
@@ -208,12 +208,12 @@ export async function collectDiagnostics({ cwd, env }) {
   add('ok', 'Repository', repo.root);
 
   try {
-    const loaded = await loadConfig(repo, { env });
+    const loaded = await new ConfigLoader({ env }).load(repo);
     if (loaded.file) {
       add(
         'ok',
         'Configuration',
-        `${displayPath(loaded.file, env)} (${loaded.matchedBy}): ${loaded.config.areas.length} area(s), ${loaded.config.commit.types.length} commit type(s)`,
+        `${new WorkflowHome(env).display(loaded.file)} (${loaded.matchedBy}): ${loaded.config.areas.length} area(s), ${loaded.config.commit.types.length} commit type(s)`,
       );
     } else {
       add(

@@ -10,22 +10,43 @@ import path from 'node:path';
  *     state/<id>.json               the "git add ." selection, one file per worktree
  *
  * GIT_WORKFLOW_HOME moves the whole directory (the shell integration exports it).
- *
- * @param {NodeJS.ProcessEnv} [env]
  */
-export function workflowHome(env = process.env) {
-  if (env.GIT_WORKFLOW_HOME) return path.resolve(env.GIT_WORKFLOW_HOME);
-  return path.join(env.HOME || os.homedir(), '.git-workflow');
-}
+export class WorkflowHome {
+  #env;
 
-export const globalConfigFile = (env) => path.join(workflowHome(env), 'config', 'global', 'config');
-export const repositoriesDir = (env) => path.join(workflowHome(env), 'config', 'repositories');
-export const stateDir = (env) => path.join(workflowHome(env), 'state');
+  /** @param {NodeJS.ProcessEnv} [env] */
+  constructor(env = process.env) {
+    this.#env = env;
+  }
 
-/** Show a path with the home directory abbreviated to "~". */
-export function displayPath(file, env = process.env) {
-  const home = env.HOME || os.homedir();
-  return home && (file === home || file.startsWith(`${home}${path.sep}`))
-    ? `~${file.slice(home.length)}`
-    : file;
+  /** The installation, configuration and state directory. */
+  get root() {
+    if (this.#env.GIT_WORKFLOW_HOME) return path.resolve(this.#env.GIT_WORKFLOW_HOME);
+    return path.join(this.#userHome, '.git-workflow');
+  }
+
+  /** Defaults for every repository. */
+  get globalConfigFile() {
+    return path.join(this.root, 'config', 'global', 'config');
+  }
+
+  /** One configuration file per registered repository. */
+  get repositoriesDir() {
+    return path.join(this.root, 'config', 'repositories');
+  }
+
+  /** Saved selections and isolated staging areas. */
+  get stateDir() {
+    return path.join(this.root, 'state');
+  }
+
+  /** Show a path with the user's home directory abbreviated to "~". */
+  display(file) {
+    const home = this.#userHome;
+    return home && (file === home || file.startsWith(`${home}${path.sep}`)) ? `~${file.slice(home.length)}` : file;
+  }
+
+  get #userHome() {
+    return this.#env.HOME || os.homedir();
+  }
 }

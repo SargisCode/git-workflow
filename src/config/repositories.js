@@ -3,8 +3,9 @@ import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ConfigError } from '../utils/errors.js';
-import { entriesToSettings, parseConfigList } from './format.js';
-import { repositoriesDir } from './home.js';
+import { ConfigFile } from './config-file.js';
+import { parseConfigList } from './format.js';
+import { WorkflowHome } from './home.js';
 
 /**
  * A repository file says which repositories it is for with one or more "match" lines:
@@ -122,95 +123,100 @@ function matches(match, identity) {
 }
 
 /**
- * Read and parse one configuration file with Git.
- * @param {ReturnType<import('../git/executor.js').createGit>} git
- * @param {string} file
- * @param {'global' | 'repository'} kind
+ * The registered repositories: one configuration file per repository in
+ * ~/.git-workflow/config/repositories/, each naming the repositories it is for with
+ * "match" lines.
  */
-export async function readConfigFile(git, file, kind) {
-  const result = await git.run(['config', '--file', file, '--list', '-z']);
-  if (result.code !== 0) {
-    throw new ConfigError(`Could not read ${file}.`, {
-      problems: [result.stderr.trim().replace(/^fatal: /, '') || `git config exited with ${result.code}`],
-      hint: 'The file uses Git config syntax: [section], [area "name"], key = value.',
-    });
+export class RepositoryRegistry {
+  #home;
+  #env;
+
+  /** @param {{ env?: NodeJS.ProcessEnv }} [options] */
+  constructor({ env = process.env } = {}) {
+    this.#env = env;
+    this.#home = new WorkflowHome(env);
   }
-  return { file, ...entriesToSettings(parseConfigList(result.stdout), { file, kind }) };
-}
 
-/** Every repository file (*.conf, not hidden), sorted by name. */
-export function listRepositoryFiles(env) {
-  const directory = repositoriesDir(env);
-  if (!existsSync(directory)) return [];
-  return readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.conf') && !entry.name.startsWith('.'))
-    .map((entry) => path.join(directory, entry.name))
-    .sort();
-}
+  /** The directory holding the repository files. */
+  get directory() {
+    return this.#home.repositoriesDir;
+  }
 
-/**
- * Find the repository file for this repository.
- *
- * @returns {Promise<null | { file: string, settings: object, mode?: string, hasAreas: boolean, matchedBy: string }>}
- */
-export async function findRepositoryConfig(repo, env, identity) {
-  const id = identity ?? (await repositoryIdentity(repo));
-  const found = [];
-  for (const file of listRepositoryFiles(env)) {
-    const parsed = await readConfigFile(repo.git, file, 'repository');
-    const problems = [];
-    let best = null;
-    for (const line of parsed.matches) {
-      const match = parseMatch(line, env);
-      if (match.error) problems.push(`repository.match ${match.error}`);
-      else if (matches(match, id) && (!best || MATCH_KINDS[match.kind] > MATCH_KINDS[best.kind])) {
-        best = match;
+  /** Every repository file (*.conf, not hidden), sorted by name. */
+  files() {
+    const directory = this.directory;
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.conf') && !entry.name.startsWith('.'))
+      .map((entry) => path.join(directory, entry.name))
+      .sort();
+  }
+
+  /**
+   * The repository file for this repository: the most specific match wins; two files at
+   * the same level are an error, never a guess.
+   *
+   * @param {import('../git/repository.js').Repository} repo
+   * @param {Awaited<ReturnType<typeof repositoryIdentity>>} [identity]
+   * @returns {Promise<null | { file: string, settings: object, mode?: string, hasAreas: boolean, matchedBy: string }>}
+   */
+  async find(repo, identity) {
+    const id = identity ?? (await repositoryIdentity(repo));
+    const found = [];
+    for (const file of this.files()) {
+      const parsed = await ConfigFile.read(repo.git, file, 'repository');
+      const problems = [];
+      let best = null;
+      for (const line of parsed.matches) {
+        const match = parseMatch(line, this.#env);
+        if (match.error) problems.push(`repository.match ${match.error}`);
+        else if (matches(match, id) && (!best || MATCH_KINDS[match.kind] > MATCH_KINDS[best.kind])) best = match;
+      }
+      if (problems.length) throw new ConfigError(`Invalid ${file}.`, { problems });
+      if (best) found.push({ ...parsed, rank: MATCH_KINDS[best.kind], matchedBy: `${best.kind}:${best.value}` });
+    }
+    if (found.length === 0) return null;
+    const top = Math.max(...found.map((entry) => entry.rank));
+    const winners = found.filter((entry) => entry.rank === top);
+    if (winners.length > 1) {
+      throw new ConfigError('More than one repository configuration matches this repository.', {
+        problems: winners.map((entry) => `${entry.file} (${entry.matchedBy})`),
+        hint: 'Make one of them more specific, e.g. "match = path:<repository directory>".',
+      });
+    }
+    return winners[0];
+  }
+
+  /**
+   * Whether any repository file is for this repository, judged from the match lines only,
+   * so that an invalid setting elsewhere in a file (or in another file) does not matter.
+   * Used when the full configuration cannot be loaded, to decide between running native
+   * Git (the repository is certainly not registered) and stopping.
+   *
+   * @param {import('../git/repository.js').Repository} repo
+   * @returns {Promise<'yes' | 'no' | 'unknown'>} unknown: a file could not be read at all.
+   */
+  async registrationStatus(repo) {
+    let identity;
+    try {
+      identity = await repositoryIdentity(repo);
+    } catch {
+      return 'unknown';
+    }
+    let unknown = false;
+    for (const file of this.files()) {
+      const lines = await ConfigFile.readMatches(repo.git, file);
+      if (lines === null) {
+        unknown = true;
+        continue;
+      }
+      for (const line of lines) {
+        const match = parseMatch(line, this.#env);
+        if (!match.error && matches(match, identity)) return 'yes';
       }
     }
-    if (problems.length) throw new ConfigError(`Invalid ${file}.`, { problems });
-    if (best) found.push({ ...parsed, rank: MATCH_KINDS[best.kind], matchedBy: `${best.kind}:${best.value}` });
+    return unknown ? 'unknown' : 'no';
   }
-  if (found.length === 0) return null;
-  const top = Math.max(...found.map((entry) => entry.rank));
-  const winners = found.filter((entry) => entry.rank === top);
-  if (winners.length > 1) {
-    throw new ConfigError('More than one repository configuration matches this repository.', {
-      problems: winners.map((entry) => `${entry.file} (${entry.matchedBy})`),
-      hint: 'Make one of them more specific, e.g. "match = path:<repository directory>".',
-    });
-  }
-  return winners[0];
-}
-
-/**
- * Whether any repository file is for this repository, judged from the match lines only,
- * so that an invalid setting elsewhere in a file (or in another file) does not matter.
- * Used when the full configuration cannot be loaded, to decide between running native Git
- * (the repository is certainly not registered) and stopping.
- *
- * @returns {Promise<'yes' | 'no' | 'unknown'>} unknown: a file could not be read at all.
- */
-export async function registrationStatus(repo, env) {
-  let identity;
-  try {
-    identity = await repositoryIdentity(repo);
-  } catch {
-    return 'unknown';
-  }
-  let unknown = false;
-  for (const file of listRepositoryFiles(env)) {
-    const result = await repo.git.run(['config', '--file', file, '-z', '--get-all', 'repository.match']);
-    if (result.code === 1) continue; // no match lines: matches nothing
-    if (result.code !== 0) {
-      unknown = true;
-      continue;
-    }
-    for (const line of result.stdout.split('\0').filter(Boolean)) {
-      const match = parseMatch(line, env);
-      if (!match.error && matches(match, identity)) return 'yes';
-    }
-  }
-  return unknown ? 'unknown' : 'no';
 }
 
 /** File name for a new repository configuration: readable, and unique per repository. */

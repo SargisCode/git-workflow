@@ -3,7 +3,6 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatRepositoryConfig } from '../../src/config/format.js';
-import { globalConfigFile, repositoriesDir } from '../../src/config/home.js';
 import {
   PACKAGE_ROOT,
   cleanupTemp,
@@ -13,20 +12,21 @@ import {
   run,
   tempDir,
 } from '../helpers/repo.js';
+import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
 
 const BASIC_FILES = { 'web/a.js': '1\n', 'api/b.js': '1\n', 'docs/c.md': '1\n' };
 
 function writeRepoFile(name, matches, settings = {}) {
-  const file = path.join(repositoriesDir(process.env), `${name}.conf`);
+  const file = path.join(new WorkflowHome(process.env).repositoriesDir, `${name}.conf`);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, formatRepositoryConfig({ matches, settings }));
   return file;
 }
 
 function writeGlobal(text) {
-  const file = globalConfigFile(process.env);
+  const file = new WorkflowHome(process.env).globalConfigFile;
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
@@ -239,7 +239,7 @@ describe('global command integration (real CLI through the shell function)', () 
   });
 
   it.each(SHELLS)('%s: by default (no global file), only registered repositories start the workflow', (shell) => {
-    expect(existsSync(globalConfigFile(process.env))).toBe(false);
+    expect(existsSync(new WorkflowHome(process.env).globalConfigFile)).toBe(false);
     const plain = namedRepo('plain');
     const registered = namedRepo('registered');
     writeRepoFile('registered', [`path:${registered}`], { areas: { web: { paths: ['web/'] } } });

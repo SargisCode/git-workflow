@@ -1,18 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { mergeSettings, formatRepositoryConfig } from '../config/format.js';
-import { displayPath, repositoriesDir, workflowHome } from '../config/home.js';
-import { detectConfig, loadConfig, loadGlobalConfig, modeFromEnv, writeConfig } from '../config/loader.js';
-import {
-  findRepositoryConfig,
-  listRepositoryFiles,
-  mainDirectory,
-  parseMatch,
-  readConfigFile,
-  registerCommand,
-  repositoryFileName,
-  shellQuote,
-} from '../config/repositories.js';
+import { ConfigLoader, modeFromEnv } from '../config/loader.js';
+import { mainDirectory, parseMatch, registerCommand, repositoryFileName, RepositoryRegistry, shellQuote } from '../config/repositories.js';
 import { validateConfig } from '../config/schema.js';
 import { GitClient } from '../git/git-client.js';
 import { Repository } from '../git/repository.js';
@@ -26,6 +16,9 @@ import {
 import { runConfig } from './config.js';
 import { adoptStaging } from '../staging/isolated.js';
 import { isGlobPath, plainPath, toPathspec } from '../utils/paths.js';
+import { WorkflowHome } from '../config/home.js';
+import { LayoutDetector } from '../config/layout-detector.js';
+import { ConfigFile } from '../config/config-file.js';
 
 /**
  * Registrations whose "path:" directories all no longer exist: candidates for a
@@ -34,7 +27,7 @@ import { isGlobPath, plainPath, toPathspec } from '../utils/paths.js';
  */
 function orphanedRegistrations(env) {
   const found = [];
-  for (const file of listRepositoryFiles(env)) {
+  for (const file of new RepositoryRegistry({ env }).files()) {
     let text;
     try {
       text = readFileSync(file, 'utf8');
@@ -207,7 +200,7 @@ async function applyEdits(git, file, edits, existingAreas) {
  * @returns {Promise<{ parsed: object, config: object }>}
  */
 async function validateFile(git, file, env, global) {
-  const parsed = await readConfigFile(git, file, 'repository');
+  const parsed = await ConfigFile.read(git, file, 'repository');
   const problems = [];
   for (const line of parsed.matches) {
     const match = parseMatch(line, env);
@@ -232,7 +225,7 @@ async function prepare({ git, env, target, text, source, edits, existingAreas })
     if (source) copyFileSync(source, temp);
     else writeFileSync(temp, text, { mode: 0o600 });
     await applyEdits(git, temp, edits, existingAreas);
-    const global = await loadGlobalConfig(git, env);
+    const global = await new ConfigLoader({ env }).loadGlobal(git);
     const result = await validateFile(git, temp, env, global);
     return { temp, ...result, global };
   } catch (error) {
@@ -281,10 +274,10 @@ async function openAt(dir, env) {
 /** Every registration file whose "path:" match equals `dir` (used when the directory is gone). */
 async function filesMatchingPath(git, dir, env) {
   const found = [];
-  for (const file of listRepositoryFiles(env)) {
+  for (const file of new RepositoryRegistry({ env }).files()) {
     let parsed;
     try {
-      parsed = await readConfigFile(git, file, 'repository');
+      parsed = await ConfigFile.read(git, file, 'repository');
     } catch {
       continue;
     }
@@ -307,8 +300,8 @@ async function filesMatchingPath(git, dir, env) {
  * @returns {Promise<{ file: string, matchedBy: string | null, repo: object | null }>}
  */
 async function locate(target, { cwd, env }) {
-  const git = new GitClient({ cwd: workflowHome(env), env });
-  const files = listRepositoryFiles(env);
+  const git = new GitClient({ cwd: new WorkflowHome(env).root, env });
+  const files = new RepositoryRegistry({ env }).files();
   if (target !== undefined && !target.includes('/') && target !== '.' && target !== '..') {
     const byName = files.find((file) => nameOf(file) === target.replace(/\.conf$/, ''));
     if (byName && !existsSync(path.resolve(cwd, target))) return { file: byName, matchedBy: null, repo: null };
@@ -317,7 +310,7 @@ async function locate(target, { cwd, env }) {
   const dir = path.resolve(cwd, target ?? '.');
   if (existsSync(dir)) {
     const repo = await openAt(dir, env);
-    const match = await findRepositoryConfig(repo, env);
+    const match = await new RepositoryRegistry({ env }).find(repo);
     if (!match) throw notRegistered(mainDirectory(repo), env);
     return { file: match.file, matchedBy: match.matchedBy, repo };
   }
@@ -342,7 +335,7 @@ export function notRegistered(dir, env = process.env) {
     .join('');
   return new WorkflowError(`This repository is not registered with git-workflow: ${dir}`, {
     exitCode: ExitCode.USAGE,
-    hint: `Register it (the configuration is stored in ${displayPath(repositoriesDir(env), env)}, never in the repository):\n    ${registerCommand(dir)}${moved}`,
+    hint: `Register it (the configuration is stored in ${new WorkflowHome(env).display(new WorkflowHome(env).repositoriesDir)}, never in the repository):\n    ${registerCommand(dir)}${moved}`,
   });
 }
 
@@ -411,12 +404,12 @@ async function linkedWorktrees(main, oldPaths, root) {
  */
 async function relocate(context, repo, root, name, options) {
   const { env, ui, logger } = context;
-  const file = listRepositoryFiles(env).find((candidate) => nameOf(candidate) === name.replace(/\.conf$/, ''));
+  const file = new RepositoryRegistry({ env }).files().find((candidate) => nameOf(candidate) === name.replace(/\.conf$/, ''));
   if (!file) {
     throw new UsageError(`Unknown registration "${name}".`, { hint: 'See "git-workflow repo list".' });
   }
-  const git = new GitClient({ cwd: workflowHome(env), env });
-  const parsed = await readConfigFile(git, file, 'repository');
+  const git = new GitClient({ cwd: new WorkflowHome(env).root, env });
+  const parsed = await ConfigFile.read(git, file, 'repository');
   const oldPaths = parsed.matches.map((line) => parseMatch(line, env)).filter((match) => match.kind === 'path').map((match) => match.value);
   if (oldPaths.length === 0) {
     throw new WorkflowError(`"${name}" is not registered by directory (${parsed.matches.join(', ')}); there is nothing to move.`);
@@ -492,7 +485,7 @@ async function register(context, target, options) {
   const dir = path.resolve(cwd, target ?? '.');
   const repo = await openAt(dir, env);
   const root = mainDirectory(repo);
-  const home = workflowHome(env);
+  const home = new WorkflowHome(env).root;
 
   if (home === root || home.startsWith(`${root}${path.sep}`)) {
     throw new WorkflowError(
@@ -501,10 +494,10 @@ async function register(context, target, options) {
     );
   }
 
-  const existing = await findRepositoryConfig(repo, env);
+  const existing = await new RepositoryRegistry({ env }).find(repo);
   if (existing?.matchedBy.startsWith('path:')) {
     throw new WorkflowError(
-      `This repository is already registered: ${displayPath(existing.file, env)} (${existing.matchedBy}). Nothing was changed.`,
+      `This repository is already registered: ${new WorkflowHome(env).display(existing.file)} (${existing.matchedBy}). Nothing was changed.`,
       {
         hint: `View it with "git-workflow repo show ${nameOf(existing.file)}", change it with "git-workflow repo update ${nameOf(existing.file)} ...".`,
       },
@@ -532,12 +525,12 @@ async function register(context, target, options) {
   logger.info(`Git root: ${root}`);
   if (existing) {
     logger.warn(
-      `${displayPath(existing.file, env)} currently applies through ${existing.matchedBy}; the new path registration will take precedence for this repository.`,
+      `${new WorkflowHome(env).display(existing.file)} currently applies through ${existing.matchedBy}; the new path registration will take precedence for this repository.`,
     );
   }
 
   const edits = parseEdits(options);
-  const areas = edits.areas.size > 0 || options.noDetect ? {} : detectConfig(repo.root).areas;
+  const areas = edits.areas.size > 0 || options.noDetect ? {} : new LayoutDetector().detect(repo.root).areas;
   const text = formatRepositoryConfig({
     matches: [`path:${root}`],
     settings: { areas },
@@ -547,9 +540,9 @@ async function register(context, target, options) {
       'change this file with "git-workflow repo update" or "git config --file <this file>".',
   });
 
-  let file = path.join(repositoriesDir(env), repositoryFileName(repo));
+  let file = path.join(new WorkflowHome(env).repositoriesDir, repositoryFileName(repo));
   for (let n = 2; existsSync(file); n += 1) {
-    file = path.join(repositoriesDir(env), repositoryFileName(repo).replace(/\.conf$/, `-${n}.conf`));
+    file = path.join(new WorkflowHome(env).repositoriesDir, repositoryFileName(repo).replace(/\.conf$/, `-${n}.conf`));
   }
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const prepared = await prepare({ git: repo.git, env, target: file, text, edits, existingAreas: Object.keys(areas) });
@@ -557,7 +550,7 @@ async function register(context, target, options) {
   const finalText = readFileSync(prepared.temp, 'utf8');
   ui.showConfigProposal({
     config: { areas: prepared.parsed.settings.areas ?? {} },
-    file: displayPath(file, env),
+    file: new WorkflowHome(env).display(file),
     text: finalText,
     heading: edits.areas.size > 0 ? 'Project areas:' : undefined,
   });
@@ -570,33 +563,33 @@ async function register(context, target, options) {
     throw new UserCancelledError('Nothing was written.');
   }
   try {
-    writeConfig({ file, text: finalText });
+    ConfigLoader.write({ file, text: finalText });
   } finally {
     rmSync(prepared.temp, { force: true });
   }
   logger.success(`Registered ${root}`);
   await warnAboutAreaPaths(repo, prepared.config?.areas ?? [], logger);
   logger.log(`  Registration: ${nameOf(file)}`);
-  logger.log(`  File:         ${displayPath(file, env)}`);
+  logger.log(`  File:         ${new WorkflowHome(env).display(file)}`);
   logger.hint('The repository itself was not changed. "git add ." / "git commit" / "git push" now use this configuration.');
   return ExitCode.OK;
 }
 
 async function list({ cwd, env, logger }, options) {
-  const git = new GitClient({ cwd: workflowHome(env), env });
+  const git = new GitClient({ cwd: new WorkflowHome(env).root, env });
   let current = null;
   try {
     const repo = await Repository.open(new GitClient({ cwd, env }));
-    current = (await findRepositoryConfig(repo, env))?.file ?? null;
+    current = (await new RepositoryRegistry({ env }).find(repo))?.file ?? null;
   } catch {
     current = null;
   }
 
   const entries = [];
-  for (const file of listRepositoryFiles(env)) {
+  for (const file of new RepositoryRegistry({ env }).files()) {
     const entry = { name: nameOf(file), file, current: file === current };
     try {
-      const parsed = await readConfigFile(git, file, 'repository');
+      const parsed = await ConfigFile.read(git, file, 'repository');
       const matches = parsed.matches.map((line) => parseMatch(line, env));
       entry.matches = parsed.matches;
       entry.paths = matches.filter((match) => match.kind === 'path').map((match) => match.value);
@@ -618,7 +611,7 @@ async function list({ cwd, env, logger }, options) {
     logger.hint('Register one with: git-workflow repo register <path>');
     return ExitCode.OK;
   }
-  logger.log(`Registered repositories (${entries.length}) in ${displayPath(repositoriesDir(env), env)}:`);
+  logger.log(`Registered repositories (${entries.length}) in ${new WorkflowHome(env).display(new WorkflowHome(env).repositoriesDir)}:`);
   logger.log('');
   const width = Math.max(4, ...entries.map((entry) => entry.name.length));
   for (const entry of entries) {
@@ -628,7 +621,7 @@ async function list({ cwd, env, logger }, options) {
       continue;
     }
     const where = entry.paths.length
-      ? entry.paths.map((dir) => displayPath(dir, env)).join(', ')
+      ? entry.paths.map((dir) => new WorkflowHome(env).display(dir)).join(', ')
       : entry.matches.join(', ');
     const status = entry.exists === false ? '  (directory not found)' : '';
     const areas = entry.areas.length ? `${entry.areas.length} area(s)` : 'areas detected';
@@ -650,7 +643,7 @@ async function show(context, target, options) {
     if (located.repo) logger.log(`Repository:     ${mainDirectory(located.repo)}`);
   }
   if (located.repo) {
-    const loaded = await loadConfig(located.repo, { env });
+    const loaded = await new ConfigLoader({ env }).load(located.repo);
     return runConfig(
       {
         config: loaded.config,
@@ -665,8 +658,8 @@ async function show(context, target, options) {
     );
   }
   // The repository is not available (moved or deleted): show the stored settings.
-  const git = new GitClient({ cwd: workflowHome(env), env });
-  const global = await loadGlobalConfig(git, env);
+  const git = new GitClient({ cwd: new WorkflowHome(env).root, env });
+  const global = await new ConfigLoader({ env }).loadGlobal(git);
   const { parsed, config } = await validateFile(git, located.file, env, global);
   if (!options.json) logger.warn(`The repository is not available (${parsed.matches.join(', ')}).`);
   return runConfig(
@@ -692,8 +685,8 @@ async function update(context, target, options) {
     });
   }
   const located = await locate(target, { cwd, env });
-  const git = located.repo?.git ?? new GitClient({ cwd: workflowHome(env), env });
-  const current = await readConfigFile(git, located.file, 'repository');
+  const git = located.repo?.git ?? new GitClient({ cwd: new WorkflowHome(env).root, env });
+  const current = await ConfigFile.read(git, located.file, 'repository');
   const before = readFileSync(located.file, 'utf8');
   const prepared = await prepare({
     git,
@@ -706,11 +699,11 @@ async function update(context, target, options) {
   const after = readFileSync(prepared.temp, 'utf8');
   if (after === before) {
     rmSync(prepared.temp, { force: true });
-    logger.info(`No changes: ${displayPath(located.file, env)} already has these settings.`);
+    logger.info(`No changes: ${new WorkflowHome(env).display(located.file)} already has these settings.`);
     return ExitCode.OK;
   }
   renameSync(prepared.temp, located.file);
-  logger.success(`Updated ${displayPath(located.file, env)}`);
+  logger.success(`Updated ${new WorkflowHome(env).display(located.file)}`);
   const areas = prepared.config.areas;
   if (prepared.parsed.hasAreas) {
     const width = Math.max(4, ...areas.map((area) => area.name.length));
@@ -728,15 +721,15 @@ async function update(context, target, options) {
 async function unregister(context, target, options) {
   const { cwd, env, ui, logger } = context;
   const located = await locate(target, { cwd, env });
-  const git = located.repo?.git ?? new GitClient({ cwd: workflowHome(env), env });
+  const git = located.repo?.git ?? new GitClient({ cwd: new WorkflowHome(env).root, env });
   let matches = [];
   try {
-    matches = (await readConfigFile(git, located.file, 'repository')).matches;
+    matches = (await ConfigFile.read(git, located.file, 'repository')).matches;
   } catch {
     matches = ['(file could not be read)'];
   }
   logger.log(`Registration:   ${nameOf(located.file)}`);
-  logger.log(`File:           ${displayPath(located.file, env)}`);
+  logger.log(`File:           ${new WorkflowHome(env).display(located.file)}`);
   logger.log(`Matches:        ${matches.join(', ')}`);
   if (located.matchedBy && !located.matchedBy.startsWith('path:')) {
     logger.warn(`This file applies through ${located.matchedBy}, so it may also apply to other clones.`);
@@ -744,7 +737,7 @@ async function unregister(context, target, options) {
   const accepted = options.yes ? true : await ui.confirmUnregister({ name: nameOf(located.file) });
   if (!accepted) throw new UserCancelledError('Nothing was removed.');
   rmSync(located.file);
-  logger.success(`Unregistered ${nameOf(located.file)}; removed ${displayPath(located.file, env)}.`);
+  logger.success(`Unregistered ${nameOf(located.file)}; removed ${new WorkflowHome(env).display(located.file)}.`);
   logger.hint('Only the git-workflow configuration was removed; the repository and its Git files were not changed.');
   return ExitCode.OK;
 }

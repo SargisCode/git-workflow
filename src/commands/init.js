@@ -1,7 +1,7 @@
-import { displayPath } from '../config/home.js';
-import { proposeConfig, writeConfig } from '../config/loader.js';
-import { findRepositoryConfig } from '../config/repositories.js';
 import { ExitCode, UserCancelledError, WorkflowError } from '../utils/errors.js';
+import { WorkflowHome } from '../config/home.js';
+import { ConfigLoader } from '../config/loader.js';
+import { RepositoryRegistry } from '../config/repositories.js';
 
 /**
  * git-workflow init: inspect the repository, show a proposed configuration and write it
@@ -12,17 +12,17 @@ import { ExitCode, UserCancelledError, WorkflowError } from '../utils/errors.js'
  * @param {{ yes?: boolean }} [options]
  */
 export async function runInit({ repo, ui, logger, env }, options = {}) {
-  const existing = await findRepositoryConfig(repo, env);
+  const existing = await new RepositoryRegistry({ env }).find(repo);
   if (existing) {
     throw new WorkflowError(
-      `This repository is already configured by ${displayPath(existing.file, env)} (${existing.matchedBy}); it was left unchanged.`,
+      `This repository is already configured by ${new WorkflowHome(env).display(existing.file)} (${existing.matchedBy}); it was left unchanged.`,
       { hint: 'Run "git-workflow config" to validate and display it.' },
     );
   }
-  const proposal = await proposeConfig(repo, { env });
+  const proposal = await new ConfigLoader({ env }).propose(repo);
   ui.showConfigProposal({
     config: proposal.settings,
-    file: displayPath(proposal.file, env),
+    file: new WorkflowHome(env).display(proposal.file),
     text: proposal.text,
   });
   if (Object.keys(proposal.settings.areas).length === 0) {
@@ -30,8 +30,8 @@ export async function runInit({ repo, ui, logger, env }, options = {}) {
   }
   const accepted = options.yes ? true : await ui.confirmWriteConfig();
   if (!accepted) throw new UserCancelledError('Nothing was written.');
-  const file = writeConfig(proposal);
-  logger.success(`Created ${displayPath(file, env)}`);
+  const file = ConfigLoader.write(proposal);
+  logger.success(`Created ${new WorkflowHome(env).display(file)}`);
   logger.hint('Review the areas and scopes; the repository itself was not changed.');
   return ExitCode.OK;
 }

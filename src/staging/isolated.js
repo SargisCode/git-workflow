@@ -14,10 +14,10 @@ import {
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { stateDir } from '../config/home.js';
 import { IndexEntries } from '../git/index-entries.js';
 import { parseNameStatus } from '../git/status.js';
 import { WorkflowError } from '../utils/errors.js';
+import { WorkflowHome } from '../config/home.js';
 
 /**
  * Isolated staging areas: one independent Git index per component (project area).
@@ -64,7 +64,7 @@ export class StagingConflictError extends WorkflowError {
 // --- storage ----------------------------------------------------------------------------
 
 export function stagingDir(repo) {
-  return path.join(stateDir(repo.git?.env ?? process.env), 'staging', repo.id);
+  return path.join(new WorkflowHome(repo.git?.env ?? process.env).stateDir, 'staging', repo.id);
 }
 
 // A leading dot: component names start with a letter or digit, so no "<name>.json" area

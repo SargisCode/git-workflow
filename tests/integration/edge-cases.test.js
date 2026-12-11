@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { stateDir } from '../../src/config/home.js';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanupTemp, createRemote, createRepo, git, run, scriptedUi, tempDir } from '../helpers/repo.js';
+import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
 
@@ -153,7 +153,7 @@ describe('moved repository', () => {
     repo.write('back/a.txt', '2\n');
     await add(repo, 'back/');
     // What an older version left behind: no repository.json in the staging directory.
-    const staging = path.join(stateDir(process.env), 'staging');
+    const staging = path.join(new WorkflowHome(process.env).stateDir, 'staging');
     for (const dir of readdirSync(staging)) rmSync(path.join(staging, dir, 'repository.json'), { force: true });
     const moved = path.join(path.dirname(repo.dir), 'moved old');
     renameSync(repo.dir, moved);
