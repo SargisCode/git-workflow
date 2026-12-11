@@ -1110,20 +1110,31 @@ unset -f git git-workflow                     # or open a new terminal
 
 ```text
 bin/git-workflow.js          Node version check, signal handling, exit code
-src/index.js                 argument parsing → routing → error reporting
-src/cli/                     arguments.js (parseArgs, usage), router.js
-src/commands/                add, commit, push, init, repo, staging, status, config, doctor
-src/staging/                 isolated.js (per-component index files, HEAD sync, commit,
-                             lock), router.js (which component a file belongs to)
+src/index.js                 main(): runs the Application
+src/cli/                     application.js (Application: builds each command's context,
+                             shell fallbacks, error reporting), command.js (Command base
+                             class, Needs, CommandRegistry), commands.js (the registry),
+                             arguments.js (parseArgs, usage)
+src/commands/                one Command class each: add, commit, push, init, status,
+                             config, doctor, staging (stage/unstage/staged);
+                             repo/ (RepoCommand, one class per subcommand, Registrations,
+                             RegistrationEditor)
+src/staging/                 StagingStore (per-component index files, HEAD sync, commit),
+                             StagingDirectory, StagingLock, StagingRelocation,
+                             ComponentRouter (which component a file belongs to)
 src/workflow/                pure logic: area-detector, scope-resolver,
                              commit-suggester, commit-builder, push-plan;
                              selection (resolves --area/--path selections)
-src/git/                     executor (spawn, no shell, absolute binary), repository,
-                             status (porcelain v2 -z parser), staging, diff, commits, remote
-src/config/                  home (paths), format (git-config syntax), repositories
-                             (identity + matching), schema (validation), loader
-src/state/                   per-worktree selection in ~/.git-workflow/state: manager, validator
-src/prompts/                 all terminal UI; interactive and non-interactive variants
+src/git/                     GitClient (spawn, no shell, absolute binary), Repository,
+                             GitIndex, IndexEntries, CommitService, RemoteService,
+                             status (porcelain v2 -z parsers)
+src/config/                  WorkflowServices (home, registry, loader for one run),
+                             WorkflowHome (paths), ConfigFile, ConfigLoader,
+                             RepositoryRegistry (identity + matching), LayoutDetector,
+                             format (git-config syntax), schema (validation)
+src/state/                   SelectionStore (per-worktree selection in
+                             ~/.git-workflow/state), validator
+src/prompts/                 all terminal UI: InteractiveUi and NonInteractiveUi (ui.js)
 src/utils/                   box drawing, logger, errors, paths/pathspecs, signals
 shell/                       git-workflow.zsh / .bash
 templates/                   global.config, repository.conf.example
@@ -1132,9 +1143,13 @@ install.sh, uninstall.sh     global installation and removal
 
 How the layers depend on each other:
 
-- Commands receive a context `{ repo, config, ui, logger }`.
+- Each command is a `Command` subclass. It declares what it needs (`Needs.NOTHING`,
+  `REGISTRY`, `REPOSITORY` or `CONFIGURATION`) and whether it changes the repository.
+  The `Application` checks this and passes a context
+  `{ cwd, env, logger, services, ui, repo, config, ... }`. To add a command, write the
+  class and register it in `src/cli/commands.js`.
 - Only `src/git/` runs Git.
-- Only `src/prompts/` talks to the terminal.
+- Only `src/prompts/` talks to the terminal. Tests pass any object with the same methods.
 - `src/workflow/` does no I/O and is unit-tested.
 
 ## 14. Development and tests

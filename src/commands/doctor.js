@@ -1,11 +1,11 @@
+import { Command, Needs } from '../cli/command.js';
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { mainDirectory, registerCommand } from '../config/repositories.js';
 import { findAllOnPath, GitClient, resolveGitBinary } from '../git/git-client.js';
 import { MIN_GIT_VERSION, parseGitVersion, Repository, versionAtLeast } from '../git/repository.js';
 import { ExitCode } from '../utils/errors.js';
-import { WorkflowHome } from '../config/home.js';
-import { ConfigLoader } from '../config/loader.js';
+import { WorkflowServices } from '../config/services.js';
 
 export const MIN_NODE_MAJOR = 26;
 const MARKER_BEGIN = '# >>> git-workflow >>>';
@@ -49,6 +49,7 @@ function isExecutable(file) {
 
 /** Collect every check. Never changes anything. */
 export async function collectDiagnostics({ cwd, env }) {
+  const { home: workflowHome, loader } = new WorkflowServices(env);
   const checks = [];
   const add = (status, label, detail, hint) => checks.push({ status, label, detail, hint });
 
@@ -62,11 +63,11 @@ export async function collectDiagnostics({ cwd, env }) {
       : `Install Node.js ${MIN_NODE_MAJOR} or newer (e.g. "nvm install ${MIN_NODE_MAJOR}").`,
   );
 
-  const home = new WorkflowHome(env).root;
+  const home = workflowHome.root;
   add(
     existsSync(path.join(home, 'bin', 'git-workflow.js')) ? 'ok' : 'warn',
     'Installation',
-    new WorkflowHome(env).display(home),
+    workflowHome.display(home),
     existsSync(path.join(home, 'bin', 'git-workflow.js'))
       ? undefined
       : 'Not installed there; run install.sh from the git-workflow sources.',
@@ -130,11 +131,11 @@ export async function collectDiagnostics({ cwd, env }) {
   );
 
   try {
-    const global = await new ConfigLoader({ env }).loadGlobal(git);
+    const global = await loader.loadGlobal(git);
     add(
       global ? 'ok' : 'warn',
       'Global config',
-      global ? new WorkflowHome(env).display(global.file) : `${new WorkflowHome(env).display(new WorkflowHome(env).globalConfigFile)} not found`,
+      global ? workflowHome.display(global.file) : `${workflowHome.display(workflowHome.globalConfigFile)} not found`,
       global ? undefined : 'Built-in defaults are used; install.sh creates this file.',
     );
   } catch (error) {
@@ -208,12 +209,12 @@ export async function collectDiagnostics({ cwd, env }) {
   add('ok', 'Repository', repo.root);
 
   try {
-    const loaded = await new ConfigLoader({ env }).load(repo);
+    const loaded = await loader.load(repo);
     if (loaded.file) {
       add(
         'ok',
         'Configuration',
-        `${new WorkflowHome(env).display(loaded.file)} (${loaded.matchedBy}): ${loaded.config.areas.length} area(s), ${loaded.config.commit.types.length} commit type(s)`,
+        `${workflowHome.display(loaded.file)} (${loaded.matchedBy}): ${loaded.config.areas.length} area(s), ${loaded.config.commit.types.length} commit type(s)`,
       );
     } else {
       add(
@@ -313,28 +314,33 @@ export async function collectDiagnostics({ cwd, env }) {
   return checks;
 }
 
-/**
- * git-workflow doctor. Exit code 1 when any check fails.
- * @param {{ cwd: string, env: NodeJS.ProcessEnv, logger: ReturnType<import('../utils/logger.js').createLogger> }} io
- */
-export async function runDoctor({ cwd, env, logger }) {
-  const checks = await collectDiagnostics({ cwd, env });
-  const icon = { ok: '✔', warn: '⚠', fail: '✖' };
-  const width = Math.max(...checks.map((check) => check.label.length));
-  for (const check of checks) {
-    const color = { ok: 'green', warn: 'yellow', fail: 'red' }[check.status];
+export class DoctorCommand extends Command {
+  static id = 'doctor';
+  static needs = Needs.NOTHING;
+
+  /**
+   * git-workflow doctor. Exit code 1 when any check fails.
+   * @param {{ cwd: string, env: NodeJS.ProcessEnv, logger: ReturnType<import('../utils/logger.js').createLogger> }} io
+   */
+  async run({ cwd, env, logger }) {
+    const checks = await collectDiagnostics({ cwd, env });
+    const icon = { ok: '✔', warn: '⚠', fail: '✖' };
+    const width = Math.max(...checks.map((check) => check.label.length));
+    for (const check of checks) {
+      const color = { ok: 'green', warn: 'yellow', fail: 'red' }[check.status];
+      logger.log(
+        `${logger.style(color, icon[check.status])} ${check.label.padEnd(width)}  ${check.detail}`,
+      );
+      if (check.hint) logger.log(`  ${' '.repeat(width)}  ${logger.style('dim', `→ ${check.hint}`)}`);
+    }
+    const failed = checks.filter((check) => check.status === 'fail').length;
+    const warned = checks.filter((check) => check.status === 'warn').length;
+    logger.log('');
     logger.log(
-      `${logger.style(color, icon[check.status])} ${check.label.padEnd(width)}  ${check.detail}`,
+      failed
+        ? `${failed} problem(s), ${warned} warning(s).`
+        : `No problems found${warned ? ` (${warned} warning(s))` : ''}.`,
     );
-    if (check.hint) logger.log(`  ${' '.repeat(width)}  ${logger.style('dim', `→ ${check.hint}`)}`);
+    return failed ? ExitCode.ERROR : ExitCode.OK;
   }
-  const failed = checks.filter((check) => check.status === 'fail').length;
-  const warned = checks.filter((check) => check.status === 'warn').length;
-  logger.log('');
-  logger.log(
-    failed
-      ? `${failed} problem(s), ${warned} warning(s).`
-      : `No problems found${warned ? ` (${warned} warning(s))` : ''}.`,
-  );
-  return failed ? ExitCode.ERROR : ExitCode.OK;
 }

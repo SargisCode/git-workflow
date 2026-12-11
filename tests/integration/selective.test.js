@@ -280,12 +280,12 @@ describe('selective commit edge cases', () => {
     repo.git(['add', 'frontend', 'backend']);
     const index = repo.index();
 
-    const { createNonInteractiveUi } = await import('../../src/prompts/index.js');
+    const { NonInteractiveUi } = await import('../../src/prompts/ui.js');
     const { createMemoryLogger } = await import('../../src/utils/logger.js');
     const logger = createMemoryLogger();
     const noTerminal = await run(['commit', '--type', 'feat', '--message', 'x'], {
       cwd: repo.dir,
-      ui: createNonInteractiveUi(logger),
+      ui: new NonInteractiveUi(logger),
     });
     const nothing = await run([...COMMIT, '--path', 'docs'], { cwd: repo.dir });
     const unknown = await run([...COMMIT, '--area', 'nope'], { cwd: repo.dir });

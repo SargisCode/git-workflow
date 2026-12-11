@@ -7,7 +7,6 @@ import {
   PACKAGE_ROOT,
   cleanupTemp,
   createRemote,
-  createRepo,
   git,
   run,
   tempDir,

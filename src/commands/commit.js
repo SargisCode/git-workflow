@@ -1,3 +1,4 @@
+import { Command } from '../cli/command.js';
 import { StagingConflictError, StagingStore } from '../staging/isolated.js';
 import { shellQuote } from '../config/repositories.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
@@ -217,91 +218,97 @@ async function composeMessage({ repo, config, ui }, { analysis, scope, whitespac
   return { message, signing };
 }
 
-/**
- * Interactive replacement for a bare `git commit`.
- *
- * The Git index is the source of truth: the scope is derived from the staged files,
- * not from the previous `git add .` selection.
- *
- * @param {import('./add.js').CommandContext} context
- * @param {{ type?: string, scope?: string, noScope?: boolean, message?: string, body?: string,
- *           footer?: string, breaking?: boolean, breakingDescription?: string, yes?: boolean }} [options]
- */
-export async function runCommit(context, options = {}) {
-  const { repo, config, ui, logger } = context;
+export class CommitCommand extends Command {
+  static id = 'commit';
+  static workflow = true;
+  static changesRepository = true;
 
-  const operation = repo.operationInProgress();
-  if (operation === 'merge' || operation === 'cherry-pick' || operation === 'revert') {
-    const unmerged = await repo.index.unmergedPaths();
-    if (unmerged.length === 0) {
+  /**
+   * Interactive replacement for a bare `git commit`.
+   *
+   * The Git index is the source of truth: the scope is derived from the staged files,
+   * not from the previous `git add .` selection.
+   *
+   * @param {import('../cli/command.js').CommandContext} context
+   * @param {{ type?: string, scope?: string, noScope?: boolean, message?: string, body?: string,
+   *           footer?: string, breaking?: boolean, breakingDescription?: string, yes?: boolean }} [options]
+   */
+  async run(context, options = {}) {
+    const { repo, config, ui, logger } = context;
+
+    const operation = repo.operationInProgress();
+    if (operation === 'merge' || operation === 'cherry-pick' || operation === 'revert') {
+      const unmerged = await repo.index.unmergedPaths();
+      if (unmerged.length === 0) {
+        logger.info(
+          `A ${operation} is in progress; handing over to native "git commit" so Git can use the message it prepared.`,
+        );
+        const result = await repo.commits.runNative(['commit']);
+        if (result.code === 0) new SelectionStore(repo).clear();
+        return result.code;
+      }
+    }
+
+    if (config.staging?.mode === 'isolated') return runComponentCommit(context, options);
+
+    await checkPreconditions(context);
+    const fingerprint = await repo.index.fingerprint();
+
+    const staged = await analyzeStaged(repo, config.areas);
+    ui.showStagedAnalysis({ analysis: staged });
+    const keep = await chooseContent(context, staged, options);
+    // From here on, only the files that will be committed count (scope, type suggestion).
+    const analysis = keep ? subsetAnalysis(staged, keep) : staged;
+    if (keep) {
       logger.info(
-        `A ${operation} is in progress; handing over to native "git commit" so Git can use the message it prepared.`,
+        `Committing ${analysis.files.length} of ${staged.files.length} staged files; the other ${staged.files.length - analysis.files.length} stay staged:`,
       );
-      const result = await repo.commits.runNative(['commit']);
-      if (result.code === 0) new SelectionStore(repo).clear();
-      return result.code;
+      for (const file of analysis.files) logger.log(`    ${file.path.text}`);
     }
-  }
 
-  if (config.staging?.mode === 'isolated') return runComponentCommit(context, options);
-
-  await checkPreconditions(context);
-  const fingerprint = await repo.index.fingerprint();
-
-  const staged = await analyzeStaged(repo, config.areas);
-  ui.showStagedAnalysis({ analysis: staged });
-  const keep = await chooseContent(context, staged, options);
-  // From here on, only the files that will be committed count (scope, type suggestion).
-  const analysis = keep ? subsetAnalysis(staged, keep) : staged;
-  if (keep) {
-    logger.info(
-      `Committing ${analysis.files.length} of ${staged.files.length} staged files; the other ${staged.files.length - analysis.files.length} stay staged:`,
+    const { message, signing } = await composeMessage(
+      context,
+      {
+        analysis,
+        scope: () => chooseScope(context, analysis, options),
+        whitespaceOnly: () => repo.index.stagedChangesAreWhitespaceOnly(),
+      },
+      options,
     );
-    for (const file of analysis.files) logger.log(`    ${file.path.text}`);
-  }
 
-  const { message, signing } = await composeMessage(
-    context,
-    {
-      analysis,
-      scope: () => chooseScope(context, analysis, options),
-      whitespaceOnly: () => repo.index.stagedChangesAreWhitespaceOnly(),
-    },
-    options,
-  );
-
-  if ((await repo.index.fingerprint()) !== fingerprint) {
-    throw new WorkflowError(
-      'The staged changes were modified while the commit was being prepared (another Git process or editor changed the index). Nothing was committed.',
-      { hint: 'Review them with "git diff --staged" and run "git commit" again.' },
-    );
-  }
-
-  const result = keep
-    ? await repo.commits.commitSelected(analysis.files, message.paragraphs, { head: await repo.headCommit() })
-    : await repo.commits.create(message.paragraphs);
-  if (result.code !== 0) {
-    const signingFailed = /gpg|sign|ssh-keygen|x509/i.test(result.stderr) && signing;
-    throw new WorkflowError(`Git did not create the commit (exit code ${result.code}).`, {
-      hint: signingFailed
-        ? 'Signing failed (commit.gpgsign is on). Check your signing key / agent, then run "git commit" again. Your staged changes are preserved.'
-        : 'Your staged changes are preserved. If a hook rejected the commit, fix the reported problem and run "git commit" again.',
-      exitCode: result.code,
-    });
-  }
-
-  new SelectionStore(repo).clear();
-  const last = await repo.commits.last();
-  logger.success(`Created commit ${last ? `${last.sha}: ` : ''}${message.header}`);
-  if (keep) {
-    const remaining = staged.files.length - analysis.files.length;
-    logger.info(`${remaining} other staged file(s) are still staged for a later commit.`);
-    if (result.synced) {
-      logger.info(`A hook changed ${result.synced} index entr${result.synced === 1 ? 'y' : 'ies'}; the index was updated to match the commit.`);
+    if ((await repo.index.fingerprint()) !== fingerprint) {
+      throw new WorkflowError(
+        'The staged changes were modified while the commit was being prepared (another Git process or editor changed the index). Nothing was committed.',
+        { hint: 'Review them with "git diff --staged" and run "git commit" again.' },
+      );
     }
+
+    const result = keep
+      ? await repo.commits.commitSelected(analysis.files, message.paragraphs, { head: await repo.headCommit() })
+      : await repo.commits.create(message.paragraphs);
+    if (result.code !== 0) {
+      const signingFailed = /gpg|sign|ssh-keygen|x509/i.test(result.stderr) && signing;
+      throw new WorkflowError(`Git did not create the commit (exit code ${result.code}).`, {
+        hint: signingFailed
+          ? 'Signing failed (commit.gpgsign is on). Check your signing key / agent, then run "git commit" again. Your staged changes are preserved.'
+          : 'Your staged changes are preserved. If a hook rejected the commit, fix the reported problem and run "git commit" again.',
+        exitCode: result.code,
+      });
+    }
+
+    new SelectionStore(repo).clear();
+    const last = await repo.commits.last();
+    logger.success(`Created commit ${last ? `${last.sha}: ` : ''}${message.header}`);
+    if (keep) {
+      const remaining = staged.files.length - analysis.files.length;
+      logger.info(`${remaining} other staged file(s) are still staged for a later commit.`);
+      if (result.synced) {
+        logger.info(`A hook changed ${result.synced} index entr${result.synced === 1 ? 'y' : 'ies'}; the index was updated to match the commit.`);
+      }
+    }
+    logger.hint('Next: git push');
+    return ExitCode.OK;
   }
-  logger.hint('Next: git push');
-  return ExitCode.OK;
 }
 
 /**
@@ -309,7 +316,7 @@ export async function runCommit(context, options = {}) {
  * review it, write the message, and commit exactly that area. Every other staging area,
  * Git's shared index and the working tree stay as they are.
  *
- * @param {import('./add.js').CommandContext} context
+ * @param {import('../cli/command.js').CommandContext} context
  * @param {object} options
  */
 async function runComponentCommit(context, options) {
