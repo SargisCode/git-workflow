@@ -1,5 +1,4 @@
-import { areaFingerprint, areaNumstat, commitArea, listAreas, StagingConflictError } from '../staging/isolated.js';
-import { clearState } from '../state/manager.js';
+import { StagingConflictError, StagingStore } from '../staging/isolated.js';
 import { shellQuote } from '../config/repositories.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { analyzeStaged, isPartiallyStaged } from '../workflow/area-detector.js';
@@ -12,6 +11,7 @@ import {
 import { suggestCommitType } from '../workflow/commit-suggester.js';
 import { resolveScope } from '../workflow/scope-resolver.js';
 import { selectEntries, subsetAnalysis, toRepoPath } from '../workflow/selection.js';
+import { SelectionStore } from '../state/manager.js';
 
 const CANCELLED = 'Commit cancelled. Your staged changes are untouched.';
 
@@ -238,7 +238,7 @@ export async function runCommit(context, options = {}) {
         `A ${operation} is in progress; handing over to native "git commit" so Git can use the message it prepared.`,
       );
       const result = await repo.commits.runNative(['commit']);
-      if (result.code === 0) clearState(repo);
+      if (result.code === 0) new SelectionStore(repo).clear();
       return result.code;
     }
   }
@@ -290,7 +290,7 @@ export async function runCommit(context, options = {}) {
     });
   }
 
-  clearState(repo);
+  new SelectionStore(repo).clear();
   const last = await repo.commits.last();
   logger.success(`Created commit ${last ? `${last.sha}: ` : ''}${message.header}`);
   if (keep) {
@@ -329,12 +329,12 @@ async function runComponentCommit(context, options) {
     });
   }
 
-  const { head, areas } = await listAreas(repo, config);
+  const { head, areas } = await new StagingStore(repo).list(config);
   // What each area holds now, as it is shown: the commit is refused if that changes before
   // it is created (another terminal staging into the same component meanwhile).
   const fingerprints = new Map();
   for (const entry of areas) {
-    if (entry.files.length && !entry.error) fingerprints.set(entry.name, await areaFingerprint(repo, entry.name, head));
+    if (entry.files.length && !entry.error) fingerprints.set(entry.name, await new StagingStore(repo).fingerprint(entry.name, head));
   }
   const shared = await repo.index.hasStagedChanges();
   const sharedCount = shared
@@ -378,7 +378,7 @@ async function runComponentCommit(context, options) {
   ui.showComponentReview({
     name: entry.name,
     files: entry.files,
-    numstat: await areaNumstat(repo, entry.name, head),
+    numstat: await new StagingStore(repo).numstat(entry.name, head),
     others: areas
       .filter((candidate) => candidate !== entry && candidate.files.length)
       .map((candidate) => `${candidate.name} (${candidate.files.length})`),
@@ -402,7 +402,7 @@ async function runComponentCommit(context, options) {
     options,
   );
 
-  const result = await commitArea(repo, entry.name, message.paragraphs, { expected: fingerprints.get(entry.name) });
+  const result = await new StagingStore(repo).commit(entry.name, message.paragraphs, { expected: fingerprints.get(entry.name) });
   if (result.code !== 0) {
     const signingFailed = /gpg|sign|ssh-keygen|x509/i.test(result.stderr) && signing;
     throw new WorkflowError(`Git did not create the commit (exit code ${result.code}).`, {
@@ -412,7 +412,7 @@ async function runComponentCommit(context, options) {
       exitCode: result.code,
     });
   }
-  clearState(repo);
+  new SelectionStore(repo).clear();
   const last = await repo.commits.last();
   logger.success(`Created commit ${last ? `${last.sha}: ` : ''}${message.header}`);
   logger.info(`Committed only the "${entry.name}" staging area; it is now empty.`);

@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { removeStaleLock, stagingDir } from '../../src/staging/isolated.js';
 import {
   FIXTURES,
   PACKAGE_ROOT,
@@ -13,6 +12,8 @@ import {
   scriptedUi,
   tempDir,
 } from '../helpers/repo.js';
+import { StagingDirectory } from '../../src/staging/directory.js';
+import { StagingLock } from '../../src/staging/lock.js';
 
 afterEach(cleanupTemp);
 
@@ -69,7 +70,7 @@ async function areas(repo) {
 const commitFiles = (repo, rev = 'HEAD') =>
   repo.git(['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', rev]).split('\n').filter(Boolean).sort();
 
-const areaIndex = (repo, name) => path.join(stagingDir({ id: repositoryId(repo.dir), git: { env: process.env } }), `${name}.index`);
+const areaIndex = (repo, name) => path.join(StagingDirectory.of({ id: repositoryId(repo.dir), git: { env: process.env } }).path, `${name}.index`);
 
 const commit = (repo, component, message = 'change') =>
   run(['commit', '--area', component, '--type', 'feat', '--message', message, '--yes'], { cwd: repo.dir });
@@ -408,7 +409,7 @@ describe('Scenario G: failures never lose staged work', () => {
 
     // Two processes saw the same dead owner; the first one already took the lock over.
     writeFileSync(lock, String(process.pid));
-    removeStaleLock(lock, '999999999');
+    StagingLock.removeStale(lock, '999999999');
     expect(readFileSync(lock, 'utf8')).toBe(String(process.pid));
 
     // A lock that is being created (no process id written yet) is held, not stale...

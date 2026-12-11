@@ -48,70 +48,92 @@ function pruneOldStates(directory, keep, now = Date.now()) {
  * @property {string | null} scope Commit scope, or null when none applies.
  * @property {number} fileCount Number of files staged by that selection.
  * @property {string} createdAt ISO timestamp.
+ *
+ * @typedef {{ status: 'missing' } | { status: 'corrupt', error: string } | { status: 'ok', state: unknown }} LoadedState
  */
 
 /**
- * @param {Omit<WorkflowState, 'version' | 'createdAt'>} fields
- * @param {Date} [now]
- * @returns {WorkflowState}
+ * The last "git add ." selection of one working tree.
+ *
+ * It is stored outside the repository, in ~/.git-workflow/state/<id>.json, where <id> is a
+ * hash of the shared Git directory and the worktree root:
+ *
+ *   - nothing is ever written into the repository or its .git directory,
+ *   - each repository and each worktree has its own file,
+ *   - a copied or moved repository does not inherit a selection.
+ *
+ * Only non-sensitive metadata is stored: area name, scope, branch, HEAD id and time.
  */
-export function createState(fields, now = new Date()) {
-  return {
-    version: STATE_VERSION,
-    repositoryId: fields.repositoryId,
-    branch: fields.branch ?? null,
-    head: fields.head ?? null,
-    area: fields.area,
-    scope: fields.scope ?? null,
-    fileCount: fields.fileCount ?? 0,
-    // Optional: the exact files of the selection (several areas, picked files or hunks).
-    ...(fields.paths ? { paths: fields.paths, label: fields.label ?? null } : {}),
-    createdAt: now.toISOString(),
-  };
-}
+export class SelectionStore {
+  #file;
 
-/**
- * Write the state atomically (temp file + rename) with owner-only permissions.
- * @param {import('../git/repository.js').Repository} repo
- * @param {WorkflowState} state
- */
-export function saveState(repo, state) {
-  const file = statePath(repo);
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temporary = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  try {
-    writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-    renameSync(temporary, file);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
+  /** @param {{ id: string, git?: { env?: NodeJS.ProcessEnv } }} repo */
+  constructor(repo) {
+    this.#file = path.join(new WorkflowHome(repo.git?.env ?? process.env).stateDir, `${repo.id}.json`);
   }
-  pruneOldStates(path.dirname(file), file);
-}
 
-/**
- * @param {import('../git/repository.js').Repository} repo
- * @returns {{ status: 'missing' } | { status: 'corrupt', error: string } | { status: 'ok', state: unknown }}
- */
-export function loadState(repo) {
-  let text;
-  try {
-    text = readFileSync(statePath(repo), 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return { status: 'missing' };
-    return { status: 'corrupt', error: error.message };
+  /** The file the selection is stored in. */
+  get file() {
+    return this.#file;
   }
-  try {
-    return { status: 'ok', state: JSON.parse(text) };
-  } catch (error) {
-    return { status: 'corrupt', error: error.message };
-  }
-}
 
-/**
- * Remove the saved selection. Safe to call when nothing is stored.
- * @param {import('../git/repository.js').Repository} repo
- */
-export function clearState(repo) {
-  rmSync(statePath(repo), { force: true });
+  /**
+   * A new selection record.
+   * @param {Omit<WorkflowState, 'version' | 'createdAt'> & { paths?: string[], label?: string | null }} fields
+   * @param {Date} [now]
+   * @returns {WorkflowState}
+   */
+  static create(fields, now = new Date()) {
+    return {
+      version: STATE_VERSION,
+      repositoryId: fields.repositoryId,
+      branch: fields.branch ?? null,
+      head: fields.head ?? null,
+      area: fields.area,
+      scope: fields.scope ?? null,
+      fileCount: fields.fileCount ?? 0,
+      // Optional: the exact files of the selection (several areas, picked files or hunks).
+      ...(fields.paths ? { paths: fields.paths, label: fields.label ?? null } : {}),
+      createdAt: now.toISOString(),
+    };
+  }
+
+  /**
+   * Write the selection atomically (temp file + rename) with owner-only permissions.
+   * @param {WorkflowState} state
+   */
+  save(state) {
+    const file = this.#file;
+    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const temporary = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    try {
+      writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      renameSync(temporary, file);
+    } catch (error) {
+      rmSync(temporary, { force: true });
+      throw error;
+    }
+    pruneOldStates(path.dirname(file), file);
+  }
+
+  /** @returns {LoadedState} */
+  load() {
+    let text;
+    try {
+      text = readFileSync(this.#file, 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') return { status: 'missing' };
+      return { status: 'corrupt', error: error.message };
+    }
+    try {
+      return { status: 'ok', state: JSON.parse(text) };
+    } catch (error) {
+      return { status: 'corrupt', error: error.message };
+    }
+  }
+
+  /** Remove the saved selection. Safe to call when nothing is stored. */
+  clear() {
+    rmSync(this.#file, { force: true });
+  }
 }

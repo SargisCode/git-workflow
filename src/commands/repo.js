@@ -14,11 +14,11 @@ import {
   WorkflowError,
 } from '../utils/errors.js';
 import { runConfig } from './config.js';
-import { adoptStaging } from '../staging/isolated.js';
 import { isGlobPath, plainPath, toPathspec } from '../utils/paths.js';
 import { WorkflowHome } from '../config/home.js';
 import { LayoutDetector } from '../config/layout-detector.js';
 import { ConfigFile } from '../config/config-file.js';
+import { StagingRelocation } from '../staging/relocation.js';
 
 /**
  * Registrations whose "path:" directories all no longer exist: candidates for a
@@ -445,7 +445,7 @@ async function relocate(context, repo, root, name, options) {
   const adopted = [];
   const blocked = [];
   for (const dir of oldRoots) {
-    const result = adoptStaging(main, dir, { worktrees: worktrees.filter((worktree) => worktree.oldRoot === dir) });
+    const result = new StagingRelocation(main).adopt(dir, { worktrees: worktrees.filter((worktree) => worktree.oldRoot === dir) });
     adopted.push(...result.adopted);
     blocked.push(...result.blocked);
   }

@@ -8,7 +8,7 @@ const HOUR = 60 * 60 * 1000;
  * The selection is only a hint for the commit scope; the Git index stays the source of
  * truth for what is committed. Any doubt means "ask the user again".
  *
- * @param {ReturnType<import('./manager.js').loadState>} loaded
+ * @param {import('./manager.js').LoadedState} loaded
  * @param {object} context
  * @param {string} context.repositoryId
  * @param {string | null} context.branch

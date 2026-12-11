@@ -1,15 +1,8 @@
-import {
-  areaDiff,
-  areaStagedFiles,
-  headInfo,
-  listAreas,
-  stageInto,
-  unstageFrom,
-} from '../staging/isolated.js';
-import { routeFiles } from '../staging/router.js';
 import { ExitCode, UsageError } from '../utils/errors.js';
 import { pathMatches, toRepoPath } from '../workflow/selection.js';
 import { WorkflowHome } from '../config/home.js';
+import { StagingStore } from '../staging/isolated.js';
+import { ComponentRouter } from '../staging/router.js';
 
 /**
  * Commands for isolated (per-component) staging areas:
@@ -31,7 +24,7 @@ export function requireIsolated(config) {
 }
 
 async function stagedPerArea(repo, config) {
-  const { areas } = await listAreas(repo, config);
+  const { areas } = await new StagingStore(repo).list(config);
   return areas.map((entry) => ({ name: entry.name, files: entry.files.map((file) => file.path.text) }));
 }
 
@@ -49,7 +42,7 @@ export async function runStage({ repo, config, logger }, options = {}) {
     });
   }
   const paths = inputs.map((entry) => toRepoPath(repo, entry));
-  const groups = await routeFiles(repo, config, paths, {
+  const groups = await new ComponentRouter(repo, config).route(paths, {
     to: options.to,
     staged: await stagedPerArea(repo, config),
   });
@@ -58,7 +51,7 @@ export async function runStage({ repo, config, logger }, options = {}) {
     return ExitCode.OK;
   }
   for (const [name, files] of groups) {
-    await stageInto(repo, name, files, { patch: Boolean(options.patch) });
+    await new StagingStore(repo).stage(name, files, { patch: Boolean(options.patch) });
     logger.success(`${name}: ${options.patch ? `chose hunks in ${plural(files.length, 'file')}` : `staged ${plural(files.length, 'file')}`}`);
     for (const file of files.slice(0, 10)) logger.log(`    ${file}`);
     if (files.length > 10) logger.log(`    … and ${files.length - 10} more`);
@@ -79,7 +72,7 @@ export async function runUnstage({ repo, config, logger }, options = {}) {
   if (inputs.length === 0 && only.length === 0) {
     throw new UsageError('Name what to unstage: git-workflow unstage <path>... or --area <component>');
   }
-  const { areas } = await listAreas(repo, config);
+  const { areas } = await new StagingStore(repo).list(config);
   for (const name of only) {
     if (!areas.some((entry) => entry.name === name)) {
       throw new UsageError(`Unknown component "${name}".`);
@@ -88,7 +81,7 @@ export async function runUnstage({ repo, config, logger }, options = {}) {
   const targets = areas.filter((entry) => only.length === 0 || only.includes(entry.name));
   if (inputs.length === 0) {
     for (const entry of targets) {
-      await unstageFrom(repo, entry.name, null);
+      await new StagingStore(repo).unstage(entry.name, null);
       logger.success(`${entry.name}: staging area cleared (the working tree was not changed).`);
     }
     return ExitCode.OK;
@@ -103,7 +96,7 @@ export async function runUnstage({ repo, config, logger }, options = {}) {
     ];
     const hits = [...new Set(known.filter((file) => paths.some((wanted) => pathMatches(file, wanted))))];
     if (hits.length === 0) continue;
-    await unstageFrom(repo, entry.name, hits);
+    await new StagingStore(repo).unstage(entry.name, hits);
     total += hits.length;
     logger.success(`${entry.name}: unstaged ${plural(hits.length, 'file')}`);
   }
@@ -118,7 +111,7 @@ export async function runUnstage({ repo, config, logger }, options = {}) {
  */
 export async function runStaged({ repo, config, logger }, options = {}) {
   requireIsolated(config);
-  const { head, areas } = await listAreas(repo, config);
+  const { head, areas } = await new StagingStore(repo).list(config);
   const shared = (await repo.git.output(['diff', '--cached', '--name-only', '-z'], { trim: false }))
     .split('\0')
     .filter(Boolean);
@@ -188,11 +181,11 @@ export async function runStaged({ repo, config, logger }, options = {}) {
     return ExitCode.OK;
   }
   if (options.diff || options.stat) {
-    logger.log((await areaDiff(repo, entry.name, head, { stat: Boolean(options.stat) })).trimEnd());
+    logger.log((await new StagingStore(repo).diff(entry.name, head, { stat: Boolean(options.stat) })).trimEnd());
     return ExitCode.OK;
   }
   logger.log(`Staged in "${entry.name}" (${plural(entry.files.length, 'file')}):`);
-  for (const file of await areaStagedFiles(repo, entry.name, head)) {
+  for (const file of await new StagingStore(repo).stagedFiles(entry.name, head)) {
     logger.log(`  ${file.status.padEnd(2)} ${file.originalPath ? `${file.originalPath.text} → ` : ''}${file.path.text}`);
   }
   logger.log('');

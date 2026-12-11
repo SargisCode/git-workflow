@@ -2,18 +2,18 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { mainDirectory, registerCommand } from '../config/repositories.js';
 import { describeChange, isStaged } from '../git/status.js';
-import { createState, saveState } from '../state/manager.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { areaPathspecGroups, plainPath, prefixIsInside } from '../utils/paths.js';
 import { selectEntries, selectionLabel, toRepoPath } from '../workflow/selection.js';
-import { stageInto } from '../staging/isolated.js';
-import { routeFiles } from '../staging/router.js';
 import {
   analyzeWorkingTree,
   isNestedRepository,
   isPartiallyStaged,
   isPending,
 } from '../workflow/area-detector.js';
+import { StagingStore } from '../staging/isolated.js';
+import { ComponentRouter } from '../staging/router.js';
+import { SelectionStore } from '../state/manager.js';
 
 const CONFLICT_MARKER = /^(<{7}|>{7})(?: |$)/m;
 
@@ -210,9 +210,7 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   let toStageList = [];
   const remember = (fileCount) => {
     try {
-      saveState(
-        repo,
-        createState({
+      new SelectionStore(repo).save(SelectionStore.create({
           repositoryId: repo.id,
           branch,
           head,
@@ -225,8 +223,7 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
                 paths: [...new Set([...stagedInTarget, ...toStageList.map((entry) => entry.path.text)])],
               }
             : {}),
-        }),
-      );
+        }));
     } catch (error) {
       logger.warn(`Could not save the area selection (${error.message}).`);
     }
@@ -297,13 +294,8 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   if (config.staging?.mode === 'isolated') {
     // Isolated staging areas: each file goes to its component's own index; Git's shared
     // index is not touched.
-    const groups = await routeFiles(
-      repo,
-      config,
-      toStage.map((entry) => entry.path.text),
-      { to: area ? area.name : undefined },
-    );
-    for (const [name, files] of groups) await stageInto(repo, name, files);
+    const groups = await new ComponentRouter(repo, config).route(toStage.map((entry) => entry.path.text), { to: area ? area.name : undefined });
+    for (const [name, files] of groups) await new StagingStore(repo).stage(name, files);
     logger.success(
       `Staged into component staging areas: ${[...groups].map(([name, files]) => `${name} (${files.length})`).join(', ')}`,
     );
@@ -342,8 +334,8 @@ async function stageHunks({ repo, config, ui, logger }, pending) {
   const picked = await ui.selectHunkFiles({ files: candidates.map((entry) => entry.path.text) });
   if (picked.length === 0) throw new UserCancelledError('No file selected. Nothing was staged.');
   if (config.staging?.mode === 'isolated') {
-    const groups = await routeFiles(repo, config, picked);
-    for (const [name, files] of groups) await stageInto(repo, name, files, { patch: true });
+    const groups = await new ComponentRouter(repo, config).route(picked);
+    for (const [name, files] of groups) await new StagingStore(repo).stage(name, files, { patch: true });
     logger.success(`Chose hunks into: ${[...groups.keys()].join(', ')}`);
     logger.hint('Review with "git-workflow staged <component> --diff", then: git commit');
     return ExitCode.OK;
@@ -362,9 +354,7 @@ async function stageHunks({ repo, config, ui, logger }, pending) {
     return ExitCode.OK;
   }
   try {
-    saveState(
-      repo,
-      createState({
+    new SelectionStore(repo).save(SelectionStore.create({
         repositoryId: repo.id,
         branch: await repo.currentBranch(),
         head: await repo.headCommit(),
@@ -373,8 +363,7 @@ async function stageHunks({ repo, config, ui, logger }, pending) {
         fileCount: stagedPicked.length,
         label: selectionLabel({ files: stagedPicked }),
         paths: stagedPicked,
-      }),
-    );
+      }));
   } catch (error) {
     logger.warn(`Could not save the selection (${error.message}).`);
   }

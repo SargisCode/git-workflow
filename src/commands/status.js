@@ -1,10 +1,10 @@
 import path from 'node:path';
 import { isStaged } from '../git/status.js';
-import { loadState } from '../state/manager.js';
 import { validateState } from '../state/validator.js';
 import { ExitCode } from '../utils/errors.js';
 import { analyzeWorkingTree } from '../workflow/area-detector.js';
 import { WorkflowHome } from '../config/home.js';
+import { SelectionStore } from '../state/manager.js';
 
 /** Count staged / unstaged / untracked entries. */
 export function countEntries(entries) {
@@ -58,7 +58,7 @@ export async function runStatus({ repo, config, configSource, configFile, logger
     );
   }
 
-  const verdict = validateState(loadState(repo), {
+  const verdict = validateState(new SelectionStore(repo).load(), {
     repositoryId: repo.id,
     branch,
     head: await repo.headCommit(),

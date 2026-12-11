@@ -5,14 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { validateConfig } from '../../src/config/schema.js';
 import { GitClient } from '../../src/git/git-client.js';
 import { Repository } from '../../src/git/repository.js';
-import {
-  STATE_VERSION,
-  clearState,
-  createState,
-  loadState,
-  saveState,
-  statePath,
-} from '../../src/state/manager.js';
+import { SelectionStore, STATE_VERSION } from '../../src/state/manager.js';
 import { validateState } from '../../src/state/validator.js';
 import {
   DEFAULT_CONFIG,
@@ -30,7 +23,7 @@ const open = (dir) => Repository.open(new GitClient({ cwd: dir }));
 
 async function freshState(repo, overrides = {}) {
   const handle = await open(repo.dir);
-  const state = createState({
+  const state = SelectionStore.create({
     repositoryId: handle.id,
     branch: 'main',
     head: repo.head(),
@@ -55,10 +48,10 @@ describe('state persistence', () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
 
-    saveState(handle, state);
+    new SelectionStore(handle).save(state);
 
-    expect(loadState(handle)).toEqual({ status: 'ok', state });
-    expect(validateState(loadState(handle), context(handle, repo))).toMatchObject({
+    expect(new SelectionStore(handle).load()).toEqual({ status: 'ok', state });
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo))).toMatchObject({
       valid: true,
       scope: 'backend',
     });
@@ -68,9 +61,9 @@ describe('state persistence', () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
 
-    saveState(handle, state);
+    new SelectionStore(handle).save(state);
 
-    const file = statePath(handle);
+    const file = new SelectionStore(handle).file;
     expect(file).toBe(
       path.join(process.env.HOME, '.git-workflow', 'state', `${handle.id}.json`),
     );
@@ -107,19 +100,19 @@ describe('state persistence', () => {
     const main = await open(repo.dir);
     const other = await open(worktree);
 
-    expect(statePath(main)).not.toBe(statePath(other));
+    expect(new SelectionStore(main).file).not.toBe(new SelectionStore(other).file);
     expect(main.id).not.toBe(other.id);
   });
 
   it('clears the state, and clearing twice is harmless', async () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
-    saveState(handle, state);
+    new SelectionStore(handle).save(state);
 
-    clearState(handle);
-    clearState(handle);
+    new SelectionStore(handle).clear();
+    new SelectionStore(handle).clear();
 
-    expect(loadState(handle)).toEqual({ status: 'missing' });
+    expect(new SelectionStore(handle).load()).toEqual({ status: 'missing' });
   });
 
   it('is cleared by a successful commit and kept by a cancelled one', async () => {
@@ -149,12 +142,12 @@ describe('state validation', () => {
     const a = createRepo();
     const b = createRepo();
     const { handle: handleA, state } = await freshState(a);
-    saveState(handleA, state);
+    new SelectionStore(handleA).save(state);
     const handleB = await open(b.dir);
-    mkdirSync(path.dirname(statePath(handleB)), { recursive: true });
-    copyFileSync(statePath(handleA), statePath(handleB)); // e.g. a copied .git directory
+    mkdirSync(path.dirname(new SelectionStore(handleB).file), { recursive: true });
+    copyFileSync(new SelectionStore(handleA).file, new SelectionStore(handleB).file); // e.g. a copied .git directory
 
-    const verdict = validateState(loadState(handleB), context(handleB, b, { head: state.head }));
+    const verdict = validateState(new SelectionStore(handleB).load(), context(handleB, b, { head: state.head }));
 
     expect(verdict).toMatchObject({ valid: false, reason: 'repository' });
   });
@@ -162,12 +155,12 @@ describe('state validation', () => {
   it('rejects state from another branch', async () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
-    saveState(handle, state);
+    new SelectionStore(handle).save(state);
 
     expect(
-      validateState(loadState(handle), context(handle, repo, { branch: 'feature/x' })),
+      validateState(new SelectionStore(handle).load(), context(handle, repo, { branch: 'feature/x' })),
     ).toMatchObject({ valid: false, reason: 'branch' });
-    expect(validateState(loadState(handle), context(handle, repo, { branch: null }))).toMatchObject(
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo, { branch: null }))).toMatchObject(
       { valid: false, reason: 'branch' },
     );
   });
@@ -175,11 +168,11 @@ describe('state validation', () => {
   it('rejects state when HEAD moved (a commit was made outside the workflow)', async () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
-    saveState(handle, state);
+    new SelectionStore(handle).save(state);
     repo.write('docs/guide.md', 'native commit\n');
     repo.git(['commit', '-qam', 'docs: native']);
 
-    const verdict = validateState(loadState(handle), context(handle, repo));
+    const verdict = validateState(new SelectionStore(handle).load(), context(handle, repo));
 
     expect(verdict).toMatchObject({ valid: false, reason: 'head' });
   });
@@ -187,14 +180,14 @@ describe('state validation', () => {
   it('rejects stale (expired) state and state from the future', async () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
-    saveState(handle, { ...state, createdAt: new Date(Date.now() - 25 * 3600_000).toISOString() });
-    expect(validateState(loadState(handle), context(handle, repo))).toMatchObject({
+    new SelectionStore(handle).save({ ...state, createdAt: new Date(Date.now() - 25 * 3600_000).toISOString() });
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo))).toMatchObject({
       valid: false,
       reason: 'expired',
     });
 
-    saveState(handle, { ...state, createdAt: new Date(Date.now() + 3 * 3600_000).toISOString() });
-    expect(validateState(loadState(handle), context(handle, repo))).toMatchObject({
+    new SelectionStore(handle).save({ ...state, createdAt: new Date(Date.now() + 3 * 3600_000).toISOString() });
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo))).toMatchObject({
       valid: false,
       reason: 'expired',
     });
@@ -203,34 +196,34 @@ describe('state validation', () => {
   it('honours a custom ttlHours', async () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
-    saveState(handle, { ...state, createdAt: new Date(Date.now() - 2 * 3600_000).toISOString() });
+    new SelectionStore(handle).save({ ...state, createdAt: new Date(Date.now() - 2 * 3600_000).toISOString() });
     const shortTtl = validateConfig({ ...DEFAULT_CONFIG, state: { ttlHours: 1 } });
 
     expect(
-      validateState(loadState(handle), context(handle, repo, { config: shortTtl })),
+      validateState(new SelectionStore(handle).load(), context(handle, repo, { config: shortTtl })),
     ).toMatchObject({ reason: 'expired' });
-    expect(validateState(loadState(handle), context(handle, repo))).toMatchObject({ valid: true });
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo))).toMatchObject({ valid: true });
   });
 
   it('rejects corrupt, foreign-version and malformed state', async () => {
     const repo = createRepo();
     const handle = await open(repo.dir);
-    mkdirSync(path.dirname(statePath(handle)), { recursive: true });
+    mkdirSync(path.dirname(new SelectionStore(handle).file), { recursive: true });
 
-    writeFileSync(statePath(handle), '{ not json');
-    expect(validateState(loadState(handle), context(handle, repo))).toMatchObject({
+    writeFileSync(new SelectionStore(handle).file, '{ not json');
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo))).toMatchObject({
       valid: false,
       reason: 'corrupt',
     });
 
-    writeFileSync(statePath(handle), JSON.stringify({ version: STATE_VERSION + 1 }));
-    expect(validateState(loadState(handle), context(handle, repo))).toMatchObject({
+    writeFileSync(new SelectionStore(handle).file, JSON.stringify({ version: STATE_VERSION + 1 }));
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo))).toMatchObject({
       valid: false,
       reason: 'version',
     });
 
-    writeFileSync(statePath(handle), '[]');
-    expect(validateState(loadState(handle), context(handle, repo))).toMatchObject({
+    writeFileSync(new SelectionStore(handle).file, '[]');
+    expect(validateState(new SelectionStore(handle).load(), context(handle, repo))).toMatchObject({
       valid: false,
       reason: 'corrupt',
     });
@@ -239,18 +232,18 @@ describe('state validation', () => {
   it('rejects an area that was removed from the configuration and follows scope edits', async () => {
     const repo = createRepo();
     const { handle, state } = await freshState(repo);
-    saveState(handle, state);
+    new SelectionStore(handle).save(state);
 
     const removed = validateConfig({ areas: { frontend: { paths: ['frontend/'] } } });
     expect(
-      validateState(loadState(handle), context(handle, repo, { config: removed })),
+      validateState(new SelectionStore(handle).load(), context(handle, repo, { config: removed })),
     ).toMatchObject({ valid: false, reason: 'area' });
 
     const renamedScope = validateConfig({
       areas: { backend: { paths: ['backend/'], scope: 'api' } },
     });
     expect(
-      validateState(loadState(handle), context(handle, repo, { config: renamedScope })),
+      validateState(new SelectionStore(handle).load(), context(handle, repo, { config: renamedScope })),
     ).toMatchObject({ valid: true, scope: 'api' });
   });
 
