@@ -13,7 +13,6 @@ import {
 
 afterEach(cleanupTemp);
 
-/** Repository with an "origin" remote and main tracking origin/main. */
 function repoWithUpstream() {
   const repo = createRepo();
   const remote = createRemote();
@@ -28,7 +27,6 @@ function commitChange(repo, file = 'backend/server.js', message = 'fix(backend):
   repo.git(['commit', '-q', '-m', message]);
 }
 
-/** A fake transport (git "ext::" remote) that fails like a real server would. */
 function failingRemote(stderrText) {
   const dir = tempDir('gw-fake-remote-');
   const script = path.join(dir, 'remote.sh');
@@ -96,7 +94,6 @@ describe('git push — with an upstream', () => {
     expect(ui.called('confirmPush')).toEqual([]);
   });
 
-  /** Someone else pushes a commit to main. */
   function remoteMovesOn(remote) {
     const other = tempDir('gw-other-');
     git(other, ['clone', '-q', remote, '.']);
@@ -156,7 +153,7 @@ describe('git push — with an upstream', () => {
 
   it('explains a rejection when the local view was stale (diverged on the server only)', async () => {
     const { repo, remote } = repoWithUpstream();
-    remoteMovesOn(remote); // not fetched: locally it looks "ahead"
+    remoteMovesOn(remote);
     const remoteHead = git(remote, ['rev-parse', 'main']);
     commitChange(repo);
 

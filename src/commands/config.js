@@ -4,13 +4,6 @@ import { ExitCode } from '../utils/errors.js';
 export class ConfigCommand extends Command {
   static id = 'config';
 
-  /**
-   * git-workflow config: the configuration has already been loaded and validated by the
-   * router (invalid files stop there with every problem listed); display it.
-   *
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ json?: boolean }} [options]
-   */
   async run(
     { config, configSource, configFile, globalFile, matchedBy, mode, logger, services },
     options = {},

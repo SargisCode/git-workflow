@@ -8,7 +8,6 @@ import { LayoutDetector } from './layout-detector.js';
 import { RepositoryRegistry, mainDirectory, repositoryFileName, repositoryIdentity } from './repositories.js';
 import { validateConfig } from './schema.js';
 
-/** GIT_WORKFLOW_MODE for this session; undefined when unset or not recognised. */
 export function modeFromEnv(env) {
   const value = (env.GIT_WORKFLOW_MODE ?? '').trim().toLowerCase();
   if (['off', '0', 'false', 'disabled'].includes(value)) return 'off';
@@ -16,33 +15,12 @@ export function modeFromEnv(env) {
   return MODES.includes(value) ? value : undefined;
 }
 
-/**
- * @typedef {object} LoadedConfig
- * @property {import('./schema.js').WorkflowConfig} config
- * @property {'file' | 'detected'} source Where the areas come from.
- * @property {string | null} file The repository file, when registered.
- * @property {string | null} globalFile
- * @property {string | null} matchedBy The match line that selected the repository file.
- * @property {'on' | 'configured' | 'off'} mode
- * @property {boolean} configured Whether a repository file matches (registered).
- */
-
-/**
- * Loads, proposes and writes git-workflow configuration. Nothing is read from inside a
- * repository except its layout (to detect areas when none are configured):
- *
- *   ~/.git-workflow/config/global/config        defaults
- *   ~/.git-workflow/config/repositories/*.conf  the file whose "match" fits the repository
- */
 export class ConfigLoader {
   #env;
   #home;
   #registry;
   #detector;
 
-  /**
-   * @param {{ env?: NodeJS.ProcessEnv, registry?: RepositoryRegistry, detector?: LayoutDetector }} [options]
-   */
   constructor({ env = process.env, registry, detector } = {}) {
     this.#env = env;
     this.#home = new WorkflowHome(env);
@@ -50,21 +28,12 @@ export class ConfigLoader {
     this.#detector = detector ?? new LayoutDetector();
   }
 
-  /**
-   * The global defaults file, or null when it does not exist.
-   * @param {import('../git/git-client.js').GitClient} git
-   */
   async loadGlobal(git) {
     const file = this.#home.globalConfigFile;
     if (!existsSync(file)) return null;
     return ConfigFile.read(git, file, 'global');
   }
 
-  /**
-   * The effective configuration of a repository.
-   * @param {import('../git/repository.js').Repository} repo
-   * @returns {Promise<LoadedConfig>}
-   */
   async load(repo) {
     const global = await this.loadGlobal(repo.git);
     const match = await this.#registry.find(repo);
@@ -82,10 +51,6 @@ export class ConfigLoader {
     };
   }
 
-  /**
-   * Propose a repository configuration from the repository layout (nothing is written).
-   * @param {import('../git/repository.js').Repository} repo
-   */
   async propose(repo) {
     const detected = this.#detector.detect(repo.root);
     const identity = await repositoryIdentity(repo);
@@ -108,12 +73,6 @@ export class ConfigLoader {
     };
   }
 
-  /**
-   * Write a proposed repository configuration. Never overwrites: the file is created with
-   * the exclusive flag, so an existing file (even one created a moment ago) is kept.
-   * @param {{ file: string, text: string }} proposal
-   * @returns {string} The file that was written.
-   */
   static write(proposal) {
     mkdirSync(path.dirname(proposal.file), { recursive: true, mode: 0o700 });
     try {

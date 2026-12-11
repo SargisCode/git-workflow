@@ -4,17 +4,12 @@ import { shellQuote } from '../config/repositories.js';
 import { renderBox } from '../utils/box.js';
 import { confirmYesNo } from './confirmation.prompt.js';
 
-/**
- * Enter with nothing selected keeps the list open with a hint, instead of quietly
- * cancelling: pressing Enter on the highlighted row is a natural first try.
- */
 const atLeastOne = (what) => (selection) =>
   selection.length > 0 || `Nothing selected: press space to select a ${what}${what === 'file' ? ' (a: all)' : ''}, then enter. Ctrl+C cancels.`;
 
 const PREVIEW_LIMIT = 25;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** "Git changes detected" box shown before the area menu. */
 export function showChangeSummary({ logger, totals, areaCounts, unassignedCount, stagedFiles }) {
   const width = Math.max(10, ...areaCounts.map((item) => item.area.name.length + 1));
   const lines = ['Git changes detected:', ''];
@@ -53,10 +48,6 @@ export function showChangeSummary({ logger, totals, areaCounts, unassignedCount,
   logger.log(renderBox('Smart Git Workflow', lines));
 }
 
-/**
- * "Select project area" menu.
- * @returns {Promise<string>} An area name, "all" or "cancel".
- */
 export async function selectArea({ logger, areaCounts, totalCount, defaultValue }) {
   const width = Math.max(8, ...areaCounts.map((item) => item.area.name.length));
   const choices = areaCounts.map(({ area, count }) => ({
@@ -99,7 +90,6 @@ export async function selectArea({ logger, areaCounts, totalCount, defaultValue 
   });
 }
 
-/** Checkbox of areas with changes. @returns {Promise<string[]>} area names */
 export function selectAreas({ logger, areaCounts }) {
   const width = Math.max(8, ...areaCounts.map((item) => item.area.name.length));
   return checkbox({
@@ -115,9 +105,6 @@ export function selectAreas({ logger, areaCounts }) {
   });
 }
 
-/**
- * Checkbox of changed files, grouped by area. @returns {Promise<string[]>} path.text values
- */
 export function selectFiles({ logger, tree, files }) {
   const pending = new Set(files.map((entry) => entry.path.text));
   const seen = new Set();
@@ -147,7 +134,6 @@ export function selectFiles({ logger, tree, files }) {
   });
 }
 
-/** Checkbox of modified tracked files for hunk staging. @returns {Promise<string[]>} */
 export function selectHunkFiles({ files }) {
   return checkbox({
     message: 'Files to choose hunks from (space: select, enter: confirm):',
@@ -158,7 +144,6 @@ export function selectHunkFiles({ files }) {
   });
 }
 
-/** The exact files that will be staged. */
 export function showStagingPreview({ logger, label, paths, files, partial, stagedOutside }) {
   const width = Math.max(8, ...[...files, ...partial].map((file) => file.change.length));
   const row = (file) =>
@@ -186,7 +171,6 @@ export function showStagingPreview({ logger, label, paths, files, partial, stage
   logger.log(renderBox(`Stage ${label}: ${plural(files.length + partial.length, 'file')}`, lines));
 }
 
-/** @returns {Promise<boolean>} true to also stage the remaining changes of partially staged files. */
 export function choosePartialHandling({ count }) {
   return confirmYesNo(
     `${plural(count, 'file')} already partially staged. What should happen to their unstaged changes?`,

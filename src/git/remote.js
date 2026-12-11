@@ -1,16 +1,10 @@
-/** Remove "user:password@" from URLs so secrets are never printed. */
 export function redactUrl(url) {
   return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]+@/i, '$1');
 }
 
-/**
- * Remotes of one repository and pushing to them. Every query reads local state only (the
- * last fetch); nothing here contacts a remote except `push`.
- */
 export class RemoteService {
   #repo;
 
-  /** @param {import('./repository.js').Repository} repo */
   constructor(repo) {
     this.#repo = repo;
   }
@@ -19,7 +13,6 @@ export class RemoteService {
     return this.#repo.git;
   }
 
-  /** Names of the configured remotes. */
   async list() {
     const stdout = await this.#git.output(['remote']);
     return stdout
@@ -28,31 +21,14 @@ export class RemoteService {
       .filter(Boolean);
   }
 
-  /** Upstream of the current branch as "remote/branch", or null when none is configured. */
   upstream() {
     return this.#symbolic('@{upstream}');
   }
 
-  /**
-   * Where a plain `git push` sends the current branch (honours push.default,
-   * remote.pushDefault and branch.<name>.pushRemote), as "remote/branch". Null when Git
-   * cannot tell.
-   */
   pushDestination() {
     return this.#symbolic('@{push}');
   }
 
-  /**
-   * Where a plain `git push` of `branch` goes, as Git itself resolves it (push.default,
-   * pushRemote, push refspecs), or null when Git cannot resolve a single destination: then
-   * native `git push` refuses too (for example push.default=simple with an upstream branch
-   * of another name, or push.default=nothing).
-   *
-   * @param {string} branch
-   * @returns {Promise<{ remote: string, ref: string, tracking: string } | null>}
-   *   remote: remote name; ref: the branch on the remote ("refs/heads/..."); tracking: the
-   *   local remote-tracking ref of that branch.
-   */
   async pushTarget(branch) {
     const result = await this.#git.run([
       'for-each-ref',
@@ -62,8 +38,6 @@ export class RemoteService {
     if (result.code !== 0) return null;
     const [remote, remoteRef, tracking, upstream] = result.stdout.replace(/\n$/, '').split('\0');
     if (!remote || !tracking) return null;
-    // No push refspec: the push goes to the upstream's branch when @{push} is the upstream
-    // (push.default=upstream, or simple with the same name), otherwise to the same name.
     const ref =
       remoteRef ||
       (tracking === upstream ? await this.#repo.configValue(`branch.${branch}.merge`) : `refs/heads/${branch}`);
@@ -71,10 +45,6 @@ export class RemoteService {
     return { remote, ref, tracking };
   }
 
-  /**
-   * Commits ahead of / behind a reference (from the last fetch; no network access).
-   * @param {string} [ref] "@{upstream}" (default) or "@{push}".
-   */
   async aheadBehind(ref = '@{upstream}') {
     const result = await this.#git.run(['rev-list', '--left-right', '--count', `${ref}...HEAD`]);
     if (result.code !== 0) return null;
@@ -82,30 +52,16 @@ export class RemoteService {
     return { ahead, behind };
   }
 
-  /**
-   * Number of commits on HEAD that are not on any remote-tracking branch of `remote`.
-   * @param {string} remote
-   */
   async countUnpushedCommits(remote) {
     const result = await this.#git.run(['rev-list', '--count', 'HEAD', '--not', `--remotes=${remote}`]);
     return result.code === 0 ? Number(result.stdout.trim()) : null;
   }
 
-  /**
-   * Remote URL used for pushing, with any embedded credentials removed.
-   * @param {string} remote
-   */
   async url(remote) {
     const result = await this.#git.run(['remote', 'get-url', '--push', remote]);
     return result.code === 0 ? redactUrl(result.stdout.trim()) : null;
   }
 
-  /**
-   * The remote a new branch would be pushed to, following Git's own precedence.
-   * @param {string} branch
-   * @param {string[]} remotes
-   * @returns {Promise<{ remote: string | null, ambiguous: boolean }>}
-   */
   async defaultRemote(branch, remotes) {
     for (const key of [`branch.${branch}.pushRemote`, 'remote.pushDefault', `branch.${branch}.remote`]) {
       const value = await this.#repo.configValue(key);
@@ -116,10 +72,6 @@ export class RemoteService {
     return { remote: null, ambiguous: remotes.length > 1 };
   }
 
-  /**
-   * Run `git push` with the given arguments (terminal attached for credentials).
-   * @param {string[]} args Arguments after "push".
-   */
   push(args = []) {
     return this.#git.interactive(['push', ...args]);
   }
@@ -141,7 +93,6 @@ const NETWORK = {
   hint: 'Check your network connection, VPN or proxy settings, then run "git push" again. No local data was changed.',
 };
 
-/** Checked in order: specific causes first, generic symptoms last. */
 const FAILURE_PATTERNS = [
   {
     kind: 'hook',
@@ -179,10 +130,6 @@ const FAILURE_PATTERNS = [
   },
 ];
 
-/**
- * Classify a failed push from Git's stderr so the user gets an actionable message.
- * @param {string} stderr
- */
 export function classifyPushFailure(stderr) {
   for (const candidate of FAILURE_PATTERNS) {
     if (candidate.pattern.test(stderr)) {

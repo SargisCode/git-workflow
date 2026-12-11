@@ -9,7 +9,6 @@ afterEach(cleanupTemp);
 
 const FILES = { 'web/a.js': '1\n', 'api/b.js': '1\n', 'docs/c.md': '1\n', 'package.json': '{}\n' };
 
-/** A committed repository at <new temp dir>/<name>. */
 function makeRepo(name = 'app', files = FILES) {
   const dir = path.join(tempDir('gw-reg-'), name);
   mkdirSync(dir, { recursive: true });
@@ -23,7 +22,6 @@ function makeRepo(name = 'app', files = FILES) {
   return dir;
 }
 
-/** Path + content hash of every file in a directory (including .git). */
 function snapshot(dir) {
   const files = {};
   const walk = (current) => {
@@ -186,7 +184,7 @@ describe('repository detection', () => {
 
     expect(config.output).toContain('it is not registered');
     expect(config.output).toContain('git-workflow repo register');
-    expect(optedIn.code).toBe(0); // mode "on" (opt-in): runs everywhere, with detected areas
+    expect(optedIn.code).toBe(0);
     expect(optedIn.output).toContain('it is not registered');
     expect(optedIn.output).toContain(`git-workflow repo register ${dir}`);
   });
@@ -250,7 +248,6 @@ describe('repository detection', () => {
     const worktree = path.join(tempDir('gw-wt-'), 'linked tree');
     git(dir, ['worktree', 'add', '-q', '-b', 'feature/x', worktree]);
 
-    // Registering through the worktree path registers the main working tree.
     const result = await register(worktree, ['--area', 'web=web/']);
     expect(result.code).toBe(0);
     expect(result.output).toContain('linked worktree');

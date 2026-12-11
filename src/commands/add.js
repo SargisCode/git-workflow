@@ -18,7 +18,6 @@ import { SelectionStore } from '../state/manager.js';
 
 const CONFLICT_MARKER = /^(<{7}|>{7})(?: |$)/m;
 
-/** Unmerged files whose content still contains conflict markers. */
 async function filesWithConflictMarkers(repo, entries) {
   const flagged = [];
   for (const entry of entries) {
@@ -32,7 +31,6 @@ async function filesWithConflictMarkers(repo, entries) {
   return flagged;
 }
 
-/** Counts shown before the menu (spec: modified, untracked, deleted, renamed, already staged). */
 export function summarizeChanges(entries) {
   const pending = entries.filter(isPending);
   return {
@@ -46,11 +44,8 @@ export function summarizeChanges(entries) {
   };
 }
 
-/** The area containing the current directory (if it has changes), else the first with changes. */
 function pickDefault(areaCounts, prefix) {
   const withChanges = areaCounts.filter((item) => item.count > 0);
-  // With nested areas (front/ and front/shared/), the most specific one wins, as for
-  // membership (areaPathspecGroups).
   const depth = (item) =>
     Math.max(-1, ...item.area.paths.filter((areaPath) => prefixIsInside(prefix, areaPath)).map((areaPath) => plainPath(areaPath).length));
   const containing = withChanges
@@ -64,20 +59,6 @@ export class AddCommand extends Command {
   static workflow = true;
   static changesRepository = true;
 
-  /**
-   * Interactive replacement for `git add .`: stage the changes of one project area.
-   *
-   * Guarantees:
-   *   - only files inside the selected area are staged: exactly the previewed list,
-   *   - changes that are already staged stay as they are; partially staged files are
-   *     left alone unless the user explicitly asks to stage their remaining changes,
-   *   - untracked nested repositories are never staged (that would create a gitlink),
-   *   - nothing is reset, stashed, discarded or overwritten,
-   *   - cancelling at any point leaves the index untouched.
-   *
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ area?: string, yes?: boolean, includePartial?: boolean }} [options]
-   */
   async run({ repo, config, configSource, configFile, ui, logger }, options = {}) {
     const tree = await analyzeWorkingTree(repo, config.areas);
     const pendingAll = tree.files.filter(isPending);
@@ -111,8 +92,6 @@ export class AddCommand extends Command {
     }));
     const unassignedCount = tree.unassigned.filter(isPending).length;
 
-    // What to stage: one area, "all", several areas, or chosen files/directories.
-    /** @type {{ kind: 'area' | 'all' | 'selection', label: string, area?: object, areas?: object[], paths: string[], files: object[] }} */
     let target;
     const all = { kind: 'all', label: 'all', paths: ['.'], files: tree.files };
     const fromSelection = (areaNames, paths) => {
@@ -168,7 +147,6 @@ export class AddCommand extends Command {
           label: selectionLabel({ files: picked }),
           paths: picked,
           files: chosen,
-          // Picking a file is an explicit request to stage it whole (also if partially staged).
           explicit: true,
         };
       } else if (selection === 'hunks') {
@@ -249,9 +227,6 @@ export class AddCommand extends Command {
       change: entry.kind === 'unmerged' ? 'resolved' : describeChange(entry),
       path: entry.path.text,
     });
-    // "Equivalent to: git add -- <paths>" is only true for plain configured paths. A nested
-    // area excluded from this one, or a "literal:"/"glob:" path, makes plain "git add" stage
-    // something else; the exact files are shown then.
     const involved = target.area ? [target.area] : (target.areas ?? []);
     const plainAreas = involved.every(
       (candidate) =>
@@ -289,8 +264,6 @@ export class AddCommand extends Command {
     if (!confirmed) throw new UserCancelledError('Cancelled. Nothing was staged.');
 
     if (config.staging?.mode === 'isolated') {
-      // Isolated staging areas: each file goes to its component's own index; Git's shared
-      // index is not touched.
       const groups = await new ComponentRouter(repo, config).route(toStage.map((entry) => entry.path.text), { to: area ? area.name : undefined });
       for (const [name, files] of groups) await new StagingStore(repo).stage(name, files);
       logger.success(
@@ -316,10 +289,6 @@ export class AddCommand extends Command {
   }
 }
 
-/**
- * Stage chosen hunks: the user picks modified tracked files, then Git's own interactive
- * patch mode (`git add --patch`) asks hunk by hunk. Nothing else is staged.
- */
 async function stageHunks({ repo, config, ui, logger }, pending) {
   const candidates = pending.filter(
     (entry) => (entry.kind === 'changed' || entry.kind === 'renamed') && entry.y === 'M',

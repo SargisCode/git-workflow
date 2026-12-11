@@ -36,7 +36,6 @@ async function shown(dir) {
   return JSON.parse(result.output);
 }
 
-/** A repository at <new temp dir>/<name>, created with the given files. */
 function namedRepo(name, files = BASIC_FILES) {
   const dir = path.join(tempDir('gw-named-'), name);
   mkdirSync(dir);
@@ -50,7 +49,6 @@ function namedRepo(name, files = BASIC_FILES) {
   return dir;
 }
 
-/** Every path inside a directory whose name mentions git-workflow. */
 function workflowArtifacts(dir) {
   const found = [];
   const walk = (current) => {
@@ -230,7 +228,6 @@ describe('global command integration (real CLI through the shell function)', () 
     expect(viaShell(shell, plain, 'git add .; echo "code=$?"').stdout).toContain('code=0');
     expect(git(plain, ['diff', '--cached', '--name-only'])).toBe('web/a.js');
 
-    // The workflow starts and, without a terminal, asks for --area instead of guessing.
     const workflow = viaShell(shell, configured, 'git add . 2>&1; echo "code=$?"');
     expect(workflow.stdout).toMatch(/--area/);
     expect(workflow.stdout).toContain('code=2');
@@ -244,13 +241,11 @@ describe('global command integration (real CLI through the shell function)', () 
     writeRepoFile('registered', [`path:${registered}`], { areas: { web: { paths: ['web/'] } } });
     for (const dir of [plain, registered]) writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
 
-    // Unregistered: native "git add ." runs and stages everything, as if git-workflow were absent.
     const native = viaShell(shell, plain, 'git add . 2>&1; echo "code=$?"');
     expect(native.stdout).toContain('code=0');
     expect(native.stdout).not.toMatch(/git-workflow|area/i);
     expect(git(plain, ['diff', '--cached', '--name-only'])).toBe('web/a.js');
 
-    // Registered: the workflow starts.
     const workflow = viaShell(shell, registered, 'git add . 2>&1; echo "code=$?"');
     expect(workflow.stdout).toMatch(/--area/);
     expect(git(registered, ['diff', '--cached', '--name-only'])).toBe('');

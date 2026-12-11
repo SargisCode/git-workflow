@@ -1,10 +1,7 @@
-# Installed dependencies and test caches (recreated by "npm ci")
 node_modules/
 
-# Personal settings, registrations and saved state (created by install.sh, never shipped)
 config/
 state/
 
-# IDE and OS files
 .idea/
 .DS_Store

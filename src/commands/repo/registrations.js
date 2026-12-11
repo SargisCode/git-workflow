@@ -14,19 +14,13 @@ function isDirectory(file) {
   }
 }
 
-/**
- * Finding registrations (the files in ~/.git-workflow/config/repositories/) by
- * repository, by name or by the directory of a repository that no longer exists.
- */
 export class Registrations {
   #services;
 
-  /** @param {import('../../config/services.js').WorkflowServices} services */
   constructor(services) {
     this.#services = services;
   }
 
-  /** The name of a registration: its file name without ".conf". */
   static nameOf(file) {
     return path.basename(file, '.conf');
   }
@@ -35,16 +29,10 @@ export class Registrations {
     return this.#services.registry.files();
   }
 
-  /** The registration file with this name, or undefined. */
   byName(name) {
     return this.files().find((file) => Registrations.nameOf(file) === name.replace(/\.conf$/, ''));
   }
 
-  /**
-   * Registrations whose "path:" directories all no longer exist: candidates for a
-   * repository that was moved. Read without Git (synchronous, for error hints).
-   * @returns {{ name: string, paths: string[] }[]}
-   */
   orphaned() {
     const env = this.#services.env;
     const found = [];
@@ -55,11 +43,9 @@ export class Registrations {
       } catch {
         continue;
       }
-      // "match = path:/dir", or quoted by Git when the path has spaces: match = "path:/my dir".
       const paths = [...text.matchAll(/^\s*match\s*=\s*(.+?)\s*$/gim)]
         .map((match) => match[1].replace(/^"(.*)"$/, '$1').replace(/\\(["\\])/g, '$1'))
         .map((value) => parseMatch(value, env))
-        // Expanded like the registration lookup does ("path:~/work/app"), never the raw text.
         .filter((match) => match.kind === 'path')
         .map((match) => match.value);
       if (paths.length && !paths.some((dir) => existsSync(dir))) found.push({ name: Registrations.nameOf(file), paths });
@@ -67,7 +53,6 @@ export class Registrations {
     return found;
   }
 
-  /** The error shown when a repository has no registration. */
   notRegistered(dir) {
     const { home } = this.#services;
     const moved = this.orphaned()
@@ -79,7 +64,6 @@ export class Registrations {
     });
   }
 
-  /** Open the repository at `dir`; errors explain what is wrong with the path. */
   async open(dir) {
     if (!existsSync(dir)) {
       throw new WorkflowError(`Path does not exist: ${dir}`, {
@@ -106,15 +90,6 @@ export class Registrations {
     }
   }
 
-  /**
-   * Find the registration that `target` names: a repository directory (default: the
-   * current directory), a registration name from "repo list", or the path of a
-   * registered repository that no longer exists.
-   *
-   * @param {string | undefined} target
-   * @param {string} cwd
-   * @returns {Promise<{ file: string, matchedBy: string | null, repo: Repository | null }>}
-   */
   async locate(target, cwd) {
     if (target !== undefined && !target.includes('/') && target !== '.' && target !== '..') {
       const byName = this.byName(target);
@@ -142,7 +117,6 @@ export class Registrations {
     });
   }
 
-  /** Every registration file whose "path:" match equals `dir` (used when the directory is gone). */
   async #matchingPath(dir) {
     const git = this.#services.homeGit();
     const found = [];

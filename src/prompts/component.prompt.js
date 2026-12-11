@@ -4,14 +4,6 @@ import { renderBox } from '../utils/box.js';
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const STATUS = { A: 'added', M: 'modified', D: 'deleted', R: 'renamed', C: 'copied', T: 'type changed' };
 
-/**
- * "What do you want to commit?": every component with staged changes, in configuration
- * order, then Cancel. Nothing is pre-selected from earlier "git add" commands; the
- * cursor simply starts at the top of the list.
- *
- * @param {{ components: { name: string, label: string, count: number, disabled?: string | false }[] }} options
- * @returns {Promise<string>} the component name, or "cancel"
- */
 export async function selectComponent({ components }) {
   const choices = components.map((component) => ({
     name: component.label,
@@ -28,7 +20,6 @@ export async function selectComponent({ components }) {
   });
 }
 
-/** Staged files of the chosen component, with line counts. */
 export function showComponentReview({ logger, name, files, numstat, others }) {
   const lines = [];
   for (const file of files) {

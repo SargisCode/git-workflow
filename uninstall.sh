@@ -1,21 +1,26 @@
 #!/bin/sh
-# git-workflow — remove the shell integration (and optionally the program files).
-#
-# Removes only the block between "# >>> git-workflow >>>" and "# <<< git-workflow <<<"
-# from your startup files; everything else in them is kept byte for byte. A timestamped
-# backup is written first and you are asked to confirm.
-#
-# Usage: ~/.git-workflow/uninstall.sh [options]
-#
-#   --shell NAME     Only clean the startup files of bash or zsh
-#   --rc-file PATH   Only clean this file
-#   --remove-files   Also delete the program files (bin/, src/, node_modules/, ...).
-#                    Your configuration (config/) and state (state/) are always kept.
-#   --yes            Do not ask for confirmation
-#   --help           Show this help
-#
-# Without --shell/--rc-file, ~/.zshrc, ~/.bashrc and ~/.bash_profile are checked.
 set -eu
+
+usage() {
+  cat <<'EOF'
+git-workflow — remove the shell integration (and optionally the program files).
+
+Removes only the block between "# >>> git-workflow >>>" and "# <<< git-workflow <<<"
+from your startup files; everything else in them is kept byte for byte. A timestamped
+backup is written first and you are asked to confirm.
+
+Usage: ~/.git-workflow/uninstall.sh [options]
+
+  --shell NAME     Only clean the startup files of bash or zsh
+  --rc-file PATH   Only clean this file
+  --remove-files   Also delete the program files (bin/, src/, node_modules/, ...).
+                   Your configuration (config/) and state (state/) are always kept.
+  --yes            Do not ask for confirmation
+  --help           Show this help
+
+Without --shell/--rc-file, ~/.zshrc, ~/.bashrc and ~/.bash_profile are checked.
+EOF
+}
 
 MARKER_BEGIN='# >>> git-workflow >>>'
 MARKER_END='# <<< git-workflow <<<'
@@ -46,7 +51,7 @@ while [ $# -gt 0 ]; do
     --rc-file=*) add_rc "${1#*=}"; shift ;;
     --remove-files) remove_files=1; shift ;;
     -y | --yes) assume_yes=1; shift ;;
-    -h | --help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) usage; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -99,7 +104,6 @@ for rc in $rc_files; do
   backup=$(unique_backup "$rc")
   cp -p "$rc" "$backup"
   tmp=$(mktemp "${TMPDIR:-/tmp}/git-workflow-uninstall.XXXXXX")
-  # Drop the block and the single blank line the installer put in front of it.
   awk -v b="$MARKER_BEGIN" -v e="$MARKER_END" '
     $0 == b { skip = 1; held = 0; next }
     skip { if ($0 == e) skip = 0; next }
@@ -108,7 +112,6 @@ for rc in $rc_files; do
     { print }
     END { if (held) print "" }
   ' "$rc" >"$tmp"
-  # Write through the existing file so symlinks and permissions are preserved.
   cat "$tmp" >"$rc"
   rm -f "$tmp"
   info "Removed from $rc (backup: $backup)."
@@ -122,7 +125,6 @@ else
 fi
 
 if [ "$remove_files" -eq 1 ]; then
-  # Only delete from a directory that really is a git-workflow installation.
   [ -f "$home_dir/bin/git-workflow.js" ] && grep -q '"name": "git-workflow"' "$home_dir/package.json" 2>/dev/null ||
     die "$home_dir does not look like a git-workflow installation; no files were removed."
   info "Will delete the program files in $home_dir ($PROGRAM_DIRS $PROGRAM_FILES)."

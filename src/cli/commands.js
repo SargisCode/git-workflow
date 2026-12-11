@@ -9,7 +9,6 @@ import { StageCommand, StagedCommand, UnstageCommand } from '../commands/staging
 import { StatusCommand } from '../commands/status.js';
 import { CommandRegistry } from './command.js';
 
-/** Every git-workflow command. Adding a command means adding it here. */
 export function createCommandRegistry() {
   return new CommandRegistry().register(
     new AddCommand(),

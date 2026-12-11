@@ -5,7 +5,6 @@ import { warnAboutAreaPaths } from './area-paths.js';
 import { RegistrationEdits, RegistrationEditor } from './editor.js';
 import { nameOf, RepoSubcommand } from './subcommand.js';
 
-/** git-workflow repo update [<target>] --area/--scope/...: change a registration. */
 export class UpdateSubcommand extends RepoSubcommand {
   static id = 'update';
 

@@ -4,17 +4,8 @@ import { pathMatches, toRepoPath } from '../workflow/selection.js';
 import { StagingStore } from '../staging/isolated.js';
 import { ComponentRouter } from '../staging/router.js';
 
-/**
- * Commands for isolated (per-component) staging areas:
- *
- *   git-workflow stage [-p] [--to <component>] <path>...   (also: "git add <path>" in the shell)
- *   git-workflow unstage [--area <component>] [<path>...]
- *   git-workflow staged [<component>] [--diff | --stat] [--json]
- */
-
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** Isolated staging must be switched on for the repository. */
 export function requireIsolated(config) {
   if (config.staging?.mode !== 'isolated') {
     throw new UsageError('Isolated staging areas are not enabled for this repository.', {
@@ -33,11 +24,6 @@ export class StageCommand extends Command {
   static changesRepository = true;
   static requiresRegistration = true;
 
-  /**
-   * Stage paths into their component staging areas.
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ paths?: string[], to?: string, patch?: boolean }} options
-   */
   async run({ repo, config, logger }, options = {}) {
     requireIsolated(config);
     const inputs = options.paths ?? [];
@@ -71,11 +57,6 @@ export class UnstageCommand extends Command {
   static changesRepository = true;
   static requiresRegistration = true;
 
-  /**
-   * Unstage paths from component staging areas (working tree untouched), or clear an area.
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ paths?: string[], areas?: string[] }} options
-   */
   async run({ repo, config, logger }, options = {}) {
     requireIsolated(config);
     const only = options.areas ?? [];
@@ -100,7 +81,6 @@ export class UnstageCommand extends Command {
     const paths = inputs.map((entry) => toRepoPath(repo, entry));
     let total = 0;
     for (const entry of targets) {
-      // Staged files plus conflicting paths (so an out-of-date area can always be fixed).
       const known = [
         ...entry.files.flatMap((file) => [file.path.text, ...(file.originalPath ? [file.originalPath.text] : [])]),
         ...entry.conflicts.map((conflict) => conflict.path),
@@ -120,11 +100,6 @@ export class StagedCommand extends Command {
   static id = 'staged';
   static requiresRegistration = true;
 
-  /**
-   * Inspect the staging areas.
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ target?: string, diff?: boolean, stat?: boolean, json?: boolean }} options
-   */
   async run({ repo, config, logger, services }, options = {}) {
     requireIsolated(config);
     const { head, areas } = await new StagingStore(repo).list(config);
@@ -211,13 +186,6 @@ export class StagedCommand extends Command {
   }
 }
 
-
-/**
- * Arguments of "git add ..." in a repository with isolated staging areas. Only forms that
- * can be honoured per component are accepted; anything else (-A, -u, -i, --intent-to-add,
- * ...) is refused rather than silently staged into Git's shared index.
- * @param {string[]} args arguments after "add"
- */
 export function parseShellAdd(args) {
   const paths = [];
   let patch = false;

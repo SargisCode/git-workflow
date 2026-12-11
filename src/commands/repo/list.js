@@ -6,7 +6,6 @@ import { Repository } from '../../git/repository.js';
 import { ExitCode } from '../../utils/errors.js';
 import { nameOf, RepoSubcommand } from './subcommand.js';
 
-/** git-workflow repo list [--json]: every registration, marking the current repository's. */
 export class ListSubcommand extends RepoSubcommand {
   static id = 'list';
 

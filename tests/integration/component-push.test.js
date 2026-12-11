@@ -5,10 +5,6 @@ import { cleanupTemp, createRemote, createRepo, git, run, scriptedUi, tempDir } 
 
 afterEach(cleanupTemp);
 
-/**
- * Component-based "git push", against a local bare remote. Component names come only from
- * this configuration; the code knows none of them.
- */
 const CONFIG = {
   areas: {
     front: { paths: ['front/'] },
@@ -33,7 +29,6 @@ function setup() {
   return { repo, remote };
 }
 
-/** One native commit changing the given files; returns its id. */
 function commit(repo, files, message) {
   for (const file of files) repo.write(file, `${message} ${Math.random()}\n`);
   repo.git(['add', '--', ...files]);
@@ -61,7 +56,6 @@ describe('git push — one component at a time', () => {
     const plan = ui.called('showComponentPushPlan')[0].options.plan;
     expect(plan.dependencies).toEqual([]);
     expect(ui.called('confirmComponentPush')[0].options).toEqual({ dependencies: false, count: 1 });
-    // Remote moved exactly to the front commit; the rest stays local.
     expect(remoteHead(remote)).toBe(b);
     expect(git(remote, ['rev-parse', 'main^'])).toBe(base);
     expect(repo.git(['rev-parse', 'origin/main'])).toBe(b);
@@ -136,7 +130,6 @@ describe('git push — one component at a time', () => {
     commit(repo, ['docks/Dockerfile'], 'build(docks): e');
     const history = repo.git(['rev-list', 'HEAD']);
 
-    // back first: the earlier front commit "b" is a dependency, the later "d" stays local.
     const first = scriptedUi({ selectPushComponent: 'back', confirmComponentPush: true });
     await run(['push'], { cwd: repo.dir, ui: first });
     expect(names(first)).toEqual([['front', 2], ['back', 1], ['docks', 1]]);
@@ -147,13 +140,12 @@ describe('git push — one component at a time', () => {
     expect(names(second)).toEqual([['front', 1], ['docks', 1]]);
     expect(pushed.output).toContain('Still unpushed: docks (1)');
 
-    // One component left: the normal confirmation, no menu.
     const third = scriptedUi({ confirmPush: true });
     await run(['push'], { cwd: repo.dir, ui: third });
     expect(third.called('selectPushComponent')).toEqual([]);
 
     expect(git(remote, ['rev-list', 'main'])).toBe(history);
-    expect(repo.git(['rev-list', 'HEAD'])).toBe(history); // history never rewritten
+    expect(repo.git(['rev-list', 'HEAD'])).toBe(history);
     expect((await run(['push'], { cwd: repo.dir, ui: scriptedUi() })).output).toContain('Nothing to push');
   });
 
@@ -275,7 +267,6 @@ describe('git push — component push failures', () => {
   it('refuses a component push when Git cannot resolve where "git push" goes (upstream with another name)', async () => {
     const { repo, remote } = setup();
     const before = remoteHead(remote);
-    // "feature" tracks origin/main: with push.default=simple, native "git push" refuses.
     repo.git(['switch', '-q', '-c', 'feature', '--track', 'origin/main']);
     commit(repo, ['front/app.ts'], 'feat(front): b');
     commit(repo, ['back/api.ts'], 'feat(back): c');
@@ -305,7 +296,6 @@ describe('git push — component push failures', () => {
 
   it('with a merged local branch, publishes and lists only the ancestors of the chosen commit', async () => {
     const { repo, remote } = setup();
-    // side: c (back) and d (infra); main: b (front); then main merges side.
     repo.git(['switch', '-q', '-c', 'side']);
     const c = commit(repo, ['back/api.ts'], 'feat(back): c');
     const d = commit(repo, ['infra/main.tf'], 'feat(infra): d');
@@ -316,7 +306,7 @@ describe('git push — component push failures', () => {
     for (const [component, tip, pushed] of [['front', b, [b]], ['infra', d, [c, d]]]) {
       const ui = scriptedUi({ selectPushComponent: component, confirmComponentPush: false });
       const result = await run(['push'], { cwd: repo.dir, ui });
-      expect(result.code).not.toBe(0); // cancelled at the confirmation: nothing pushed
+      expect(result.code).not.toBe(0);
       const { plan } = ui.called('showComponentPushPlan')[0].options;
       expect(plan.tip.sha).toBe(tip);
       expect(plan.published.map((commit) => commit.sha).sort()).toEqual([...pushed].sort());

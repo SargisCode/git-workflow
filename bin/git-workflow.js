@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Entry point. Kept free of modern syntax and static imports so that an old Node.js
-// prints a clear message instead of a syntax error.
 
 var major = Number(process.versions.node.split('.')[0]);
 var argv = process.argv.slice(2);
@@ -24,8 +22,6 @@ if (major >= 26) {
     },
   );
 } else if (process.env.GIT_WORKFLOW_SHELL && argv[0] === 'add' && !(argv.length === 2 && argv[1] === '.')) {
-  // "git add <paths>" from the shell integration is only taken over in repositories with
-  // isolated staging areas. On a Node.js that cannot run the CLI it stays plain Git.
   Promise.all([import('node:child_process'), import('node:fs'), import('node:path')]).then(function (modules) {
     var child = modules[0];
     var git = nativeGit(modules[1], modules[2]);
@@ -51,10 +47,6 @@ if (major >= 26) {
   process.exit(2);
 }
 
-/**
- * The Git executable, found like src/git/executor.js does: $GIT_WORKFLOW_GIT_BINARY, else
- * the first "git" in an absolute PATH entry (never one in the current directory).
- */
 function nativeGit(fs, path) {
   if (process.env.GIT_WORKFLOW_GIT_BINARY) return process.env.GIT_WORKFLOW_GIT_BINARY;
   var dirs = (process.env.PATH || '').split(path.delimiter);
@@ -64,9 +56,7 @@ function nativeGit(fs, path) {
     try {
       fs.accessSync(candidate, fs.constants.X_OK);
       if (fs.statSync(candidate).isFile()) return candidate;
-    } catch (error) {
-      // not here
-    }
+    } catch (error) {}
   }
   return null;
 }

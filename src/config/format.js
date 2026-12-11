@@ -1,28 +1,5 @@
 import { ConfigError } from '../utils/errors.js';
 
-/**
- * Configuration files use Git's own config syntax, so they are read by Git itself
- * (`git config --file F --list -z`): no extra parser and no runtime beyond Git.
- *
- *   [repository]
- *       match = remote:github.com/acme/shop
- *   [area "frontend"]
- *       path = frontend/
- *       scope = web
- *   [commit]
- *       type = feat
- *       type = deploy: Deployment changes
- *       confirm = true
- *   [push]
- *       confirm = true
- *   [state]
- *       ttlHours = 24
- *   [workflow]
- *       mode = on
- *
- * Git lower-cases section and key names; subsection names (the area name) keep their case.
- */
-
 const COMMIT_KEYS = {
   suggesttype: 'suggestType',
   confirm: 'confirm',
@@ -34,9 +11,8 @@ export const MODES = Object.freeze(['on', 'configured', 'off']);
 const TRUE = ['true', 'yes', 'on', '1'];
 const FALSE = ['false', 'no', 'off', '0', ''];
 
-/** Git-style boolean; anything else is returned unchanged so validation can report it. */
 function toBoolean(value) {
-  if (value === null) return true; // "[push] confirm" without "=" means true in Git
+  if (value === null) return true;
   const lower = value.toLowerCase();
   if (TRUE.includes(lower)) return true;
   if (FALSE.includes(lower)) return false;
@@ -45,11 +21,6 @@ function toBoolean(value) {
 
 const toNumber = (value) => (value !== null && /^\d+(\.\d+)?$/.test(value) ? Number(value) : value);
 
-/**
- * Parse `git config --list -z` output into [{ key, value }]. Keys look like
- * "area.frontend.path"; value is null for a key written without "=".
- * @param {string} text
- */
 export function parseConfigList(text) {
   const entries = [];
   for (const record of text.split('\0')) {
@@ -64,7 +35,6 @@ export function parseConfigList(text) {
   return entries;
 }
 
-/** Split "area.web.app.path" into section "area", subsection "web.app", name "path". */
 function splitKey(key) {
   const first = key.indexOf('.');
   const last = key.lastIndexOf('.');
@@ -75,13 +45,6 @@ function splitKey(key) {
   };
 }
 
-/**
- * Turn config entries into the settings object that validateConfig() checks.
- *
- * @param {{ key: string, value: string | null }[]} entries
- * @param {{ file: string, kind: 'global' | 'repository' }} where
- * @returns {{ settings: object, matches: string[], mode: string | undefined, hasAreas: boolean }}
- */
 export function entriesToSettings(entries, { file, kind }) {
   const problems = [];
   const settings = {};
@@ -184,10 +147,6 @@ export function entriesToSettings(entries, { file, kind }) {
   return { settings, matches, mode, hasAreas };
 }
 
-/**
- * Merge global and repository settings: each key of the repository file wins; a
- * repository list of commit types replaces the global list.
- */
 export function mergeSettings(global, repository) {
   const merged = { ...global, ...repository };
   for (const name of ['commit', 'push', 'state', 'staging']) {
@@ -196,17 +155,12 @@ export function mergeSettings(global, repository) {
   return merged;
 }
 
-/** Quote a value for a Git config file. */
 function quote(value) {
   const text = String(value);
   if (/^[A-Za-z0-9._\-/:@~+]+$/.test(text)) return text;
   return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\t/g, '\\t')}"`;
 }
 
-/**
- * Write a repository configuration in Git config syntax.
- * @param {{ matches: string[], settings: object, comment?: string }} input
- */
 export function formatRepositoryConfig({ matches, settings, comment }) {
   const lines = [];
   if (comment) for (const line of comment.split('\n')) lines.push(`# ${line}`.trimEnd());

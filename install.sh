@@ -1,25 +1,30 @@
 #!/bin/sh
-# git-workflow — install (or update) the global installation.
-#
-# 1. Copies the program into ~/.git-workflow (bin/, src/, shell/, templates/, ...).
-#    Your configuration (config/) and saved selections (state/) are never overwritten.
-# 2. Installs its runtime dependency with npm (no install scripts are run).
-# 3. Creates config/global/config from the template if it does not exist yet.
-# 4. Adds (or updates) one marked block in your shell startup file, after showing it
-#    and asking for confirmation. A timestamped backup is written first.
-#
-# Nothing is written into any Git repository, and no Git configuration or hook is changed.
-#
-# Usage: ./install.sh [options]
-#
-#   --prefix DIR    Install location (default: ~/.git-workflow)
-#   --shell NAME    bash or zsh (default: detected from $SHELL)
-#   --rc-file PATH  Startup file (default: ~/.zshrc; ~/.bashrc, or ~/.bash_profile on macOS)
-#   --no-shell      Install the files only; leave every startup file alone
-#   --print         Print the startup-file block and change nothing
-#   --yes           Do not ask for confirmation (backups are still written)
-#   --help          Show this help
 set -eu
+
+usage() {
+  cat <<'EOF'
+git-workflow — install (or update) the global installation.
+
+1. Copies the program into ~/.git-workflow (bin/, src/, shell/, templates/, ...).
+   Your configuration (config/) and saved selections (state/) are never overwritten.
+2. Installs its runtime dependency with npm (no install scripts are run).
+3. Creates config/global/config from the template if it does not exist yet.
+4. Adds (or updates) one marked block in your shell startup file, after showing it
+   and asking for confirmation. A timestamped backup is written first.
+
+Nothing is written into any Git repository, and no Git configuration or hook is changed.
+
+Usage: ./install.sh [options]
+
+  --prefix DIR    Install location (default: ~/.git-workflow)
+  --shell NAME    bash or zsh (default: detected from $SHELL)
+  --rc-file PATH  Startup file (default: ~/.zshrc; ~/.bashrc, or ~/.bash_profile on macOS)
+  --no-shell      Install the files only; leave every startup file alone
+  --print         Print the startup-file block and change nothing
+  --yes           Do not ask for confirmation (backups are still written)
+  --help          Show this help
+EOF
+}
 
 MARKER_BEGIN='# >>> git-workflow >>>'
 MARKER_END='# <<< git-workflow <<<'
@@ -49,7 +54,7 @@ while [ $# -gt 0 ]; do
     --no-shell) no_shell=1; shift ;;
     --print) print_only=1; shift ;;
     -y | --yes) assume_yes=1; shift ;;
-    -h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) usage; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -60,7 +65,6 @@ case "$prefix" in
 esac
 prefix=${prefix%/}
 
-# ---------------------------------------------------------------- shell detection
 [ -n "$shell_name" ] || shell_name=$(basename "${SHELL:-}")
 case "$shell_name" in
   zsh | bash) ;;
@@ -73,7 +77,6 @@ if [ "$no_shell" -eq 0 ]; then
     if [ "$shell_name" = zsh ]; then
       rc_file="${ZDOTDIR:-$HOME}/.zshrc"
     elif [ "$(uname -s)" = Darwin ] && [ -f "$HOME/.bash_profile" ]; then
-      # macOS terminals start login shells, which read ~/.bash_profile (not ~/.bashrc).
       rc_file="$HOME/.bash_profile"
     else
       rc_file="$HOME/.bashrc"
@@ -97,7 +100,6 @@ if [ "$print_only" -eq 1 ]; then
   exit 0
 fi
 
-# ---------------------------------------------------------------- preconditions
 command -v git >/dev/null 2>&1 || die 'Git was not found on PATH.'
 command -v node >/dev/null 2>&1 || die 'Node.js was not found on PATH; git-workflow needs Node.js 26 or newer.'
 node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
@@ -110,7 +112,6 @@ if [ "$(git -C "$parent" rev-parse --is-inside-work-tree 2>/dev/null || true)" =
   warn "$prefix is inside a Git working tree ($(git -C "$parent" rev-parse --show-toplevel)); git-workflow should live outside your repositories."
 fi
 
-# ---------------------------------------------------------------- program files
 mkdir -p "$prefix"
 prefix_real=$(cd "$prefix" && pwd -P)
 if [ "$prefix_real" = "$source_dir" ]; then
@@ -122,7 +123,6 @@ else
   for name in $PROGRAM_DIRS $PROGRAM_FILES; do
     [ -e "$source_dir/$name" ] && cp -R "$source_dir/$name" "$staging/$name"
   done
-  # Replace only our own program files; config/ and state/ are never touched.
   for name in $PROGRAM_DIRS $PROGRAM_FILES; do
     [ -e "$staging/$name" ] || continue
     rm -rf "$prefix/$name"
@@ -142,7 +142,6 @@ elif [ ! -d "$prefix/node_modules/@inquirer/prompts" ]; then
   die 'npm was not found and dependencies are not installed.'
 fi
 
-# ---------------------------------------------------------------- user data
 mkdir -p "$prefix/config/global" "$prefix/config/repositories" "$prefix/state"
 chmod 700 "$prefix/state"
 if [ -e "$prefix/config/global/config" ]; then
@@ -159,7 +158,6 @@ if [ "$no_shell" -eq 1 ]; then
   exit 0
 fi
 
-# ---------------------------------------------------------------- startup file
 unique_backup() {
   candidate="$1.git-workflow-backup.$(date +%Y%m%d%H%M%S)"
   n=1
@@ -189,7 +187,6 @@ if [ -f "$rc_file" ]; then
   if [ "$existing" -gt 1 ] || [ "$existing" -ne "$ends" ]; then
     die "$rc_file contains $existing start and $ends end marker(s) of a git-workflow block; fix it by hand (nothing was changed)."
   fi
-  # Anything outside our block that would stop the function from taking effect.
   outside=$(awk -v b="$MARKER_BEGIN" -v e="$MARKER_END" '$0==b{s=1} !s{print} $0==e{s=0}' "$rc_file")
   if printf '%s\n' "$outside" | grep -Eq '^[[:space:]]*alias[[:space:]]+git='; then
     warn "$rc_file defines an alias named \"git\"; aliases take precedence over functions, so the workflow will not start until it is removed."
@@ -221,7 +218,6 @@ if [ "$existing" -eq 1 ]; then
     skip { if ($0 == e) skip = 0; next }
     { print }
   ' "$rc_file" >"$tmp"
-  # Write through the existing file so symlinks and permissions are preserved.
   cat "$tmp" >"$rc_file"
   rm -f "$tmp" "$block_file"
   info "Updated $rc_file (backup: $backup)"

@@ -2,22 +2,6 @@ import { STATE_VERSION } from './manager.js';
 
 const HOUR = 60 * 60 * 1000;
 
-/**
- * Decide whether a saved selection may be used for the commit that is about to be made.
- *
- * The selection is only a hint for the commit scope; the Git index stays the source of
- * truth for what is committed. Any doubt means "ask the user again".
- *
- * @param {import('./manager.js').LoadedState} loaded
- * @param {object} context
- * @param {string} context.repositoryId
- * @param {string | null} context.branch
- * @param {string | null} context.head
- * @param {import('../config/schema.js').WorkflowConfig} context.config
- * @param {Date} [context.now]
- * @returns {{ valid: true, state: import('./manager.js').WorkflowState, area: import('../config/schema.js').Area | null, scope: string | null }
- *         | { valid: false, reason: string, message: string }}
- */
 export function validateState(loaded, { repositoryId, branch, head, config, now = new Date() }) {
   const invalid = (reason, message) => ({ valid: false, reason, message });
 
@@ -76,6 +60,5 @@ export function validateState(loaded, { repositoryId, branch, head, config, now 
       `The selected area "${state.area}" no longer exists in the configuration.`,
     );
   }
-  // The configuration is authoritative: if the area's scope was edited, use the new one.
   return { valid: true, state, area, scope: area.scope };
 }

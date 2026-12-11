@@ -7,11 +7,6 @@ import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
 
-/**
- * Edge cases found in the review of add / commit / push: sparse checkouts, hooks that
- * stash or reformat, a locked index, moved repositories, path matching (case, glob
- * characters, nested components), submodules, merges and tags.
- */
 const FILES = {
   'front/a.txt': '1\n',
   'front/b.txt': '1\n',
@@ -52,7 +47,6 @@ describe('sparse checkout', () => {
 });
 
 describe('hooks', () => {
-  /** What the pre-commit framework does: hide unstaged changes, run hooks, restore them. */
   const STASHING_HOOK = [
     'patch=$(mktemp)',
     'git diff --binary --no-color --no-ext-diff > "$patch"',
@@ -96,7 +90,6 @@ describe('hooks', () => {
 
   it('a locked .git/index after the commit: waits for it, or prints the exact repair command', async () => {
     const repo = isolated();
-    // Released after 0.5 s: the alignment waits and succeeds.
     hook(repo, 'post-commit', 'touch .git/index.lock\n(sleep 0.5; rm -f .git/index.lock) >/dev/null 2>&1 &');
     repo.write('back/a.txt', '2\n');
     await add(repo, 'back/');
@@ -105,7 +98,6 @@ describe('hooks', () => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(repo.git(['status', '--porcelain'])).toBe('');
 
-    // Never released: the commit stands, and the message says exactly how to align.
     hook(repo, 'post-commit', 'touch .git/index.lock');
     repo.write('back/b.txt', '2\n');
     await add(repo, 'back/');
@@ -114,8 +106,6 @@ describe('hooks', () => {
     expect(locked.output).toContain('could not be updated (another Git process holds .git/index.lock)');
     const printed = /command git (-C .+ --literal-pathspecs reset -q -- back\/b\.txt)/.exec(locked.output);
     expect(printed, locked.output).not.toBeNull();
-    // Repair exactly as printed once the lock is gone, from a subdirectory: -C <root> makes
-    // the root-relative path work there too.
     rmSync(path.join(repo.dir, '.git/index.lock'));
     const repaired = spawnSync('sh', ['-c', `git ${printed[1]}`], { cwd: path.join(repo.dir, 'front'), encoding: 'utf8' });
     expect(repaired.status, repaired.stderr).toBe(0);
@@ -152,7 +142,6 @@ describe('moved repository', () => {
     const name = path.basename(repo.configFile(), '.conf');
     repo.write('back/a.txt', '2\n');
     await add(repo, 'back/');
-    // What an older version left behind: no repository.json in the staging directory.
     const staging = path.join(new WorkflowHome(process.env).stateDir, 'staging');
     for (const dir of readdirSync(staging)) rmSync(path.join(staging, dir, 'repository.json'), { force: true });
     const moved = path.join(path.dirname(repo.dir), 'moved old');

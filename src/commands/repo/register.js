@@ -11,12 +11,6 @@ import { warnAboutAreaPaths } from './area-paths.js';
 import { RegistrationEdits, RegistrationEditor } from './editor.js';
 import { nameOf, RepoSubcommand } from './subcommand.js';
 
-/**
- * The linked worktrees of a moved repository, as Git still records them: a worktree inside
- * the old directory moved along with it (`to` is its new place), one elsewhere stayed
- * where it was. Only worktrees that exist at their new place are returned.
- * @returns {Promise<{ oldRoot: string, from: string, to: string }[]>}
- */
 async function linkedWorktrees(main, oldPaths, root) {
   const result = await main.git.run(['worktree', 'list', '--porcelain']);
   if (result.code !== 0) return [];
@@ -36,10 +30,6 @@ async function linkedWorktrees(main, oldPaths, root) {
   return found;
 }
 
-/**
- * git-workflow repo register [<path>] [--from <name>]: create a registration for a
- * repository, or (--from) point the registration of a moved repository at its new place.
- */
 export class RegisterSubcommand extends RepoSubcommand {
   static id = 'register';
 
@@ -145,11 +135,6 @@ export class RegisterSubcommand extends RepoSubcommand {
     return ExitCode.OK;
   }
 
-  /**
-   * "repo register --from <name>": the repository was moved or renamed. The old
-   * registration (settings, areas) is pointed at the new directory, and staging areas
-   * stored for the old directory are attached to the new one.
-   */
   async #relocate(repo, root, name, options) {
     const { ui } = this.context;
     const { logger } = this;
@@ -178,12 +163,6 @@ export class RegisterSubcommand extends RepoSubcommand {
       : await ui.confirmMoveRegistration({ name: nameOf(file), from: oldPaths.join(', '), to: root });
     if (!accepted) throw new UserCancelledError('Nothing was changed.');
 
-    // Everything that can fail runs before the registration changes, so a failed run can be
-    // repeated with --from (the old directory is still the registration's path).
-    // Staging areas belong to a working tree: the old main working tree's areas go to the new
-    // main working tree (also when this command runs in a linked worktree), and each linked
-    // worktree's areas go to that worktree. `root` is the git directory itself for a
-    // submodule or a --separate-git-dir repository; the repository at hand is used then.
     let main = repo;
     if (repo.root !== root) {
       try {
@@ -192,7 +171,6 @@ export class RegisterSubcommand extends RepoSubcommand {
         main = repo;
       }
     }
-    // A "path:" match may name the .git directory; staging areas are keyed by the working tree.
     const oldRoots = [...new Set(oldPaths.map((dir) => (path.basename(dir) === '.git' ? path.dirname(dir) : dir)))];
     const worktrees = await linkedWorktrees(main, oldRoots, main.root);
     const relocation = new StagingRelocation(main);
@@ -204,7 +182,6 @@ export class RegisterSubcommand extends RepoSubcommand {
       blocked.push(...result.blocked);
     }
 
-    // Rewrite the registration on a copy, then replace it in one step.
     const temp = `${file}.${process.pid}.tmp`;
     copyFileSync(file, temp);
     try {

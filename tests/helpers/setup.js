@@ -1,4 +1,3 @@
-// Isolate every test process from the developer's own Git and shell configuration.
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';

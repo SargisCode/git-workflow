@@ -10,7 +10,6 @@ const AREAS = [
   { name: 'shared-ui', paths: ['shared/ui/'], scope: 'ui' },
 ];
 
-/** Simulate Git's matching with simple prefixes (the real code asks Git). */
 function analyse(paths) {
   const items = paths.map((text) => ({ path: { text } }));
   const matches = new Map(

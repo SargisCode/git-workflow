@@ -2,24 +2,12 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { isGlobPath, plainPath, toPathspec } from '../../utils/paths.js';
 
-/**
- * Warn about area paths that match no file in the repository: a typo, a directory that
- * does not exist yet, or a case difference ("Front/" for front/) that Git's
- * case-sensitive pathspecs never match. Also warn about a glob pattern that is the exact
- * name of a file ("a[1].txt"): it would match other files too.
- *
- * @param {import('../../git/repository.js').Repository | null} repo
- * @param {{ name: string, paths: string[] }[]} areas
- * @param {ReturnType<import('../../utils/logger.js').createLogger>} logger
- */
 export async function warnAboutAreaPaths(repo, areas, logger) {
   if (!repo) return;
   const run = async (kind, args) =>
     (await repo.git.run(['ls-files', '-z', kind, ...(kind === '--others' ? ['--exclude-standard'] : []), ...args])).stdout
       .split('\0')
       .filter(Boolean);
-  // On a case-insensitive disk, "ls-files --others -- Front/" lists front/a.txt as an
-  // untracked "Front/a.txt"; keep only untracked paths whose real spelling matches.
   const spelledAsOnDisk = (file) => {
     try {
       return realpathSync.native(path.join(repo.root, file)) === path.join(realpathSync.native(repo.root), file);

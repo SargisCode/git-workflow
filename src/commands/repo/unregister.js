@@ -3,7 +3,6 @@ import { ConfigFile } from '../../config/config-file.js';
 import { ExitCode, UserCancelledError } from '../../utils/errors.js';
 import { nameOf, RepoSubcommand } from './subcommand.js';
 
-/** git-workflow repo unregister [<target>]: remove a registration (never the repository). */
 export class UnregisterSubcommand extends RepoSubcommand {
   static id = 'unregister';
 

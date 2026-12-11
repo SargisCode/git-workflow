@@ -2,7 +2,6 @@ import { stripVTControlCharacters } from 'node:util';
 
 const MIN_WIDTH = 48;
 
-/** Visible width of a string (ANSI escapes removed; wide CJK/emoji counted as 2). */
 export function visibleWidth(text) {
   let width = 0;
   for (const char of stripVTControlCharacters(text)) {
@@ -18,7 +17,6 @@ export function visibleWidth(text) {
   return width;
 }
 
-/** Hard-wrap a plain line so it fits `width` columns. */
 function wrapLine(line, width) {
   if (visibleWidth(line) <= width) return [line];
   const plain = stripVTControlCharacters(line);
@@ -40,21 +38,6 @@ function wrapLine(line, width) {
   return out.length ? out : [''];
 }
 
-/**
- * Render a framed box:
- *
- *   ╭──────────────╮
- *   │    Title     │
- *   ├──────────────┤
- *   │              │
- *   │  content     │
- *   │              │
- *   ╰──────────────╯
- *
- * @param {string} title
- * @param {string[]} lines Content lines (may contain ANSI colors).
- * @param {{ columns?: number }} [options] Terminal width used to cap the box.
- */
 export function renderBox(title, lines = [], { columns = process.stdout.columns || 80 } = {}) {
   const maxInner = Math.max(20, Math.min(columns, 100) - 2);
   const padding = 2;

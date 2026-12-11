@@ -4,31 +4,15 @@ import { pathMatches } from '../workflow/selection.js';
 
 const literal = (file) => (file === '' ? ':(top)' : `:(top,literal)${file}`);
 
-/**
- * Decides which component staging area each changed file belongs to.
- *
- * Membership comes from the configured areas, matched by Git itself (literal paths,
- * directories, globs). Nothing is tied to particular directory names. A file must belong
- * to exactly one area, unless the user names the area with --to; files outside every
- * area (root files, .github/, ...) are never routed silently.
- */
 export class ComponentRouter {
   #repo;
   #config;
 
-  /**
-   * @param {import('../git/repository.js').Repository} repo
-   * @param {import('../config/schema.js').WorkflowConfig} config
-   */
   constructor(repo, config) {
     this.#repo = repo;
     this.#config = config;
   }
 
-  /**
-   * Changed files (worktree differs from HEAD, or untracked) under the given pathspecs.
-   * @param {string[]} pathspecs
-   */
   async changedPaths(pathspecs) {
     const head = await this.#repo.headCommit();
     const list = async (args) => (await this.#repo.git.output(args, { trim: false })).split('\0').filter(Boolean);
@@ -39,15 +23,6 @@ export class ComponentRouter {
     return new Set([...tracked, ...untracked]);
   }
 
-  /**
-   * Group the files under `paths` by component.
-   *
-   * @param {string[]} paths repository-relative ("" = whole repository)
-   * @param {{ to?: string, staged?: { name: string, files: string[] }[] }} [options]
-   *   staged: files already staged per area, so that re-staging a file whose change was
-   *   reverted in the working tree still reaches its area.
-   * @returns {Promise<Map<string, string[]>>} area name → files
-   */
   async route(paths, { to, staged = [] } = {}) {
     const areas = this.#config.areas;
     const wanted = await this.changedPaths(paths.map(literal));

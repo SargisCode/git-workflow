@@ -7,18 +7,8 @@ import { childFinished, childStarted } from '../utils/signals.js';
 
 const STDERR_TAIL_LIMIT = 64 * 1024;
 
-/**
- * Marker set in the environment of every Git process this tool starts. If a `git`
- * wrapper on PATH re-enters git-workflow, the CLI and the shell function see it and
- * refuse to recurse.
- */
 export const ACTIVE_MARKER = 'GIT_WORKFLOW_ACTIVE';
 
-/**
- * Every executable named `name` on PATH, in lookup order (absolute entries only).
- * @param {string} name
- * @param {NodeJS.ProcessEnv} [env]
- */
 export function findAllOnPath(name, env = process.env) {
   const found = [];
   for (const directory of (env.PATH ?? '').split(path.delimiter)) {
@@ -27,22 +17,11 @@ export function findAllOnPath(name, env = process.env) {
     try {
       accessSync(candidate, fsConstants.X_OK);
       if (statSync(candidate).isFile() && !found.includes(candidate)) found.push(candidate);
-    } catch {
-      // not present or not executable
-    }
+    } catch {}
   }
   return found;
 }
 
-/**
- * Resolve the Git executable to an absolute path.
- *
- * $GIT_WORKFLOW_GIT_BINARY wins; otherwise PATH is searched. Relative PATH entries
- * (".", "bin", "") are skipped so a `git` file in the current directory is never run.
- *
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {string | null}
- */
 export function resolveGitBinary(env = process.env) {
   return env.GIT_WORKFLOW_GIT_BINARY || findAllOnPath('git', env)[0] || null;
 }
@@ -54,39 +33,12 @@ const exitCodeFromSignal = (signal) => {
 
 const toSpawnError = (binary, error) => (error?.code === 'ENOENT' ? new GitNotFoundError(binary) : error);
 
-/**
- * @typedef {object} GitResult
- * @property {number} code
- * @property {string | Buffer} stdout
- * @property {string} stderr
- * @property {string | null} signal
- *
- * @typedef {object} Terminal Where interactive commands (commit, push) read and write.
- * @property {'inherit' | 'ignore'} [stdin]
- * @property {NodeJS.WritableStream} [stdout]
- * @property {NodeJS.WritableStream} [stderr]
- */
-
-/**
- * Runs Git in one working directory.
- *
- * Every command is executed with `spawn(binary, argsArray)`, never through a shell, so
- * user input cannot be interpreted as shell syntax. Instances are immutable: `at()` and
- * `withEnv()` return new clients.
- */
 export class GitClient {
   #cwd;
   #env;
   #binary;
   #terminal;
 
-  /**
-   * @param {object} [options]
-   * @param {string} [options.cwd] Working directory for every command.
-   * @param {NodeJS.ProcessEnv} [options.env] Environment passed to Git.
-   * @param {string} [options.binary] Git executable (default: $GIT_WORKFLOW_GIT_BINARY or "git" on PATH).
-   * @param {Terminal} [options.terminal] Defaults to the real terminal.
-   */
   constructor({ cwd = process.cwd(), env = process.env, binary, terminal = {} } = {}) {
     this.#cwd = cwd;
     this.#env = env;
@@ -106,12 +58,10 @@ export class GitClient {
     return this.#binary;
   }
 
-  /** Same client, different working directory. */
   at(directory) {
     return new GitClient({ cwd: directory, env: this.#env, binary: this.#binary, terminal: this.#terminal });
   }
 
-  /** Same client with extra environment variables (e.g. GIT_INDEX_FILE). */
   withEnv(extra) {
     return new GitClient({
       cwd: this.#cwd,
@@ -121,16 +71,6 @@ export class GitClient {
     });
   }
 
-  /**
-   * Run Git and capture its output. Never throws for a non-zero exit code.
-   *
-   * Commands whose output is parsed must never block on a credential prompt or take
-   * optional locks that could disturb an IDE running Git.
-   *
-   * @param {string[]} args
-   * @param {{ input?: Buffer | string, encoding?: 'utf8' | 'buffer' }} [options]
-   * @returns {Promise<GitResult>}
-   */
   run(args, { input, encoding = 'utf8' } = {}) {
     return new Promise((resolve, reject) => {
       let child;
@@ -167,17 +107,12 @@ export class GitClient {
         });
       });
       if (input !== undefined) {
-        child.stdin.on('error', () => {}); // Git may exit before reading everything.
+        child.stdin.on('error', () => {});
         child.stdin.end(input);
       }
     });
   }
 
-  /**
-   * Run Git and return stdout; throws GitError on a non-zero exit code.
-   * @param {string[]} args
-   * @param {{ input?: Buffer | string, encoding?: 'utf8' | 'buffer', trim?: boolean }} [options]
-   */
   async output(args, options = {}) {
     const result = await this.run(args, options);
     if (result.code !== 0) {
@@ -188,12 +123,6 @@ export class GitClient {
     return options.trim === false ? result.stdout : result.stdout.trim();
   }
 
-  /**
-   * Run Git and return the whole result; throws GitError (with the full command) on a
-   * non-zero exit code.
-   * @param {string[]} args
-   * @param {{ input?: Buffer | string, encoding?: 'utf8' | 'buffer' }} [options]
-   */
   async check(args, options) {
     const result = await this.run(args, options);
     if (result.code !== 0) {
@@ -206,17 +135,6 @@ export class GitClient {
     return result;
   }
 
-  /**
-   * Run a Git command that talks to the user directly (commit hooks, push credentials,
-   * progress output). stdin/stdout are connected to the terminal; stderr is forwarded
-   * live and its tail is kept so failures can be classified afterwards.
-   *
-   * While the child runs, SIGINT is left to the child (the terminal sends it to the
-   * whole foreground process group) so that this process can report the outcome.
-   *
-   * @param {string[]} args
-   * @returns {Promise<{ code: number, signal: string | null, stderr: string }>}
-   */
   interactive(args) {
     const stdin = this.#terminal.stdin ?? 'inherit';
     const stdout = this.#terminal.stdout ?? process.stdout;

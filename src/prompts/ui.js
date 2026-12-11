@@ -6,14 +6,9 @@ import * as componentPrompts from './component.prompt.js';
 import * as initPrompts from './init.prompt.js';
 import * as pushPrompts from './push.prompt.js';
 
-/**
- * The user interface used by the commands. Commands never call @inquirer directly, which
- * keeps them testable with a scripted UI (any object with these methods).
- */
 export class InteractiveUi {
   #logger;
 
-  /** @param {ReturnType<import('../utils/logger.js').createLogger>} logger */
   constructor(logger) {
     this.#logger = logger;
   }
@@ -147,17 +142,12 @@ export class InteractiveUi {
   }
 }
 
-/** A question that cannot be asked: fails with the flag that answers it. */
 function refuse(what, flag) {
   throw new UsageError(`Input required: ${what}, but no interactive terminal is available.`, {
     hint: `Run in a terminal, or pass ${flag}.`,
   });
 }
 
-/**
- * UI for non-interactive use (no TTY, or --yes): previews are printed, but any question
- * fails with the flag that answers it instead of hanging.
- */
 export class NonInteractiveUi extends InteractiveUi {
   selectArea() {
     return refuse('project area', '--area <name> or --path <path>');

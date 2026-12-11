@@ -1,12 +1,3 @@
-"""Drive a command inside a real pseudo-terminal, like a person at a keyboard.
-
-Usage: python3 pty-driver.py <steps.json> -- <command> [args...]
-
-steps.json: [[expect_regex, keys_to_send], ...]. Each step waits (max 20 s) until the
-regex matches the output seen since the previous step, then types the keys.
-The full transcript is written to stdout; the exit code is the command's exit code
-(or 90 when an expected prompt never appeared).
-"""
 import json
 import os
 import pty
@@ -53,7 +44,7 @@ def main():
                 os.kill(pid, 9)
                 sys.exit(90)
         window = ""
-        time.sleep(0.15)  # let the prompt finish rendering before typing
+        time.sleep(0.15)
         os.write(fd, keys.encode())
 
     while pump(0.5):

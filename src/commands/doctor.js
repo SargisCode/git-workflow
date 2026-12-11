@@ -13,7 +13,6 @@ const MARKER_END = '# <<< git-workflow <<<';
 const HOOKS = ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-push'];
 const MODES = ['on', 'always', 'configured', 'off', 'OFF', '0', 'false', 'disabled'];
 
-/** Startup files that may contain the integration, as [label, absolute path]. */
 export function startupFiles(env) {
   const home = env.HOME ?? '';
   return [
@@ -23,11 +22,6 @@ export function startupFiles(env) {
   ];
 }
 
-/**
- * Inspect a startup file: is the integration block there, and does anything else define
- * `git` (an alias wins over our function; a later function replaces it)?
- * @param {string} text
- */
 export function inspectStartupFile(text) {
   const installed = text.includes(MARKER_BEGIN);
   const outside = text.replace(new RegExp(`${MARKER_BEGIN}[\\s\\S]*?${MARKER_END}`, 'g'), '');
@@ -47,7 +41,6 @@ function isExecutable(file) {
   }
 }
 
-/** Collect every check. Never changes anything. */
 export async function collectDiagnostics({ cwd, env }) {
   const { home: workflowHome, loader } = new WorkflowServices(env);
   const checks = [];
@@ -73,7 +66,6 @@ export async function collectDiagnostics({ cwd, env }) {
       : 'Not installed there; run install.sh from the git-workflow sources.',
   );
 
-  // Git executable resolution.
   const binary = resolveGitBinary(env);
   const onPath = findAllOnPath('git', env);
   if (!binary) {
@@ -83,16 +75,12 @@ export async function collectDiagnostics({ cwd, env }) {
   let real = binary;
   try {
     real = realpathSync(binary);
-  } catch {
-    // keep as is
-  }
+  } catch {}
   let wrapper = false;
   try {
     const head = readFileSync(real).subarray(0, 8192).toString('latin1');
     wrapper = head.startsWith('#!') && /git-workflow/.test(head);
-  } catch {
-    // unreadable binary: nothing to inspect
-  }
+  } catch {}
   add(
     wrapper ? 'fail' : 'ok',
     'Git executable',
@@ -112,11 +100,6 @@ export async function collectDiagnostics({ cwd, env }) {
     versionOk ? undefined : `Git ${MIN_GIT_VERSION.join('.')} or newer is required.`,
   );
 
-  // Exported Git location variables silently redirect every git command (and the
-  // component staging areas) to another index or repository.
-  // Git's own list of variables that locate the repository, its index and objects
-  // (GIT_DIR, GIT_COMMON_DIR, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_WORK_TREE, ...).
-  // Config overrides and the prefix are not about location; GIT_NAMESPACE is, but is not listed.
   const listed = await git.run(['rev-parse', '--local-env-vars']);
   const known = listed.code === 0 ? listed.stdout.split('\n').filter(Boolean) : ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_WORK_TREE'];
   const NOT_LOCATION = new Set(['GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_PREFIX']);
@@ -142,7 +125,6 @@ export async function collectDiagnostics({ cwd, env }) {
     add('fail', 'Global config', `${error.message}\n      - ${error.problems.join('\n      - ')}`, error.hint);
   }
 
-  // Shell integration and conflicts.
   const files = startupFiles(env).filter(([, file]) => existsSync(file));
   const inspected = files.map(([label, file]) => [
     label,
@@ -193,7 +175,6 @@ export async function collectDiagnostics({ cwd, env }) {
     add('warn', 'GIT_WORKFLOW_MODE', 'off: the git function passes everything to native Git');
   }
 
-  // Repository-specific checks.
   let repo;
   try {
     repo = await Repository.open(git);
@@ -318,10 +299,6 @@ export class DoctorCommand extends Command {
   static id = 'doctor';
   static needs = Needs.NOTHING;
 
-  /**
-   * git-workflow doctor. Exit code 1 when any check fails.
-   * @param {{ cwd: string, env: NodeJS.ProcessEnv, logger: ReturnType<import('../utils/logger.js').createLogger> }} io
-   */
   async run({ cwd, env, logger }) {
     const checks = await collectDiagnostics({ cwd, env });
     const icon = { ok: '✔', warn: '⚠', fail: '✖' };

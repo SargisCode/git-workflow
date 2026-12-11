@@ -6,7 +6,6 @@ import { ExitCode } from '../utils/errors.js';
 import { analyzeWorkingTree } from '../workflow/area-detector.js';
 import { SelectionStore } from '../state/manager.js';
 
-/** Count staged / unstaged / untracked entries. */
 export function countEntries(entries) {
   return {
     staged: entries.filter(isStaged).length,
@@ -20,10 +19,6 @@ export function countEntries(entries) {
 export class StatusCommand extends Command {
   static id = 'status';
 
-  /**
-   * git-workflow status: repository, branch, upstream and changes per area. Read-only.
-   * @param {import('../cli/command.js').CommandContext} context
-   */
   async run({ repo, config, configSource, configFile, logger, services }) {
     const branch = await repo.currentBranch();
     const upstream = branch ? await repo.remotes.upstream() : null;

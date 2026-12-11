@@ -145,7 +145,7 @@ describe('state validation', () => {
     new SelectionStore(handleA).save(state);
     const handleB = await open(b.dir);
     mkdirSync(path.dirname(new SelectionStore(handleB).file), { recursive: true });
-    copyFileSync(new SelectionStore(handleA).file, new SelectionStore(handleB).file); // e.g. a copied .git directory
+    copyFileSync(new SelectionStore(handleA).file, new SelectionStore(handleB).file);
 
     const verdict = validateState(new SelectionStore(handleB).load(), context(handleB, b, { head: state.head }));
 

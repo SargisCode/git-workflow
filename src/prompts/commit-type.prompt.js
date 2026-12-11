@@ -1,13 +1,6 @@
 import { input, select, Separator } from '@inquirer/prompts';
 import { TYPE_PATTERN } from '../workflow/commit-builder.js';
 
-/**
- * "Select commit type" menu. A suggestion is moved to the top, labelled and preselected;
- * it is never applied without the user's choice.
- *
- * @param {{ logger: any, types: { type: string, description: string }[],
- *           suggestion?: { type: string, reason: string } | null, allowCustom?: boolean }} options
- */
 export async function selectCommitType({ logger, types, suggestion = null, allowCustom = true }) {
   if (suggestion) {
     logger.log(

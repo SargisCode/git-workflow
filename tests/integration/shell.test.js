@@ -29,7 +29,6 @@ function runShell(shell, script, { cwd, env = {} } = {}) {
   return spawnSync(shell, args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8' });
 }
 
-/** Source the integration, then run `command` with a stub CLI that records its argv. */
 const REAL_CLI = path.join(PACKAGE_ROOT, 'bin', 'git-workflow.js');
 
 function withIntegration(shell, cwd, command, env = {}) {
@@ -103,8 +102,6 @@ describe.each(SHELLS)('%s integration', (shell) => {
       'git log -1 --format=%B',
     ].join('\n');
 
-    // The real CLI: "git add <args>" reaches it and, without isolated staging areas, runs
-    // exactly the native command; every other form never reaches it.
     const result = withIntegration(shell, repo.dir, script, { GIT_WORKFLOW_CLI: REAL_CLI });
 
     expect(result.status, result.stderr).toBe(0);
@@ -269,7 +266,6 @@ describe.each(SHELLS)('%s integration', (shell) => {
     expect(all.stdout).toContain('code=0');
     expect(repo.staged()).toEqual(['M\tbackend/server.js', 'M\tfrontend/app.js']);
 
-    // Once the repository is registered, the same problem stops the workflow: nothing runs.
     mkdirSync(path.join(home, 'config', 'repositories'), { recursive: true });
     writeFileSync(path.join(home, 'config', 'repositories', 'mine.conf'), `[repository]\n\tmatch = "path:${repo.dir}"\n`);
     repo.git(['reset', '-q']);

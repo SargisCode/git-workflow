@@ -74,7 +74,6 @@ const shells = ['zsh', 'bash'].filter((shell) => spawnSync(shell, ['-c', 'exit 0
 const DOWN = '\u001b[B';
 const ENTER = '\r';
 
-/** Type into the real interactive UI through the shell function, in a pseudo-terminal. */
 function typeInto(shell, cwd, command, steps) {
   const stepsFile = path.join(tempDir('gw-pty-'), 'steps.json');
   writeFileSync(stepsFile, JSON.stringify(steps));
@@ -106,8 +105,8 @@ describe.skipIf(!python).each(shells)(
       const { repo, remote } = definitionOfDoneRepo();
 
       const add = typeInto(shell, repo.dir, 'git add .', [
-        ['Select project area', DOWN + ENTER], // frontend → backend
-        ['Stage 1 file from backend\\?', ENTER], // ❯ Yes
+        ['Select project area', DOWN + ENTER],
+        ['Stage 1 file from backend\\?', ENTER],
       ]);
       expect(add.status, add.stdout).toBe(0);
       for (const label of [
@@ -127,9 +126,9 @@ describe.skipIf(!python).each(shells)(
       expect(repo.staged()).toEqual(['M\tbackend/auth.js']);
 
       const commit = typeInto(shell, repo.dir, 'git commit', [
-        ['Select commit type', DOWN + ENTER], // feat (suggested, first) → fix
+        ['Select commit type', DOWN + ENTER],
         ['Enter commit description', `authentication endpoint path${ENTER}`],
-        ['Create commit\\?', ENTER], // ❯ Yes
+        ['Create commit\\?', ENTER],
       ]);
       expect(commit.status, commit.stdout).toBe(0);
       expect(commit.stdout).toContain('COMMIT PREVIEW');
@@ -148,7 +147,6 @@ describe.skipIf(!python).each(shells)(
         'fix(backend): authentication endpoint path',
       );
 
-      // Untouched: the unrelated change is still only in the working tree.
       expect(repo.git(['status', '--porcelain'])).toBe(' M frontend/app.js');
     });
 

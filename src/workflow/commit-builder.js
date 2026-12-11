@@ -1,40 +1,9 @@
-/**
- * Conventional Commits message construction and validation.
- * Pure functions only: no terminal and no Git access.
- *
- *   <type>[(<scope>)][!]: <description>
- *
- *   [body]
- *
- *   [footer(s)]
- */
-
-/** Lowercase word, e.g. "feat", "fix", "release-notes". */
 export const TYPE_PATTERN = /^[a-z][a-z0-9-]*$/;
 
-/** A noun such as "backend", "ui-kit", "api/v2". No spaces, parentheses or colons. */
 export const SCOPE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
-/** A description that already starts with a Conventional Commit prefix. */
 const PREFIX_PATTERN = /^[a-z][a-z0-9-]*(\([^)]*\))?!?:\s/i;
 
-/**
- * @typedef {object} CommitDraft
- * @property {string} type
- * @property {string | null} scope
- * @property {string} description
- * @property {boolean} [breaking]
- * @property {string} [breakingDescription] Explanation for the BREAKING CHANGE footer.
- * @property {string} [body]
- * @property {string} [footer]
- */
-
-/**
- * @param {string} type
- * @param {{ type: string }[] | string[]} allowedTypes
- * @param {{ allowCustom?: boolean }} [options] Accept any well-formed type, not only listed ones.
- * @returns {string | null} Error message or null.
- */
 export function validateType(type, allowedTypes, { allowCustom = false } = {}) {
   const allowed = allowedTypes.map((entry) => (typeof entry === 'string' ? entry : entry.type));
   if (typeof type !== 'string' || type.trim() === '') return 'Commit type is required.';
@@ -47,10 +16,6 @@ export function validateType(type, allowedTypes, { allowCustom = false } = {}) {
   return null;
 }
 
-/**
- * @param {string | null | undefined} scope
- * @returns {string | null} Error message or null. A null/empty scope is valid (scope-less commit).
- */
 export function validateScope(scope) {
   if (scope === null || scope === undefined || scope === '') return null;
   if (typeof scope !== 'string' || !SCOPE_PATTERN.test(scope)) {
@@ -59,28 +24,16 @@ export function validateScope(scope) {
   return null;
 }
 
-/** Trim the description and collapse runs of whitespace. */
 export function normalizeDescription(description) {
   return String(description ?? '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-/**
- * Header without the description, e.g. "fix(backend)!: ".
- * @param {{ type: string, scope?: string | null, breaking?: boolean }} parts
- */
 export function headerPrefix({ type, scope, breaking }) {
   return `${type}${scope ? `(${scope})` : ''}${breaking ? '!' : ''}: `;
 }
 
-/**
- * Validate the description the user typed.
- *
- * @param {string} description Raw input.
- * @param {{ type?: string, scope?: string | null, breaking?: boolean, maxHeaderLength?: number }} [context]
- * @returns {string | null} Error message or null.
- */
 export function validateDescription(
   description,
   { type = 'feat', scope = null, breaking = false, maxHeaderLength = 100 } = {},
@@ -100,7 +53,6 @@ export function validateDescription(
   return null;
 }
 
-/** Normalise multi-line text: trim each line's end, drop leading/trailing blank lines. */
 function cleanBlock(text) {
   return String(text ?? '')
     .replace(/\r\n?/g, '\n')
@@ -110,14 +62,6 @@ function cleanBlock(text) {
     .replace(/^\n+|\n+$/g, '');
 }
 
-/**
- * Build the final commit message from a draft.
- *
- * @param {CommitDraft} draft
- * @param {{ allowedTypes?: { type: string }[] | string[], allowCustomType?: boolean, maxHeaderLength?: number }} [options]
- * @returns {{ header: string, body: string, footer: string, paragraphs: string[], text: string }}
- * @throws {Error} when the draft is invalid.
- */
 export function buildCommitMessage(
   draft,
   { allowedTypes, allowCustomType = false, maxHeaderLength = 100 } = {},

@@ -4,7 +4,6 @@ import { ConfigCommand } from '../config.js';
 import { RegistrationEditor } from './editor.js';
 import { nameOf, RepoSubcommand } from './subcommand.js';
 
-/** git-workflow repo show [<target>] [--json]: a registration and the configuration it gives. */
 export class ShowSubcommand extends RepoSubcommand {
   static id = 'show';
 
@@ -33,7 +32,6 @@ export class ShowSubcommand extends RepoSubcommand {
         options,
       );
     }
-    // The repository is not available (moved or deleted): show the stored settings.
     const git = services.homeGit();
     const global = await services.loader.loadGlobal(git);
     const { parsed, config } = await new RegistrationEditor(services, git).validate(located.file, global);

@@ -26,10 +26,8 @@ export const DEFAULT_CONFIG = JSON.parse(
 
 const created = [];
 
-/** Remove every temporary directory created by these helpers. */
 export function cleanupTemp() {
   while (created.length) rmSync(created.pop(), { recursive: true, force: true });
-  // Configuration and state written for those repositories (under the test HOME).
   rmSync(new WorkflowHome(process.env).root, { recursive: true, force: true });
 }
 
@@ -39,7 +37,6 @@ export function tempDir(prefix = 'gw-') {
   return dir;
 }
 
-/** Run git synchronously in `cwd` and return trimmed stdout. */
 export function git(cwd, args, options = {}) {
   return execFileSync('git', args, {
     cwd,
@@ -49,12 +46,7 @@ export function git(cwd, args, options = {}) {
   }).trimEnd();
 }
 
-/**
- * Create a temporary repository.
- * @param {{ files?: Record<string, string>, config?: object | null, commit?: boolean }} [options]
- */
 export function createRepo({ files, config = DEFAULT_CONFIG, commit = true } = {}) {
-  // Every test repository lives in a path with spaces and non-ASCII characters.
   const dir = path.join(tempDir('gw-repo-'), 'my repo ñ');
   mkdirSync(dir);
   git(dir, ['init', '-q', '-b', 'main']);
@@ -94,7 +86,6 @@ function makeHandle(dir) {
       mkdirSync(path.dirname(abs(to)), { recursive: true });
       renameSync(abs(from), abs(to));
     },
-    /** Staged changes as "STATUS\tpath" lines (renames detected). */
     staged() {
       const out = execFileSync('git', ['diff', '--cached', '--name-status', '-z', '-M'], {
         cwd: dir,
@@ -116,11 +107,8 @@ function makeHandle(dir) {
       }
       return lines.sort();
     },
-    /** Exact index contents, for "nothing changed" assertions. */
     index: () => git(dir, ['ls-files', '--stage', '-z']),
-    /** Repository configuration file for this repository (outside the repository). */
     configFile: () => path.join(new WorkflowHome(process.env).repositoriesDir, `${path.basename(path.dirname(dir))}.conf`),
-    /** Write the configuration for this repository, matched by its path. */
     writeConfig(settings, { matches = [`path:${dir}`] } = {}) {
       const file = this.configFile();
       mkdirSync(path.dirname(file), { recursive: true });
@@ -143,7 +131,6 @@ function makeHandle(dir) {
   };
 }
 
-/** Same identity Repository.open() computes: shared Git directory + worktree root. */
 export function repositoryId(dir) {
   const [root, common] = git(dir, [
     'rev-parse',
@@ -156,23 +143,16 @@ export function repositoryId(dir) {
     .digest('hex');
 }
 
-/** Every file git-workflow owns (config and state) under the test HOME. */
 export function workflowFiles() {
   return new WorkflowHome(process.env).root;
 }
 
-/** Bare repository to use as a remote. */
 export function createRemote() {
   const dir = tempDir('gw-remote-');
   git(dir, ['init', '-q', '--bare', '-b', 'main']);
   return dir;
 }
 
-/**
- * Scripted replacement for the interactive UI. Each prompt answer is a value, an array
- * of values (consumed in order) or a function receiving the prompt options.
- * Unexpected prompts fail the test.
- */
 export function scriptedUi(answers = {}) {
   const calls = [];
   const ask = (name) => async (options) => {
@@ -237,10 +217,6 @@ const quietTerminal = () => {
   return { stdin: 'ignore', stdout: sink, stderr: sink };
 };
 
-/**
- * Run the CLI in-process with a scripted UI.
- * @returns {Promise<{ code: number, output: string, logger: ReturnType<typeof createMemoryLogger>, gitOutput: string }>}
- */
 export async function run(args, { cwd, ui = scriptedUi(), env } = {}) {
   const logger = createMemoryLogger();
   const terminal = quietTerminal();

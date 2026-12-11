@@ -2,13 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { UsageError } from '../utils/errors.js';
 
-/**
- * Selecting a part of the changes by area name or by path. Generic: any directory or
- * file of the repository can be selected; nothing is tied to particular names.
- */
-
 function realpathOrSelf(file) {
-  // A deleted file has no real path; resolve its parent directory instead.
   for (let current = file, rest = ''; ; ) {
     if (existsSync(current)) {
       try {
@@ -24,12 +18,6 @@ function realpathOrSelf(file) {
   }
 }
 
-/**
- * Turn a path typed by the user (relative to the current directory, or absolute) into a
- * repository-relative path with "/" separators and no trailing slash ("" = the root).
- * @param {{ root: string, prefix: string }} repo
- * @param {string} input
- */
 export function toRepoPath(repo, input) {
   const absolute = path.resolve(repo.root, repo.prefix, input);
   let relative = path.relative(repo.root, absolute);
@@ -42,21 +30,10 @@ export function toRepoPath(repo, input) {
   return relative.split(path.sep).join('/');
 }
 
-/** Is `file` the path itself or inside the directory `wanted`? */
 export function pathMatches(file, wanted) {
   return wanted === '' || file === wanted || file.startsWith(`${wanted}/`);
 }
 
-/**
- * Entries selected by area names and/or paths (union). Renamed entries match by their
- * new or their original path.
- *
- * @template {{ path: { text: string }, originalPath?: { text: string }, areas: string[] }} T
- * @param {T[]} files
- * @param {{ areas?: string[], paths?: string[] }} selection paths already repository-relative
- * @param {{ areas: { name: string }[] }} config
- * @returns {T[]}
- */
 export function selectEntries(files, { areas = [], paths = [] }, config) {
   for (const name of areas) {
     if (!config.areas.some((area) => area.name === name)) {
@@ -76,13 +53,6 @@ export function selectEntries(files, { areas = [], paths = [] }, config) {
   );
 }
 
-/**
- * The same analysis, restricted to the files whose path.text is in `keep`.
- * @template {import('./area-detector.js').AreaAnalysis<any>} A
- * @param {A} analysis
- * @param {Set<string>} keep
- * @returns {A}
- */
 export function subsetAnalysis(analysis, keep) {
   const kept = (files) => files.filter((file) => keep.has(file.path.text));
   const byArea = analysis.byArea.map((group) => ({ area: group.area, files: kept(group.files) }));
@@ -95,7 +65,6 @@ export function subsetAnalysis(analysis, keep) {
   };
 }
 
-/** "frontend", "frontend + backend", "3 files": a short label for a selection. */
 export function selectionLabel({ areas = [], files = [] }) {
   if (areas.length > 0) return areas.join(' + ');
   return files.length === 1 ? files[0] : `${files.length} files`;

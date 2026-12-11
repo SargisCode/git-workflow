@@ -21,20 +21,6 @@ function readVersion() {
   }
 }
 
-/**
- * @typedef {object} ApplicationIo
- * @property {string} [cwd]
- * @property {NodeJS.ProcessEnv} [env]
- * @property {ReturnType<typeof createLogger>} [logger]
- * @property {object} [ui] Prompt implementation (tests inject a scripted one).
- * @property {NodeJS.ReadStream} [stdin]
- * @property {object} [terminal] Streams for interactive Git commands.
- */
-
-/**
- * The git-workflow command-line application: parses the arguments, provides what the
- * command needs (repository, configuration, prompts) and maps errors to exit codes.
- */
 export class Application {
   #cwd;
   #env;
@@ -45,10 +31,6 @@ export class Application {
   #services;
   #commands;
 
-  /**
-   * @param {ApplicationIo} [io]
-   * @param {import('./command.js').CommandRegistry} [commands]
-   */
   constructor(io = {}, commands = createCommandRegistry()) {
     this.#cwd = io.cwd ?? process.cwd();
     this.#env = io.env ?? process.env;
@@ -60,11 +42,6 @@ export class Application {
     this.#commands = commands;
   }
 
-  /**
-   * Run the CLI and return the exit code. Never calls process.exit itself.
-   * @param {string[]} argv Arguments after the script path.
-   * @returns {Promise<number>}
-   */
   async run(argv) {
     try {
       return await this.#dispatch(argv);
@@ -76,8 +53,6 @@ export class Application {
   async #dispatch(argv) {
     const env = this.#env;
     const logger = this.#logger;
-    // "git add <paths>" from the shell integration: isolated staging areas when the
-    // repository uses them, otherwise exactly the native command.
     if (argv[0] === 'add' && argv.length > 1 && !(argv.length === 2 && argv[1] === '.') && env.GIT_WORKFLOW_SHELL) {
       return this.#shellAdd(argv);
     }
@@ -116,15 +91,11 @@ export class Application {
     const shellStarted = spec.workflow && Boolean(env.GIT_WORKFLOW_SHELL);
     const loaded = shellStarted ? await this.#loadForShell(context.repo) : await this.#services.loader.load(context.repo);
     if (shellStarted) {
-      // Started by the shell integration for "git add ." / "git commit" / "git push":
-      // when the mode says this repository is not handled, run exactly that native command.
       if (!loaded || loaded.mode === 'off' || (loaded.mode === 'configured' && !loaded.configured)) {
         return (await git.interactive(argv)).code;
       }
     }
     if (spec.workflow && loaded.mode === 'configured' && !loaded.configured) {
-      // Run directly (not through the shell integration) in a repository that the
-      // "configured" mode does not handle: registration is required.
       throw this.#notRegistered(context.repo);
     }
     if (spec.requiresRegistration && !loaded.configured) throw this.#notRegistered(context.repo);
@@ -144,10 +115,6 @@ export class Application {
     );
   }
 
-  /**
-   * "git add <args>" typed in the shell. Native Git runs unless the repository is registered,
-   * handled by the current mode, and uses isolated staging areas.
-   */
   async #shellAdd(argv) {
     const env = this.#env;
     const git = this.#git();
@@ -157,7 +124,7 @@ export class Application {
     try {
       repo = await Repository.open(git);
     } catch {
-      return native(); // let Git report it exactly as it would
+      return native();
     }
     const loaded = await this.#loadForShell(repo);
     if (!loaded) return native();
@@ -167,14 +134,6 @@ export class Application {
     return new StageCommand().run(context, parseShellAdd(argv.slice(1)));
   }
 
-  /**
-   * The configuration, for a command started by the shell integration. When it cannot be
-   * loaded (an invalid global file, an invalid or ambiguous repository file, detected areas
-   * that are not valid) and no repository file is for this repository, the workflow would
-   * not handle the repository anyway: a warning is printed and null is returned, so that the
-   * native command runs instead of failing in every repository. A registered repository (or
-   * GIT_WORKFLOW_MODE=on) still stops with the error.
-   */
   async #loadForShell(repo) {
     try {
       return await this.#services.loader.load(repo);
@@ -191,7 +150,6 @@ export class Application {
     return new GitClient({ cwd: this.#cwd, env: this.#env, terminal: this.#terminal });
   }
 
-  /** Questions are asked only on a terminal; otherwise a question fails with the flag that answers it. */
   #createUi() {
     if (this.#ui) return this.#ui;
     const interactive = Boolean(this.#stdin?.isTTY && this.#logger.stdout?.isTTY);
@@ -202,12 +160,6 @@ export class Application {
     return new Registrations(this.#services).notRegistered(mainDirectory(repo));
   }
 
-  /**
-   * Print an error and map it to an exit code.
-   * @param {unknown} error
-   * @param {ReturnType<typeof createLogger>} logger
-   * @param {NodeJS.ProcessEnv} [env]
-   */
   static reportError(error, logger, env = process.env) {
     if (isPromptExit(error)) {
       logger.log('');

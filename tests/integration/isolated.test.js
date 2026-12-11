@@ -17,11 +17,6 @@ import { StagingLock } from '../../src/staging/lock.js';
 
 afterEach(cleanupTemp);
 
-/**
- * Isolated staging areas: one independent index per component, one commit manager.
- * Component names are arbitrary; they come only from the configuration below.
- */
-
 const BIG = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
 const FILES = {
   'front/src/App.tsx': 'app 1\n',
@@ -54,10 +49,8 @@ function makeRepo(options = {}) {
   return createRepo({ files: FILES, config: CONFIG, ...options });
 }
 
-/** "git add <args>" exactly as the shell integration runs it. */
 const gitAdd = (repo, ...args) => run(['add', ...args], { cwd: repo.dir, env: SHELL });
 
-/** Staged files per component: { front: ['front/src/App.tsx'], ... } (empty areas omitted). */
 async function areas(repo) {
   const result = await run(['staged', '--json'], { cwd: repo.dir });
   if (result.code !== 0) throw new Error(result.output);
@@ -85,7 +78,6 @@ describe('Scenario A: several components staged, commit only one', () => {
     repo.write('infra/deploy.yml', 'deploy 2\n');
 
     for (const dir of ['front/', 'back/', 'infra/']) expect((await gitAdd(repo, dir)).code).toBe(0);
-    // Git's own (shared) index is not used at all.
     expect(repo.staged()).toEqual([]);
     expect(await areas(repo)).toEqual({
       front: ['front/src/App.tsx', 'front/src/styles.css'],
@@ -105,7 +97,6 @@ describe('Scenario A: several components staged, commit only one', () => {
     const result = await run(['commit'], { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
-    // Only components with staged changes, in configuration order; nothing pre-selected.
     const offered = ui.called('selectComponent')[0].options.components;
     expect(offered.map((component) => [component.name, component.count])).toEqual([
       ['front', 2],
@@ -115,17 +106,14 @@ describe('Scenario A: several components staged, commit only one', () => {
     expect(ui.called('showComponentReview')[0].options.name).toBe('back');
     expect(commitFiles(repo)).toEqual(['back/src/auth.ts', 'back/src/users.ts']);
     expect(repo.lastMessage()).toBe('feat(back): user endpoints');
-    // The commit did not write the other components' indexes ...
     expect(readFileSync(areaIndex(repo, 'front'))).toEqual(frontIndex);
     expect(readFileSync(areaIndex(repo, 'infra'))).toEqual(infraIndex);
     expect(existsSync(areaIndex(repo, 'back'))).toBe(false);
-    // ... and once re-based onto the new HEAD, they stage exactly the same changes.
     expect(await areas(repo)).toEqual({
       front: ['front/src/App.tsx', 'front/src/styles.css'],
       infra: ['infra/deploy.yml'],
     });
     expect((await run(['staged', 'front', '--diff'], { cwd: repo.dir })).output).toBe(frontDiff);
-    // Shared index follows HEAD for the committed paths: no phantom staged "undo".
     expect(repo.git(['status', '--porcelain']).split('\n').sort()).toEqual([
       ' M front/src/App.tsx',
       ' M front/src/styles.css',
@@ -141,7 +129,7 @@ describe('Scenario B: sequential commits', () => {
     repo.write('front/src/App.tsx', 'app 2\n');
     repo.write('infra/deploy.yml', 'deploy 2\n');
     repo.write('back/src/users.ts', 'users 2\n');
-    await gitAdd(repo, 'front', 'infra', 'back'); // one command, three areas
+    await gitAdd(repo, 'front', 'infra', 'back');
 
     expect((await commit(repo, 'front')).code).toBe(0);
     const first = repo.head();
@@ -157,7 +145,6 @@ describe('Scenario B: sequential commits', () => {
       `${second} ${first}`,
       `${first} ${base}`,
     ]);
-    // Each commit kept the earlier ones: HEAD has all three changes.
     expect(repo.git(['show', 'HEAD:front/src/App.tsx'])).toBe('app 2');
     expect(repo.git(['show', 'HEAD:infra/deploy.yml'])).toBe('deploy 2');
     expect(await areas(repo)).toEqual({});
@@ -205,7 +192,7 @@ describe.skipIf(!python)('Scenario D: partial staging (hunks), typed into a real
       { cwd: repo.dir, encoding: 'utf8', env: { ...process.env, TERM: 'xterm-256color' }, timeout: 60_000 },
     );
     expect(pty.status, pty.stdout).toBe(0);
-    expect(repo.staged()).toEqual([]); // the shared index is untouched
+    expect(repo.staged()).toEqual([]);
 
     expect((await commit(repo, 'back')).code).toBe(0);
     const committed = repo.git(['diff', 'HEAD^', 'HEAD']);
@@ -226,7 +213,7 @@ describe('Scenario E: shared and root-level files', () => {
     const refused = await run(['stage', '.'], { cwd: repo.dir });
     expect(refused.code).toBe(2);
     expect(refused.output).toContain('README.md  (in no component)');
-    expect(await areas(repo)).toEqual({}); // all or nothing
+    expect(await areas(repo)).toEqual({});
 
     expect((await gitAdd(repo, 'package.json', '.github', 'back')).code).toBe(0);
     expect((await gitAdd(repo, '--to', 'docs', 'README.md')).code).toBe(0);
@@ -254,7 +241,6 @@ describe('Scenario F: HEAD moves', () => {
     await commit(repo, 'back');
     const backCommit = repo.head();
 
-    // A native commit elsewhere, and a commit on another branch: the area follows HEAD.
     repo.write('docs/guide.md', '# Guide 2\n');
     repo.git(['commit', '-q', '-m', 'docs: native commit', '--', 'docs/guide.md']);
     repo.git(['switch', '-q', '-c', 'topic']);
@@ -268,7 +254,6 @@ describe('Scenario F: HEAD moves', () => {
     expect((await commit(repo, 'front')).code).toBe(0);
     expect(commitFiles(repo)).toEqual(['front/src/App.tsx']);
     expect(repo.git(['rev-parse', 'HEAD~2'])).toBe(backCommit);
-    // Nothing from earlier commits was reverted.
     expect(repo.git(['show', 'HEAD:back/src/users.ts'])).toBe('users 2');
     expect(repo.git(['show', 'HEAD:docs/guide.md'])).toBe('# Guide 2');
   });
@@ -278,7 +263,6 @@ describe('Scenario F: HEAD moves', () => {
     repo.write('front/src/App.tsx', 'app staged\n');
     repo.write('front/src/styles.css', 'css staged\n');
     await gitAdd(repo, 'front');
-    // Someone commits a different version of App.tsx natively.
     repo.write('front/src/App.tsx', 'app from elsewhere\n');
     repo.git(['commit', '-q', '-m', 'native', '--', 'front/src/App.tsx']);
     const index = readFileSync(areaIndex(repo, 'front'));
@@ -291,7 +275,6 @@ describe('Scenario F: HEAD moves', () => {
     expect(repo.head()).toBe(head);
     expect(readFileSync(areaIndex(repo, 'front'))).toEqual(index);
 
-    // Resolve by dropping that path from the area; the other staged file survives.
     expect((await run(['unstage', '--area', 'front', 'front/src/App.tsx'], { cwd: repo.dir })).code).toBe(0);
     expect(await areas(repo)).toEqual({ front: ['front/src/styles.css'] });
     expect((await commit(repo, 'front')).code).toBe(0);
@@ -350,7 +333,6 @@ describe('Scenario G: failures never lose staged work', () => {
     await gitAdd(repo, 'front');
     const head = repo.head();
 
-    // Another terminal stages more into "back" while the description is being typed.
     const ui = scriptedUi({
       selectComponent: 'back',
       selectCommitType: 'feat',
@@ -367,7 +349,6 @@ describe('Scenario G: failures never lose staged work', () => {
     expect(repo.head()).toBe(head);
     expect((await areas(repo)).back).toEqual(['back/src/auth.ts', 'back/src/users.ts']);
 
-    // Another component committed meanwhile: "back" itself is unchanged, so it commits.
     const moved = scriptedUi({
       selectComponent: 'back',
       selectCommitType: 'feat',
@@ -389,14 +370,14 @@ describe('Scenario G: failures never lose staged work', () => {
     await gitAdd(repo, 'back');
     const lock = path.join(path.dirname(areaIndex(repo, 'back')), '.lock');
 
-    writeFileSync(lock, String(process.pid)); // a live process
+    writeFileSync(lock, String(process.pid));
     const busy = await gitAdd(repo, 'front');
     expect(busy.code).not.toBe(0);
     expect(busy.output).toContain('Another git-workflow staging operation is running');
     expect((await commit(repo, 'back')).code).not.toBe(0);
     expect(repo.git(['rev-list', '--count', 'HEAD'])).toBe('1');
 
-    writeFileSync(lock, '999999999'); // a process that does not exist
+    writeFileSync(lock, '999999999');
     expect((await commit(repo, 'back')).code).toBe(0);
     expect(existsSync(lock)).toBe(false);
   });
@@ -404,20 +385,17 @@ describe('Scenario G: failures never lose staged work', () => {
   it('never deletes a lock that a live process created, even when it looks stale or empty', async () => {
     const repo = makeRepo();
     repo.write('front/src/App.tsx', 'app 2\n');
-    await gitAdd(repo, 'back'); // creates the staging directory
+    await gitAdd(repo, 'back');
     const lock = path.join(path.dirname(areaIndex(repo, 'back')), '.lock');
 
-    // Two processes saw the same dead owner; the first one already took the lock over.
     writeFileSync(lock, String(process.pid));
     StagingLock.removeStale(lock, '999999999');
     expect(readFileSync(lock, 'utf8')).toBe(String(process.pid));
 
-    // A lock that is being created (no process id written yet) is held, not stale...
     writeFileSync(lock, '');
     const busy = await gitAdd(repo, 'front');
     expect(busy.code).not.toBe(0);
     expect(busy.output).toContain('Another git-workflow staging operation is running');
-    // ...until it is old: then it is taken over.
     const old = new Date(Date.now() - 60_000);
     utimesSync(lock, old, old);
     expect((await gitAdd(repo, 'front')).code).toBe(0);
@@ -432,7 +410,7 @@ describe('Scenario G: failures never lose staged work', () => {
     repo.git(['switch', '-q', 'main']);
     repo.write('docs/guide.md', 'main\n');
     repo.git(['commit', '-q', '-am', 'main']);
-    spawnSync('git', ['merge', 'other'], { cwd: repo.dir }); // conflicts
+    spawnSync('git', ['merge', 'other'], { cwd: repo.dir });
     repo.write('back/src/users.ts', 'users 2\n');
     await gitAdd(repo, 'back');
 
@@ -489,7 +467,7 @@ describe('commands and safety rails', () => {
     expect(refused.output).toContain('command git add -A');
     expect(repo.staged()).toEqual([]);
 
-    const plain = createRepo(); // registered, shared staging
+    const plain = createRepo();
     plain.write('backend/server.js', 'changed\n');
     expect((await gitAdd(plain, 'backend/server.js')).code).toBe(0);
     expect(plain.staged()).toEqual(['M\tbackend/server.js']);

@@ -1,5 +1,3 @@
-// Stand-in for bin/git-workflow.js in shell tests: records its arguments and the
-// integration marker, then exits with $STUB_EXIT.
 import { appendFileSync } from 'node:fs';
 
 appendFileSync(

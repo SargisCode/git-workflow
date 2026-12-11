@@ -2,7 +2,6 @@ import { select } from '@inquirer/prompts';
 import { renderBox } from '../utils/box.js';
 import { confirmYesNo } from './confirmation.prompt.js';
 
-/** Box describing where the push goes. */
 export function showPushSummary({
   logger,
   branch,
@@ -47,14 +46,6 @@ export function selectRemote({ remotes, defaultValue }) {
 
 const commits = (count) => `${count} unpushed commit${count === 1 ? '' : 's'}`;
 
-/**
- * "What do you want to push?": every component with unpushed commits, in configuration
- * order, then Cancel. Nothing is pre-selected from the last commit.
- *
- * @param {{ components: { name: string, label: string, count: number, dependencyCount: number,
- *   dependencyGroups: { label: string, count: number }[] }[] }} options
- * @returns {Promise<string>} the component name, or "cancel"
- */
 export function selectPushComponent({ components }) {
   const width = Math.max(...components.map((component) => component.label.length));
   const choices = components.map((component) => ({
@@ -68,7 +59,6 @@ export function selectPushComponent({ components }) {
   return select({ message: 'What do you want to push?', choices, pageSize: Math.min(choices.length, 15), loop: false });
 }
 
-/** What pushing the selected component publishes, and what stays local. */
 export function showComponentPushPlan({ logger, plan, destination, remaining }) {
   const lines = [`Selected component: ${plan.label}`, `Destination:        ${destination}`, ''];
   lines.push('Commits to push:', `  - ${plan.label}: ${plan.own.length} commit${plan.own.length === 1 ? '' : 's'}`);
@@ -90,7 +80,6 @@ export function showComponentPushPlan({ logger, plan, destination, remaining }) 
   logger.log(renderBox('Component Push', lines));
 }
 
-/** @returns {Promise<boolean>} */
 export function confirmComponentPush({ dependencies, count }) {
   return confirmYesNo('Proceed with push?', {
     yesLabel: dependencies ? `Yes, push all required commits (${count})` : `Yes, push (${count} commit${count === 1 ? '' : 's'})`,

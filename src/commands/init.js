@@ -6,14 +6,6 @@ export class InitCommand extends Command {
   static id = 'init';
   static needs = Needs.REPOSITORY;
 
-  /**
-   * git-workflow init: inspect the repository, show a proposed configuration and write it
-   * to ~/.git-workflow/config/repositories/ only after confirmation. Nothing is written
-   * into the repository, and an existing configuration is never overwritten.
-   *
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ yes?: boolean }} [options]
-   */
   async run({ repo, ui, logger, services }, options = {}) {
     const existing = await services.registry.find(repo);
     if (existing) {

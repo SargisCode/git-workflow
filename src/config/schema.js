@@ -16,21 +16,6 @@ const isPlainObject = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const show = (value) => JSON.stringify(value);
 
-/**
- * @typedef {object} Area
- * @property {string} name Menu label and key in "areas".
- * @property {string[]} paths Repository-relative paths (directories end with "/").
- * @property {string} scope Conventional Commit scope used for this area.
- * @property {string} [description]
- *
- * @typedef {object} WorkflowConfig
- * @property {Area[]} areas
- * @property {{ types: { type: string, description: string }[], suggestType: boolean,
- *   confirm: boolean, allowCustomType: boolean, maxHeaderLength: number }} commit
- * @property {{ confirm: boolean }} push
- * @property {{ ttlHours: number }} state
- */
-
 function checkUnknownKeys(object, allowed, where, problems) {
   for (const key of Object.keys(object)) {
     if (!allowed.includes(key))
@@ -184,14 +169,6 @@ const boolean = (value) => (typeof value === 'boolean' ? null : 'must be true or
 const stagingMode = (value) =>
   value === 'shared' || value === 'isolated' ? null : 'must be "shared" or "isolated"';
 
-/**
- * Validate a parsed configuration object and fill in defaults.
- *
- * @param {unknown} raw
- * @param {{ source?: string }} [options]
- * @returns {WorkflowConfig}
- * @throws {ConfigError} listing every problem found.
- */
 export function validateConfig(raw, { source = 'configuration' } = {}) {
   const problems = [];
   if (!isPlainObject(raw)) {
@@ -230,7 +207,6 @@ export function validateConfig(raw, { source = 'configuration' } = {}) {
   const scopes = new Map();
   for (const area of config.areas) {
     if (scopes.has(area.scope)) {
-      // Allowed, but two areas sharing a scope is usually a copy-paste mistake.
       config.warnings ??= [];
       config.warnings.push(
         `Areas "${scopes.get(area.scope)}" and "${area.name}" share the scope "${area.scope}".`,

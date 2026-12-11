@@ -15,7 +15,6 @@ const STATUS = {
   T: 'type changed',
 };
 
-/** "Staged changes" overview: files per area, as read from the index. */
 export function showStagedAnalysis({ logger, analysis }) {
   const lines = ['Staged changes:', ''];
   const width = Math.max(10, ...analysis.present.map((g) => g.area.name.length + 1));
@@ -45,12 +44,10 @@ function inconsistencyLines(logger, { partial }) {
   return lines;
 }
 
-/** Non-interactive form: print the warning only. */
 export function showInconsistencies({ logger, ...details }) {
   logger.log(renderBox('Warning', inconsistencyLines(logger, details)));
 }
 
-/** @returns {Promise<'review' | 'continue' | 'cancel'>} */
 export async function reviewInconsistencies({ logger, ...details }) {
   showInconsistencies({ logger, ...details });
   return select({
@@ -63,7 +60,6 @@ export async function reviewInconsistencies({ logger, ...details }) {
   });
 }
 
-/** Full list of staged files with status, area and line counts. */
 export function showStagedFiles({ logger, files, numstat, partial }) {
   const partialSet = new Set(partial);
   logger.log('');
@@ -78,7 +74,6 @@ export function showStagedFiles({ logger, files, numstat, partial }) {
   logger.log('');
 }
 
-/** Ask for the description only; type and scope are added automatically. */
 export async function inputDescription({ logger, type, scope, validate, defaultValue }) {
   logger.log(`Selected type: ${logger.style('bold', type)}`);
   logger.log(`Scope:         ${scope ? logger.style('bold', scope) : '(none)'}`);
@@ -90,7 +85,6 @@ export async function inputDescription({ logger, type, scope, validate, defaultV
   return normalizeDescription(value);
 }
 
-/** Box with the final message. */
 export function showCommitPreview({ logger, draft, message, signing }) {
   const lines = [`Type:  ${draft.type}`, `Scope: ${draft.scope ?? '(none)'}`];
   if (draft.breaking) lines.push(`Breaking change: yes`);
@@ -107,7 +101,6 @@ export function showCommitPreview({ logger, draft, message, signing }) {
   logger.log(renderBox('Commit Preview', lines));
 }
 
-/** @returns {Promise<'yes' | 'edit' | 'cancel'>} */
 export async function confirmCommit() {
   return select({
     message: 'Create commit?',
@@ -124,7 +117,6 @@ export async function confirmCommit() {
   });
 }
 
-/** Let the user change parts of the draft; returns the updated draft. */
 export async function editDraft({ logger, draft, config, validateDescription }) {
   const field = await select({
     message: 'What do you want to change?',
@@ -204,10 +196,6 @@ export async function editDraft({ logger, draft, config, validateDescription }) 
   return draft;
 }
 
-/**
- * Ask for the scope when the index does not determine it.
- * @returns {Promise<string | null>} The scope, or null for a scope-less commit.
- */
 export async function selectScope({ logger, kind, candidates, others, unassignedCount }) {
   if (kind === 'multiple') {
     logger.log(
@@ -232,7 +220,6 @@ export async function selectScope({ logger, kind, candidates, others, unassigned
   if (choices.length > 0) choices.push(new Separator());
   const custom = { name: 'custom', value: 'custom', description: 'Type a scope' };
   const none = { name: 'no scope', value: 'none', description: 'e.g. "fix: resolve validation error"' };
-  // Files outside every area have no natural scope: "no scope" comes first (the default).
   choices.push(...(kind === 'unassigned' ? [none, custom] : [custom, none]), { name: 'cancel', value: 'cancel' });
   const choice = await select({
     message: 'Select commit scope:',

@@ -16,7 +16,6 @@ import { SelectionStore } from '../state/manager.js';
 
 const CANCELLED = 'Commit cancelled. Your staged changes are untouched.';
 
-/** Stop before any question when Git could not create the commit anyway. */
 async function checkPreconditions({ repo, logger }) {
   const unmerged = await repo.index.unmergedPaths();
   if (unmerged.length > 0) {
@@ -43,15 +42,8 @@ async function checkPreconditions({ repo, logger }) {
   }
 }
 
-/** Menu value for staged files that belong to no component. */
 const NO_COMPONENT = ':no-component';
 
-/**
- * Staged files grouped by component, in configuration order. A file inside several
- * (overlapping) components belongs to the first one; files in no component form one
- * extra group, listed last.
- * @returns {{ name: string, label: string, files: object[] }[]}
- */
 export function componentGroups(analysis, config) {
   const groups = [];
   const taken = new Set();
@@ -65,14 +57,6 @@ export function componentGroups(analysis, config) {
   return groups;
 }
 
-/**
- * Decide WHAT to commit. Git commits the whole index; when it holds changes of more than
- * one component, the user picks ONE component from the list of every component with
- * staged changes. Nothing is pre-selected from earlier "git add" commands, and nothing is
- * unstaged: the other components simply stay staged.
- *
- * @returns {Promise<Set<string> | null>} path.text of the files to commit, or null for all.
- */
 async function chooseContent(context, analysis, options) {
   const { repo, config, ui } = context;
   const all = analysis.files;
@@ -105,7 +89,6 @@ async function chooseContent(context, analysis, options) {
     return new Set(group.files.map((file) => file.path.text));
   }
 
-  // One component: commit it. Only warn about files that also have unstaged changes.
   const statusEntries = await repo.index.status();
   const partial = statusEntries.filter(isPartiallyStaged).map((entry) => entry.path.text);
   if (partial.length === 0) return null;
@@ -122,7 +105,6 @@ async function chooseContent(context, analysis, options) {
   }
 }
 
-/** Determine the scope from the index; ask whenever it is not unambiguous. */
 async function chooseScope({ config, ui, logger }, analysis, options) {
   if (options.noScope) return null;
   if (options.scope !== undefined) {
@@ -147,11 +129,6 @@ async function chooseScope({ config, ui, logger }, analysis, options) {
   });
 }
 
-/**
- * Type, description, preview and confirmation: the Conventional Commit message for the
- * files in `analysis`. Shared by the shared-index and the component commit.
- * @returns {Promise<{ message: ReturnType<typeof buildCommitMessage>, signing: string | null }>}
- */
 async function composeMessage({ repo, config, ui }, { analysis, scope, whitespaceOnly }, options) {
   const allowCustom = config.commit.allowCustomType;
   let type = options.type;
@@ -168,8 +145,6 @@ async function composeMessage({ repo, config, ui }, { analysis, scope, whitespac
   }
   const typeError = validateType(type, config.commit.types, { allowCustom });
   if (typeError) throw new UsageError(typeError);
-  // The type is always the first question; a scope that cannot be detected from the
-  // staged files is asked only after it (as a function, resolved here).
   if (typeof scope === 'function') scope = await scope();
 
   const draft = {
@@ -223,16 +198,6 @@ export class CommitCommand extends Command {
   static workflow = true;
   static changesRepository = true;
 
-  /**
-   * Interactive replacement for a bare `git commit`.
-   *
-   * The Git index is the source of truth: the scope is derived from the staged files,
-   * not from the previous `git add .` selection.
-   *
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ type?: string, scope?: string, noScope?: boolean, message?: string, body?: string,
-   *           footer?: string, breaking?: boolean, breakingDescription?: string, yes?: boolean }} [options]
-   */
   async run(context, options = {}) {
     const { repo, config, ui, logger } = context;
 
@@ -257,7 +222,6 @@ export class CommitCommand extends Command {
     const staged = await analyzeStaged(repo, config.areas);
     ui.showStagedAnalysis({ analysis: staged });
     const keep = await chooseContent(context, staged, options);
-    // From here on, only the files that will be committed count (scope, type suggestion).
     const analysis = keep ? subsetAnalysis(staged, keep) : staged;
     if (keep) {
       logger.info(
@@ -311,14 +275,6 @@ export class CommitCommand extends Command {
   }
 }
 
-/**
- * Component Commit Manager (staging.mode = isolated): choose ONE component staging area,
- * review it, write the message, and commit exactly that area. Every other staging area,
- * Git's shared index and the working tree stay as they are.
- *
- * @param {import('../cli/command.js').CommandContext} context
- * @param {object} options
- */
 async function runComponentCommit(context, options) {
   const { repo, config, ui, logger } = context;
   if (options.paths?.length) {
@@ -337,8 +293,6 @@ async function runComponentCommit(context, options) {
   }
 
   const { head, areas } = await new StagingStore(repo).list(config);
-  // What each area holds now, as it is shown: the commit is refused if that changes before
-  // it is created (another terminal staging into the same component meanwhile).
   const fingerprints = new Map();
   for (const entry of areas) {
     if (entry.files.length && !entry.error) fingerprints.set(entry.name, await new StagingStore(repo).fingerprint(entry.name, head));
@@ -347,8 +301,6 @@ async function runComponentCommit(context, options) {
   const sharedCount = shared
     ? (await repo.git.output(['diff', '--cached', '--name-only', '-z'], { trim: false })).split('\0').filter(Boolean).length
     : 0;
-  // Only components with staged changes are offered; ones that cannot be committed right
-  // now (out of date with HEAD, unreadable) are listed but disabled, with the reason.
   const components = areas
     .filter((entry) => entry.files.length || entry.conflicts.length || entry.error)
     .map((entry) => ({
@@ -443,8 +395,6 @@ async function runComponentCommit(context, options) {
     logger.warn(
       `The commit was created, but Git's shared index could not be updated (${cause}), so "git status" shows ${result.unaligned.length} committed path(s) as a staged undo.`,
     );
-    // --literal-pathspecs: a file named "a[1].txt" must not also reset "a1.txt". It also
-    // turns off ":(top)", so -C <root> makes the root-relative paths work from any directory.
     logger.hint(
       `${locked ? 'When the other process is done' : 'Once the problem is fixed'}, align them with: command git -C ${shellQuote(repo.root)} --literal-pathspecs reset -q -- ${quoted}`,
     );

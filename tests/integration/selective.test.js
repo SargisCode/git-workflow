@@ -14,11 +14,6 @@ import {
 
 afterEach(cleanupTemp);
 
-/**
- * Committing only part of what is staged, and staging any directory, file or hunk.
- * Directory names are arbitrary: nothing here is specific to frontend/backend.
- */
-
 const FILES = {
   'frontend/app.js': 'app 1\n',
   'frontend/styles.css': 'body {}\n',
@@ -49,12 +44,10 @@ function makeRepo() {
 
 const COMMIT = ['commit', '--type', 'feat', '--message', 'change', '--yes'];
 
-/** Files changed by the last commit (git show --stat / git diff HEAD^ HEAD). */
 function lastCommitFiles(repo) {
   return repo.git(['diff', '--name-only', 'HEAD^', 'HEAD']).split('\n').filter(Boolean).sort();
 }
 
-/** Every observable bit of working-tree state that must survive: index, unstaged diff, untracked files. */
 function workState(repo) {
   return {
     unstaged: repo.git(['diff']),
@@ -98,7 +91,7 @@ describe('independent commits from a shared index', () => {
 
     expect(first.code, first.output).toBe(0);
     const offered = ui.called('selectComponent')[0].options.components.map((component) => component.name);
-    expect(offered).toEqual(['frontend', 'infrastructure']); // configuration order, nothing pre-picked
+    expect(offered).toEqual(['frontend', 'infrastructure']);
     expect(lastCommitFiles(repo)).toEqual(['infrastructure/main.tf']);
     expect(repo.lastMessage()).toBe('feat(infra): add bucket');
     expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
@@ -129,7 +122,6 @@ describe('independent commits from a shared index', () => {
     lines[1] = 'line 2 CHANGED';
     lines[27] = 'line 28 CHANGED';
     repo.write('big.txt', lines.join('\n'));
-    // Stage only the first hunk with Git's own patch mode ("y" then "n").
     spawnSync('git', ['add', '-p', 'big.txt'], { cwd: repo.dir, input: 'y\nn\n' });
     repo.write('config.yaml', 'a: 2\n');
     repo.git(['add', 'config.yaml']);
@@ -140,7 +132,7 @@ describe('independent commits from a shared index', () => {
     const committed = repo.git(['diff', 'HEAD^', 'HEAD']);
     expect(committed).toContain('+line 2 CHANGED');
     expect(committed).not.toContain('line 28 CHANGED');
-    expect(repo.git(['diff'])).toContain('+line 28 CHANGED'); // still unstaged
+    expect(repo.git(['diff'])).toContain('+line 28 CHANGED');
     expect(repo.staged()).toEqual(['M\tconfig.yaml']);
   });
 
@@ -168,7 +160,7 @@ describe('independent commits from a shared index', () => {
     repo.git(['add', 'docs/guide.md']);
     repo.write('frontend/app.js', 'staged part\n');
     repo.git(['add', 'frontend/app.js']);
-    repo.write('frontend/app.js', 'staged part + unstaged part\n'); // partially staged
+    repo.write('frontend/app.js', 'staged part + unstaged part\n');
     repo.write('frontend/styles.css', 'unstaged only\n');
     repo.write('scratch/new file.txt', 'untracked\n');
     repo.write('backend/server.js', 'server 2\n');
@@ -180,7 +172,6 @@ describe('independent commits from a shared index', () => {
 
     expect(result.code, result.output).toBe(0);
     expect(lastCommitFiles(repo)).toEqual(['backend/server.js']);
-    // The real index is untouched: every entry (blob ids included) is what it was.
     expect(repo.git(['ls-files', '--stage'])).toBe(indexBefore);
     expect(repo.staged()).toEqual(['M\tdocs/guide.md', 'M\tfrontend/app.js']);
     expect(workState(repo)).toEqual(before);
@@ -240,7 +231,6 @@ describe('selective commit edge cases', () => {
   it('runs hooks; when a hook changes the index, the real index follows the commit', async () => {
     const repo = makeRepo();
     const hook = path.join(repo.dir, '.git/hooks/pre-commit');
-    // A formatter-like hook: rewrites a staged file and re-adds it.
     writeFileSync(hook, '#!/bin/sh\nprintf "server formatted\\n" > backend/server.js\ngit add backend/server.js\n');
     chmodSync(hook, 0o755);
     repo.write('backend/server.js', 'server 2\n');
@@ -252,7 +242,7 @@ describe('selective commit edge cases', () => {
     expect(result.code, result.output).toBe(0);
     expect(repo.git(['show', 'HEAD:backend/server.js'])).toBe('server formatted');
     expect(result.output).toContain('A hook changed 1 index entry');
-    expect(repo.staged()).toEqual(['M\tfrontend/app.js']); // no phantom "undo" of the hook's change
+    expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
   });
 
   it('a rejecting hook leaves the index and HEAD exactly as they were', async () => {
@@ -349,7 +339,6 @@ describe('independent staging of any directory, file or area combination', () =>
     ]);
     expect(repo.git(['diff', '--name-only']).split('\n').sort()).toEqual(['backend/server.js', 'frontend/app.js']);
 
-    // "git commit" lists every staged component; the developer picks one.
     const ui = scriptedUi({ selectComponent: 'docs', selectCommitType: 'docs', inputDescription: 'x', confirmCommit: 'yes' });
     await run(['commit'], { cwd: repo.dir, ui });
     expect(ui.called('selectComponent')[0].options.components.map((c) => c.name)).toEqual([
@@ -375,7 +364,7 @@ describe('independent staging of any directory, file or area combination', () =>
     expect(result.code, result.output).toBe(0);
     expect(repo.staged()).toEqual(['M\tbackend/server.js', 'M\tfrontend/app.js']);
     expect(repo.git(['diff', '--name-only']).split('\n').sort()).toEqual(['docker/Dockerfile', 'frontend/app.js']);
-    expect(repo.git(['show', ':frontend/app.js'])).toBe('one'); // partially staged file untouched
+    expect(repo.git(['show', ':frontend/app.js'])).toBe('one');
   });
 
   it('stages several areas picked from the menu', async () => {
@@ -404,13 +393,11 @@ describe.skipIf(!python)('hunk staging from the menu, typed into a real terminal
 
     const stepsFile = path.join(tempDir('gw-pty-'), 'steps.json');
     const DOWN = '\u001b[B';
-    // Menu: 7 areas, all, (separator), several, files, hunks. The cursor starts on the
-    // first area with changes ("backend", 2nd entry), so "hunks" is 9 entries further.
     writeFileSync(
       stepsFile,
       JSON.stringify([
         ['Select project area', DOWN.repeat(9) + '\r'],
-        ['Files to choose hunks from', DOWN + ' \r'], // backend/server.js, ❯ big.txt
+        ['Files to choose hunks from', DOWN + ' \r'],
         ['Stage this hunk', 'y\r'],
         ['Stage this hunk', 'n\r'],
       ]),

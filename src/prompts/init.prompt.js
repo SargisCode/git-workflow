@@ -1,7 +1,6 @@
 import { renderBox } from '../utils/box.js';
 import { confirmYesNo } from './confirmation.prompt.js';
 
-/** Show the proposed configuration. */
 export function showConfigProposal({ logger, config, file, text, heading = 'Detected project areas:' }) {
   const lines = [heading, ''];
   const entries = Object.entries(config.areas);

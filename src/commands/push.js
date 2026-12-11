@@ -3,15 +3,6 @@ import { classifyPushFailure } from '../git/remote.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { describeGroups, countGroups, listUnpushedCommits, planPush, pushChoices } from '../workflow/push-plan.js';
 
-/**
- * Component push: when the unpushed commits belong to more than one component (or
- * --area is given), let the user pick ONE component and publish exactly the commits that
- * Git needs for it: that component's commits plus every earlier unpushed commit (its
- * ancestors), which are listed and confirmed explicitly. Later commits stay unpushed.
- *
- * @returns {Promise<null | { plan: ReturnType<typeof planPush>, remaining: string }>}
- *   null: not applicable (no components, one group only, or --all): use the plain push.
- */
 async function chooseComponentPush({ repo, config, ui, logger }, { exclude, destination, options }) {
   if (options.all || config.areas.length === 0) return null;
   const commits = await listUnpushedCommits(repo, config, exclude);
@@ -22,9 +13,6 @@ async function chooseComponentPush({ repo, config, ui, logger }, { exclude, dest
       hint: 'Each push publishes one component and the commits before it.',
     });
   }
-  // A menu only when the choice changes what is published: if every component's last
-  // commit is the same one (a single component, or one commit touching them all, such as
-  // the first commit of a new branch), all choices would push the same commits.
   if (wanted.length === 0 && new Set(choices.map((choice) => choice.tip)).size <= 1) return null;
 
   if (wanted.length === 0 && options.yes) {
@@ -60,16 +48,6 @@ export class PushCommand extends Command {
   static workflow = true;
   static changesRepository = true;
 
-  /**
-   * Interactive replacement for a bare `git push`.
-   *
-   * Shows where the branch goes and asks before pushing. It never force-pushes, never
-   * switches branches and never rewrites history; with an upstream it runs exactly
-   * `git push`, without one it offers `git push --set-upstream <remote> HEAD`.
-   *
-   * @param {import('../cli/command.js').CommandContext} context
-   * @param {{ yes?: boolean, setUpstream?: boolean, remote?: string }} [options]
-   */
   async run({ repo, config, ui, logger }, options = {}) {
     const branch = await repo.currentBranch();
     if (!branch) {
@@ -97,14 +75,10 @@ export class PushCommand extends Command {
     const shouldConfirm = config.push.confirm && !options.yes;
     let args;
     let destination;
-    /** Set when one component was chosen; the push then moves the branch to its last commit. */
     let selection = null;
     let trackAfterPush = null;
 
     if (upstream) {
-      // Where a plain "git push" goes, as Git resolves it. When Git cannot tell (for example
-      // push.default=simple with an upstream branch of another name), native "git push"
-      // refuses, so nothing may be pushed here either: never guess the upstream instead.
       const target = await repo.remotes.pushTarget(branch);
       if (!target) {
         throw new WorkflowError(
@@ -118,8 +92,6 @@ export class PushCommand extends Command {
       }
       const { remote } = target;
       destination = (await repo.remotes.pushDestination()) ?? upstream;
-      // Compare with where the commits actually go: in a triangular workflow (pull from
-      // "upstream", push to a fork) the push destination differs from the upstream.
       const counts =
         destination === upstream ? await repo.remotes.aheadBehind() : await repo.remotes.aheadBehind('@{push}');
       ui.showPushSummary({
@@ -205,7 +177,6 @@ export class PushCommand extends Command {
           'Push cancelled. Nothing was pushed and no upstream was configured.',
         );
       if (selection) {
-        // "--set-upstream" needs a branch as source; set the tracking after the push instead.
         args = [remote, `${selection.plan.tip.sha}:refs/heads/${branch}`];
         trackAfterPush = `${remote}/${branch}`;
       } else {

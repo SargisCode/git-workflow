@@ -7,19 +7,6 @@ import { ConfigFile } from './config-file.js';
 import { parseConfigList } from './format.js';
 import { WorkflowHome } from './home.js';
 
-/**
- * A repository file says which repositories it is for with one or more "match" lines:
- *
- *   match = path:~/work/shop          the repository directory (or its .git directory);
- *                                      every linked worktree of it matches too
- *   match = remote:github.com/acme/shop  any clone whose remote URL points there
- *                                      (scheme, user, port, ".git" and case are ignored)
- *   match = root-commit:5abf46c        any repository containing that root commit
- *
- * Directory names are never used on their own. When several files match, the most
- * specific kind wins (path > remote > root-commit); two files matching at the same
- * level is an error, never a guess.
- */
 export const MATCH_KINDS = Object.freeze({ path: 3, remote: 2, 'root-commit': 1 });
 
 function realpathOrResolve(file) {
@@ -36,11 +23,6 @@ function expandHome(value, env) {
   return value;
 }
 
-/**
- * Reduce a remote URL to "host/path" so that the SSH, HTTPS and git@ forms of the same
- * repository compare equal. Credentials and ports are dropped and never stored.
- * @param {string} url
- */
 export function normalizeRemote(url) {
   let text = url.trim();
   let host = '';
@@ -68,10 +50,6 @@ export function normalizeRemote(url) {
   return text.toLowerCase();
 }
 
-/**
- * Everything that identifies the repository the workflow runs in.
- * @param {import('../git/repository.js').Repository} repo
- */
 export async function repositoryIdentity(repo) {
   const paths = new Set([repo.commonDir, repo.root]);
   if (path.basename(repo.commonDir) === '.git') paths.add(path.dirname(repo.commonDir));
@@ -90,10 +68,6 @@ export async function repositoryIdentity(repo) {
   return { paths: [...paths], remotes, rootCommits };
 }
 
-/**
- * Parse a "kind:value" match line.
- * @returns {{ kind: string, value: string } | { error: string }}
- */
 export function parseMatch(line, env = process.env) {
   const separator = line.indexOf(':');
   const kind = separator === -1 ? '' : line.slice(0, separator).trim().toLowerCase();
@@ -115,34 +89,25 @@ export function parseMatch(line, env = process.env) {
   return { kind, value: normalizeRemote(value) };
 }
 
-/** Does one parsed match line apply to this identity? */
 function matches(match, identity) {
   if (match.kind === 'path') return identity.paths.includes(match.value);
   if (match.kind === 'remote') return [...identity.remotes.values()].includes(match.value);
   return identity.rootCommits.some((commit) => commit.startsWith(match.value));
 }
 
-/**
- * The registered repositories: one configuration file per repository in
- * ~/.git-workflow/config/repositories/, each naming the repositories it is for with
- * "match" lines.
- */
 export class RepositoryRegistry {
   #home;
   #env;
 
-  /** @param {{ env?: NodeJS.ProcessEnv }} [options] */
   constructor({ env = process.env } = {}) {
     this.#env = env;
     this.#home = new WorkflowHome(env);
   }
 
-  /** The directory holding the repository files. */
   get directory() {
     return this.#home.repositoriesDir;
   }
 
-  /** Every repository file (*.conf, not hidden), sorted by name. */
   files() {
     const directory = this.directory;
     if (!existsSync(directory)) return [];
@@ -152,14 +117,6 @@ export class RepositoryRegistry {
       .sort();
   }
 
-  /**
-   * The repository file for this repository: the most specific match wins; two files at
-   * the same level are an error, never a guess.
-   *
-   * @param {import('../git/repository.js').Repository} repo
-   * @param {Awaited<ReturnType<typeof repositoryIdentity>>} [identity]
-   * @returns {Promise<null | { file: string, settings: object, mode?: string, hasAreas: boolean, matchedBy: string }>}
-   */
   async find(repo, identity) {
     const id = identity ?? (await repositoryIdentity(repo));
     const found = [];
@@ -187,15 +144,6 @@ export class RepositoryRegistry {
     return winners[0];
   }
 
-  /**
-   * Whether any repository file is for this repository, judged from the match lines only,
-   * so that an invalid setting elsewhere in a file (or in another file) does not matter.
-   * Used when the full configuration cannot be loaded, to decide between running native
-   * Git (the repository is certainly not registered) and stopping.
-   *
-   * @param {import('../git/repository.js').Repository} repo
-   * @returns {Promise<'yes' | 'no' | 'unknown'>} unknown: a file could not be read at all.
-   */
   async registrationStatus(repo) {
     let identity;
     try {
@@ -219,7 +167,6 @@ export class RepositoryRegistry {
   }
 }
 
-/** File name for a new repository configuration: readable, and unique per repository. */
 export function repositoryFileName(repo) {
   const main = path.basename(repo.commonDir) === '.git' ? path.dirname(repo.commonDir) : repo.root;
   const label = path.basename(main).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+/, '') || 'repository';
@@ -227,18 +174,14 @@ export function repositoryFileName(repo) {
   return `${label}-${hash}.conf`;
 }
 
-/** The directory "path:" should name: the main working tree, not a linked worktree. */
 export function mainDirectory(repo) {
   return path.basename(repo.commonDir) === '.git' ? path.dirname(repo.commonDir) : repo.commonDir;
 }
 
-/** Quote a path for a POSIX shell when it needs it. */
 export function shellQuote(value) {
-  // A leading "~" would be expanded by the shell: quote it too.
   return /^[A-Za-z0-9._\-/+@%:=,][A-Za-z0-9._\-/~+@%:=,]*$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The command that registers the repository in `dir` (shown in instructions). */
 export function registerCommand(dir) {
   return `git-workflow repo register ${shellQuote(dir)}`;
 }

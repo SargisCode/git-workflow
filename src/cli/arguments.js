@@ -151,11 +151,6 @@ const COMMAND_OPTIONS = {
 
 const ALIASES = { '--help': 'help', '-h': 'help', '--version': 'version', '-v': 'version' };
 
-/**
- * Parse argv (without "node" and the script path).
- * @param {string[]} argv
- * @returns {{ command: string, options: Record<string, unknown> }}
- */
 export function parseArguments(argv) {
   const [first, ...rest] = argv;
   if (first === undefined) return { command: 'help', options: {} };
@@ -243,7 +238,6 @@ const REPO_ALLOWED = {
   unregister: ['yes'],
 };
 
-/** Options of "git-workflow repo <subcommand> [<repo>]". */
 function repoOptions(values, positionals) {
   const [subcommand, target, ...extra] = positionals;
   const allowed = REPO_ALLOWED[subcommand];

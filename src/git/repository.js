@@ -6,13 +6,8 @@ import { CommitService } from './commits.js';
 import { GitIndex } from './git-index.js';
 import { RemoteService } from './remote.js';
 
-/** Minimum Git version: `--path-format` (2.31) and `--pathspec-from-file` (2.26). */
 export const MIN_GIT_VERSION = [2, 31, 0];
 
-/**
- * Parse "git version 2.39.3 (Apple Git-146)" into [2, 39, 3].
- * @param {string} text
- */
 export function parseGitVersion(text) {
   const match = /git version (\d+)\.(\d+)(?:\.(\d+))?/.exec(text);
   return match ? [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)] : null;
@@ -33,43 +28,22 @@ function safeRealpath(file) {
   }
 }
 
-/**
- * One working tree of a Git repository: where it is, its basic state, and the services
- * that work on it (index, commits, remotes), each with a single responsibility.
- *
- * Create it with `Repository.open(git)`.
- */
 export class Repository {
-  /** Absolute path of the working tree root. */
   root;
-  /** Absolute per-worktree Git directory. */
   gitDir;
-  /** Absolute Git directory shared by all worktrees. */
   commonDir;
-  /** Current directory relative to the root ("" or "dir/sub/"). */
   prefix;
-  /** Stable identity of this repository + worktree. */
   id;
-  /** @type {import('./git-client.js').GitClient} Client bound to the root. */
   git;
 
   #index;
   #commits;
   #remotes;
 
-  /**
-   * @param {{ root: string, gitDir: string, commonDir: string, prefix: string, id: string,
-   *   git: import('./git-client.js').GitClient }} fields
-   */
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
   }
 
-  /**
-   * Locate the repository that contains the client's working directory.
-   * @param {import('./git-client.js').GitClient} git
-   * @returns {Promise<Repository>}
-   */
   static async open(git) {
     const versionResult = await git.run(['--version']);
     const version = parseGitVersion(versionResult.stdout);
@@ -125,22 +99,18 @@ export class Repository {
     });
   }
 
-  /** Git's index and the working-tree status. */
   get index() {
     return (this.#index ??= new GitIndex(this.git));
   }
 
-  /** Creating commits. */
   get commits() {
     return (this.#commits ??= new CommitService(this));
   }
 
-  /** Remotes, upstreams and pushing. */
   get remotes() {
     return (this.#remotes ??= new RemoteService(this));
   }
 
-  /** Current branch name, or null for a detached HEAD. */
   async currentBranch() {
     const result = await this.git.run(['symbolic-ref', '--quiet', '--short', 'HEAD']);
     if (result.code === 0) return result.stdout.trim();
@@ -148,16 +118,11 @@ export class Repository {
     throw new GitError(`Could not read the current branch: ${result.stderr.trim()}`, { code: result.code });
   }
 
-  /** Commit id of HEAD, or null on an unborn branch (no commits yet). */
   async headCommit() {
     const result = await this.git.run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
     return result.code === 0 ? result.stdout.trim() : null;
   }
 
-  /**
-   * Reports a merge, cherry-pick, revert, rebase or am that is in progress.
-   * @returns {'merge' | 'cherry-pick' | 'revert' | 'rebase' | 'am' | null}
-   */
   operationInProgress() {
     const has = (name) => existsSync(path.join(this.gitDir, name));
     if (has('MERGE_HEAD')) return 'merge';
@@ -169,10 +134,6 @@ export class Repository {
     return null;
   }
 
-  /**
-   * Read a single Git configuration value; null when unset.
-   * @param {string} key
-   */
   async configValue(key) {
     const result = await this.git.run(['config', '--get', key]);
     if (result.code === 0) return result.stdout.trim();

@@ -123,7 +123,7 @@ describe('NUL-delimited Git output parsing', () => {
       Buffer.from('2 R. N... 100644 100644 100644 aaa bbb R100 new\nname.js\0old name.js\0'),
       Buffer.from('u UU N... 100644 100644 100644 100644 a b c conflict.js\0'),
       Buffer.from('? untracked dir/\0'),
-      Buffer.from([0x3f, 0x20, 0x62, 0xff, 0x00]), // "? b\xff" (not valid UTF-8)
+      Buffer.from([0x3f, 0x20, 0x62, 0xff, 0x00]),
     ]);
     const entries = parseStatusV2(raw);
     expect(entries.map((e) => [e.kind, e.x, e.y, e.path.text])).toEqual([

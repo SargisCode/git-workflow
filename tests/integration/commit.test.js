@@ -6,7 +6,6 @@ import { cleanupTemp, createRepo, run, scriptedUi, tempDir } from '../helpers/re
 
 afterEach(cleanupTemp);
 
-/** Repository with the backend area staged through the workflow. */
 async function stagedBackend(options) {
   const repo = createRepo(options);
   repo.write('backend/server.js', 'export const server = 2;\n');
@@ -94,7 +93,6 @@ describe('git commit — scope from the index', () => {
       inputDescription: 'add user authentication',
     });
 
-    // Two components combined on purpose: the scope is asked, never guessed.
     const result = await run(['commit', '--area', 'frontend', '--area', 'backend'], { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
@@ -438,7 +436,6 @@ describe('git commit — staging inconsistencies', () => {
     repo.write('frontend/app.js', '2\n');
     repo.write('backend/server.js', '2\n');
     repo.write('docs/guide.md', '2\n');
-    // Staged in this order; "docs" is the most recent "git add".
     for (const area of ['backend', 'frontend', 'docs']) {
       await run(['add', '.', '--area', area, '--yes'], { cwd: repo.dir });
     }
@@ -459,14 +456,12 @@ describe('git commit — staging inconsistencies', () => {
     expect(repo.lastMessage()).toBe('feat(frontend): x');
     expect(repo.staged()).toEqual(['M\tbackend/server.js', 'M\tdocs/guide.md']);
 
-    // Next time only the components still staged are offered; the developer picks the order.
     const next = commitUi({ selectComponent: 'docs', selectCommitType: 'docs', inputDescription: 'y' });
     await run(['commit'], { cwd: repo.dir, ui: next });
     expect(next.called('selectComponent')[0].options.components.map((c) => c.name)).toEqual(['backend', 'docs']);
     expect(repo.git(['show', '--name-only', '--format=', 'HEAD'])).toBe('docs/guide.md');
     expect(repo.staged()).toEqual(['M\tbackend/server.js']);
 
-    // One component left: it is committed without a menu.
     const last = commitUi({ selectCommitType: 'fix', inputDescription: 'z' });
     await run(['commit'], { cwd: repo.dir, ui: last });
     expect(last.called('selectComponent')).toEqual([]);
@@ -656,7 +651,6 @@ describe('git commit — safety', () => {
     expect(result.output).toContain('Git has no usable commit identity');
     expect(result.output).toContain('never changes Git configuration');
     expect(ui.calls).toEqual([]);
-    // Nothing was configured on the user's behalf.
     expect(() => repo.git(['config', '--local', '--get', 'user.name'])).toThrow();
   });
 
@@ -762,7 +756,6 @@ describe('git commit — index changes during the questions', () => {
     const ui = commitUi({
       selectCommitType: 'fix',
       inputDescription: () => {
-        // Simulates another terminal or an IDE staging something meanwhile.
         repo.write('frontend/app.js', 'sneaked in\n');
         repo.git(['add', 'frontend/app.js']);
         return 'x';

@@ -4,7 +4,6 @@ import { cleanupTemp, createRepo, run, scriptedUi } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
 
-/** Modify one file in every default area plus an unrelated root file. */
 function touchEverything(repo) {
   repo.write('frontend/app.js', 'export const app = 2;\n');
   repo.write('backend/server.js', 'export const server = 2;\n');
@@ -235,7 +234,7 @@ describe('git add . — kinds of changes', () => {
     repo.write('frontend/new.js', 'new\n');
     repo.write('frontend/app.js', 'modified\n');
     repo.remove('frontend/styles.css');
-    repo.rename('backend/auth.js', 'frontend/auth.js'); // rename across areas: only the frontend half is staged
+    repo.rename('backend/auth.js', 'frontend/auth.js');
     repo.write('frontend/old-name.js', 'rename me\n');
     repo.git(['add', 'frontend/old-name.js']);
     repo.git(['commit', '-q', '-m', 'add file']);
@@ -252,7 +251,6 @@ describe('git add . — kinds of changes', () => {
       'M\tfrontend/app.js',
       'R\tfrontend/old-name.js -> frontend/new-name.js',
     ]);
-    // The other half of the cross-area move stays unstaged.
     expect(repo.git(['status', '--porcelain', '--', 'backend/'])).toBe(' D backend/auth.js');
     const preview = ui.called('showStagingPreview')[0].options;
     expect(preview.files.map((f) => f.change).sort()).toEqual([
@@ -315,7 +313,7 @@ describe('git add . — preserving existing work', () => {
     const repo = createRepo();
     repo.write('backend/server.js', 'staged version\n');
     repo.git(['add', 'backend/server.js']);
-    repo.write('backend/server.js', 'newer unstaged version\n'); // index differs from worktree
+    repo.write('backend/server.js', 'newer unstaged version\n');
     const backendIndexBefore = repo.git(['ls-files', '--stage', 'backend/server.js']);
     repo.write('frontend/app.js', 'changed\n');
 
@@ -389,7 +387,6 @@ describe('git add . — preserving existing work', () => {
     const ui = stageArea('frontend', {
       confirmStaging: (options) => {
         expect(options).toEqual({ label: 'frontend', count: 2 });
-        // Nothing staged yet at confirmation time.
         expect(repo.staged()).toEqual([]);
         return true;
       },

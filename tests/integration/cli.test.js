@@ -45,7 +45,6 @@ describe('git-workflow init', () => {
     expect(get('area.api.path')).toBe('apps/api/');
     expect(get('repository.match')).toBe(`path:${repo.dir}`);
     expect(readFileSync(file, 'utf8')).toBe(ui.called('showConfigProposal')[0].options.text);
-    // The repository itself is untouched: no new, ignored or modified files.
     expect(repo.git(['status', '--porcelain', '--ignored'])).toBe('');
 
     const shown = await run(['config'], { cwd: repo.dir });
@@ -163,7 +162,7 @@ describe('git-workflow doctor', () => {
     const repo = createRepo();
     repo.write('.git/hooks/pre-commit', '#!/bin/sh\nexit 0\n');
     chmodSync(path.join(repo.dir, '.git/hooks/pre-commit'), 0o755);
-    repo.write('.git/hooks/commit-msg', '#!/bin/sh\nexit 0\n'); // not executable
+    repo.write('.git/hooks/commit-msg', '#!/bin/sh\nexit 0\n');
     repo.git(['config', 'alias.add', 'add -v']);
 
     const result = await run(['doctor'], { cwd: repo.dir });

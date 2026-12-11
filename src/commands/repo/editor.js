@@ -6,7 +6,6 @@ import { parseMatch } from '../../config/repositories.js';
 import { validateConfig } from '../../config/schema.js';
 import { UsageError, WorkflowError } from '../../utils/errors.js';
 
-/** Settings that --set / --unset may change, by lower-cased key. */
 const SETTINGS = Object.freeze({
   'commit.suggesttype': 'commit.suggestType',
   'commit.allowcustomtype': 'commit.allowCustomType',
@@ -18,7 +17,6 @@ const SETTINGS = Object.freeze({
   'staging.mode': 'staging.mode',
 });
 
-/** Split "name=value" (the first "=" separates). */
 function splitPair(option, text) {
   const separator = text.indexOf('=');
   const name = separator === -1 ? '' : text.slice(0, separator).trim();
@@ -42,19 +40,7 @@ function settingKey(option, key) {
   return canonical;
 }
 
-/**
- * The changes that "repo register" / "repo update" options ask for.
- */
 export class RegistrationEdits {
-  /**
-   * @param {object} edits
-   * @param {Map<string, string[]>} edits.areas
-   * @param {{ area: string, field: string, value: string }[]} edits.fields
-   * @param {{ key: string, value: string }[]} edits.set
-   * @param {string[]} edits.unset
-   * @param {string[]} edits.types
-   * @param {string[]} edits.removeAreas
-   */
   constructor({ areas, fields, set, unset, types, removeAreas }) {
     this.areas = areas;
     this.fields = fields;
@@ -64,10 +50,6 @@ export class RegistrationEdits {
     this.removeAreas = removeAreas;
   }
 
-  /**
-   * Turn the command-line options into edits.
-   * @param {import('./index.js').RepoOptions} [options]
-   */
   static fromOptions(options = {}) {
     const areas = new Map();
     for (const text of options.areas ?? []) {
@@ -111,29 +93,15 @@ export class RegistrationEdits {
   }
 }
 
-/**
- * Changes a registration file with "git config --file" on a temporary copy, and checks the
- * result exactly as the workflow will load it before anything replaces the real file.
- */
 export class RegistrationEditor {
   #services;
   #git;
 
-  /**
-   * @param {import('../../config/services.js').WorkflowServices} services
-   * @param {import('../../git/git-client.js').GitClient} git
-   */
   constructor(services, git) {
     this.#services = services;
     this.#git = git;
   }
 
-  /**
-   * Read a repository file and check it exactly as the workflow will load it.
-   * @param {string} file
-   * @param {object | null} global the global configuration (ConfigLoader.loadGlobal)
-   * @returns {Promise<{ parsed: object, config: object }>}
-   */
   async validate(file, global) {
     const parsed = await ConfigFile.read(this.#git, file, 'repository');
     const problems = [];
@@ -150,11 +118,6 @@ export class RegistrationEditor {
     return { parsed, config };
   }
 
-  /**
-   * Copy `source` (or write `text`) to a hidden temporary file next to the target, apply the
-   * edits, validate, and return the temporary file. The caller renames it into place.
-   * @param {{ target: string, text?: string, source?: string, edits: RegistrationEdits, existingAreas: string[] }} request
-   */
   async prepare({ target, text, source, edits, existingAreas }) {
     const temp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.tmp`);
     try {
@@ -172,17 +135,12 @@ export class RegistrationEditor {
 
   async #config(file, args, { allowMissing = false } = {}) {
     const result = await this.#git.run(['config', '--file', file, ...args]);
-    // 5: "--unset" of a key that is not set.
     if (result.code === 0 || (allowMissing && result.code === 5)) return result;
     throw new WorkflowError(
       `Could not update the configuration (git config ${args.join(' ')}): ${result.stderr.trim() || `exit code ${result.code}`}`,
     );
   }
 
-  /**
-   * Apply the edits to `file` (a temporary copy). Area sections that do not exist yet are
-   * created; an existing area keeps its scope unless --scope changes it.
-   */
   async #apply(file, edits, existingAreas) {
     const known = new Set(existingAreas);
     for (const name of edits.removeAreas) {
