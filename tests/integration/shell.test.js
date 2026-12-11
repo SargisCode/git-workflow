@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   symlinkSync,
@@ -235,6 +236,46 @@ describe.each(SHELLS)('%s integration', (shell) => {
     });
     expect(result.stdout).toContain('code=127');
     expect(result.stderr).toContain('nothing was done');
+    expect(repo.staged()).toEqual([]);
+  });
+
+  it('keeps "git add <path>" native when Node.js cannot be found ("git add ." still fails closed)', () => {
+    const repo = createRepo();
+    repo.write('frontend/app.js', 'changed\n');
+    repo.write('backend/server.js', 'changed\n');
+    const env = { GIT_WORKFLOW_NODE: '/nonexistent/node' };
+    const add = withIntegration(shell, repo.dir, 'git add frontend/app.js; echo "code=$?"', env);
+    expect(add.stdout).toContain('code=0');
+    expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
+    const all = withIntegration(shell, repo.dir, 'git add .; echo "code=$?"', env);
+    expect(all.stdout).toContain('code=127');
+    expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
+  });
+
+  it('runs native git in an unregistered repository when the configuration is invalid (real CLI)', () => {
+    const home = tempDir('gw-home-');
+    mkdirSync(path.join(home, 'config', 'global'), { recursive: true });
+    writeFileSync(path.join(home, 'config', 'global', 'config'), '[commit]\n\tconfirm = maybe\n');
+    const repo = createRepo({ config: null });
+    repo.write('frontend/app.js', 'changed\n');
+    repo.write('backend/server.js', 'changed\n');
+    const env = { GIT_WORKFLOW_HOME: home, GIT_WORKFLOW_CLI: REAL_CLI };
+
+    const one = withIntegration(shell, repo.dir, 'git add frontend/app.js; echo "code=$?"', env);
+    expect(one.stdout).toContain('code=0');
+    expect(one.stderr).toContain('configuration problem');
+    expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
+    const all = withIntegration(shell, repo.dir, 'git add .; echo "code=$?"', env);
+    expect(all.stdout).toContain('code=0');
+    expect(repo.staged()).toEqual(['M\tbackend/server.js', 'M\tfrontend/app.js']);
+
+    // Once the repository is registered, the same problem stops the workflow: nothing runs.
+    mkdirSync(path.join(home, 'config', 'repositories'), { recursive: true });
+    writeFileSync(path.join(home, 'config', 'repositories', 'mine.conf'), `[repository]\n\tmatch = "path:${repo.dir}"\n`);
+    repo.git(['reset', '-q']);
+    const registered = withIntegration(shell, repo.dir, 'git add frontend/app.js; echo "code=$?"', env);
+    expect(registered.stdout).not.toContain('code=0');
+    expect(registered.stdout + registered.stderr).toContain('confirm');
     expect(repo.staged()).toEqual([]);
   });
 

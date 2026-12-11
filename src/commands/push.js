@@ -1,5 +1,4 @@
 import {
-  getConfigValue,
   getCurrentBranch,
   getHeadCommit,
   getOperationInProgress,
@@ -9,6 +8,7 @@ import {
   countUnpushedCommits,
   getAheadBehind,
   getPushDestination,
+  getPushTarget,
   getRemoteUrl,
   getUpstream,
   listRemotes,
@@ -70,12 +70,6 @@ async function chooseComponentPush({ repo, config, ui, logger }, { exclude, dest
   return { plan, remaining };
 }
 
-/** "refs/remotes/<remote>/<branch>" of @{upstream} / @{push}, or null. */
-async function trackingRef(repo, which) {
-  const result = await repo.git.run(['rev-parse', '--symbolic-full-name', which]);
-  return result.code === 0 ? result.stdout.trim() || null : null;
-}
-
 /**
  * Interactive replacement for a bare `git push`.
  *
@@ -118,10 +112,21 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
   let trackAfterPush = null;
 
   if (upstream) {
-    const remote =
-      (await getConfigValue(repo, `branch.${branch}.pushRemote`)) ??
-      (await getConfigValue(repo, 'remote.pushDefault')) ??
-      (await getConfigValue(repo, `branch.${branch}.remote`));
+    // Where a plain "git push" goes, as Git resolves it. When Git cannot tell (for example
+    // push.default=simple with an upstream branch of another name), native "git push"
+    // refuses, so nothing may be pushed here either: never guess the upstream instead.
+    const target = await getPushTarget(repo, branch);
+    if (!target) {
+      throw new WorkflowError(
+        `Git cannot tell where "git push" would send "${branch}" (its upstream is ${upstream}). Nothing was pushed.`,
+        {
+          hint:
+            'This happens with push.default=simple (Git\'s default) when the upstream branch has another name, or with push.default=nothing. ' +
+            `Push to a branch of the same name with "command git push -u <remote> HEAD", or, to push to ${upstream}, set "git config push.default upstream".`,
+        },
+      );
+    }
+    const { remote } = target;
     destination = (await getPushDestination(repo)) ?? upstream;
     // Compare with where the commits actually go: in a triangular workflow (pull from
     // "upstream", push to a fork) the push destination differs from the upstream.
@@ -158,18 +163,9 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
       }
       return ExitCode.OK;
     }
-    const ref = await trackingRef(repo, destination === upstream ? '@{upstream}' : '@{push}');
-    const prefix = `refs/remotes/${remote}/`;
-    selection = ref
-      ? await chooseComponentPush({ repo, config, ui, logger }, { exclude: [ref], destination, options })
-      : null;
+    selection = await chooseComponentPush({ repo, config, ui, logger }, { exclude: [target.tracking], destination, options });
     if (selection) {
-      if (!ref.startsWith(prefix)) {
-        throw new WorkflowError(`Cannot tell which branch of "${remote}" ${destination} is; nothing was pushed.`, {
-          hint: 'Push everything with "git-workflow push --all", or use native "command git push".',
-        });
-      }
-      args = [remote, `${selection.plan.tip.sha}:refs/heads/${ref.slice(prefix.length)}`];
+      args = [remote, `${selection.plan.tip.sha}:${target.ref}`];
     } else {
       if (shouldConfirm && !(await ui.confirmPush({ destination }))) {
         throw new UserCancelledError('Push cancelled. Nothing was pushed.');

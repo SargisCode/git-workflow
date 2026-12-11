@@ -182,6 +182,37 @@ export async function findRepositoryConfig(repo, env, identity) {
   return winners[0];
 }
 
+/**
+ * Whether any repository file is for this repository, judged from the match lines only,
+ * so that an invalid setting elsewhere in a file (or in another file) does not matter.
+ * Used when the full configuration cannot be loaded, to decide between running native Git
+ * (the repository is certainly not registered) and stopping.
+ *
+ * @returns {Promise<'yes' | 'no' | 'unknown'>} unknown: a file could not be read at all.
+ */
+export async function registrationStatus(repo, env) {
+  let identity;
+  try {
+    identity = await repositoryIdentity(repo);
+  } catch {
+    return 'unknown';
+  }
+  let unknown = false;
+  for (const file of listRepositoryFiles(env)) {
+    const result = await repo.git.run(['config', '--file', file, '-z', '--get-all', 'repository.match']);
+    if (result.code === 1) continue; // no match lines: matches nothing
+    if (result.code !== 0) {
+      unknown = true;
+      continue;
+    }
+    for (const line of result.stdout.split('\0').filter(Boolean)) {
+      const match = parseMatch(line, env);
+      if (!match.error && matches(match, identity)) return 'yes';
+    }
+  }
+  return unknown ? 'unknown' : 'no';
+}
+
 /** File name for a new repository configuration: readable, and unique per repository. */
 export function repositoryFileName(repo) {
   const main = path.basename(repo.commonDir) === '.git' ? path.dirname(repo.commonDir) : repo.root;
@@ -197,7 +228,8 @@ export function mainDirectory(repo) {
 
 /** Quote a path for a POSIX shell when it needs it. */
 export function shellQuote(value) {
-  return /^[A-Za-z0-9._\-/~+@%:=,]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+  // A leading "~" would be expanded by the shell: quote it too.
+  return /^[A-Za-z0-9._\-/+@%:=,][A-Za-z0-9._\-/~+@%:=,]*$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 /** The command that registers the repository in `dir` (shown in instructions). */

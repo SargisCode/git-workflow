@@ -12,7 +12,7 @@ import {
 } from '../git/commits.js';
 import { getCurrentBranch, getHeadCommit, getOperationInProgress } from '../git/repository.js';
 import { commitSelected } from '../git/partial-commit.js';
-import { areaNumstat, commitArea, listAreas, StagingConflictError } from '../staging/isolated.js';
+import { areaFingerprint, areaNumstat, commitArea, listAreas, StagingConflictError } from '../staging/isolated.js';
 import { getStatus } from '../git/status.js';
 import { getUnmergedPaths, hasStagedChanges } from '../git/staging.js';
 import { clearState } from '../state/manager.js';
@@ -346,6 +346,12 @@ async function runComponentCommit(context, options) {
   }
 
   const { head, areas } = await listAreas(repo, config);
+  // What each area holds now, as it is shown: the commit is refused if that changes before
+  // it is created (another terminal staging into the same component meanwhile).
+  const fingerprints = new Map();
+  for (const entry of areas) {
+    if (entry.files.length && !entry.error) fingerprints.set(entry.name, await areaFingerprint(repo, entry.name, head));
+  }
   const shared = await hasStagedChanges(repo);
   const sharedCount = shared
     ? (await repo.git.output(['diff', '--cached', '--name-only', '-z'], { trim: false })).split('\0').filter(Boolean).length
@@ -412,7 +418,7 @@ async function runComponentCommit(context, options) {
     options,
   );
 
-  const result = await commitArea(repo, entry.name, message.paragraphs);
+  const result = await commitArea(repo, entry.name, message.paragraphs, { expected: fingerprints.get(entry.name) });
   if (result.code !== 0) {
     const signingFailed = /gpg|sign|ssh-keygen|x509/i.test(result.stderr) && signing;
     throw new WorkflowError(`Git did not create the commit (exit code ${result.code}).`, {

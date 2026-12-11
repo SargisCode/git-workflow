@@ -39,6 +39,37 @@ export async function getPushDestination(repo) {
 }
 
 /**
+ * Where a plain `git push` of `branch` goes, as Git itself resolves it (push.default,
+ * pushRemote, push refspecs), or null when Git cannot resolve a single destination: then
+ * native `git push` refuses too (for example push.default=simple with an upstream branch
+ * of another name, or push.default=nothing).
+ *
+ * @param {import('./repository.js').Repository} repo
+ * @param {string} branch
+ * @returns {Promise<{ remote: string, ref: string, tracking: string } | null>}
+ *   remote: remote name; ref: the branch on the remote ("refs/heads/..."); tracking: the
+ *   local remote-tracking ref of that branch.
+ */
+export async function getPushTarget(repo, branch) {
+  const result = await repo.git.run([
+    'for-each-ref',
+    '--format=%(push:remotename)%00%(push:remoteref)%00%(push)%00%(upstream)',
+    `refs/heads/${branch}`,
+  ]);
+  if (result.code !== 0) return null;
+  const [remote, remoteRef, tracking, upstream] = result.stdout.replace(/\n$/, '').split('\0');
+  if (!remote || !tracking) return null;
+  let ref = remoteRef;
+  if (!ref) {
+    // No push refspec: the push goes to the upstream's branch when @{push} is the upstream
+    // (push.default=upstream, or simple with the same name), otherwise to the same name.
+    ref = tracking === upstream ? await getConfigValue(repo, `branch.${branch}.merge`) : `refs/heads/${branch}`;
+  }
+  if (!ref || !ref.startsWith('refs/heads/')) return null;
+  return { remote, ref, tracking };
+}
+
+/**
  * Commits ahead of / behind a reference (from the last fetch; no network access).
  * @param {import('./repository.js').Repository} repo
  * @param {string} [ref] "@{upstream}" (default) or "@{push}".

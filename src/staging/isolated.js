@@ -1,16 +1,15 @@
 import {
-  closeSync,
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
-  writeSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -231,41 +230,101 @@ export async function withStagingLock(repo, fn) {
   writeOwner(repo, dir);
   const lock = path.join(dir, '.lock');
   for (let attempt = 0; ; attempt += 1) {
+    if (createLock(lock)) break;
+    let owner;
     try {
-      const fd = openSync(lock, 'wx', 0o600);
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
-      break;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let owner;
-      try {
-        owner = Number.parseInt(readFileSync(lock, 'utf8'), 10);
-      } catch (read) {
-        if (read.code === 'ENOENT' && attempt < 20) continue; // released meanwhile: retry
-        throw read;
-      }
-      let alive = false;
-      try {
-        if (owner > 0) process.kill(owner, 0);
-        alive = owner > 0;
-      } catch (probe) {
-        alive = probe.code === 'EPERM';
-      }
-      if (alive || attempt > 20) {
-        throw new WorkflowError(
-          `Another git-workflow staging operation is running (process ${owner || 'unknown'}).`,
-          { hint: `Wait for it to finish. If no git-workflow process is running, remove ${lock}.` },
-        );
-      }
-      rmSync(lock, { force: true });
+      owner = readLockOwner(lock);
+    } catch (read) {
+      if (read.code === 'ENOENT' && attempt < 20) continue; // released meanwhile: retry
+      throw read;
     }
+    if (owner.alive || attempt > 20) {
+      throw new WorkflowError(
+        `Another git-workflow staging operation is running (process ${owner.pid || 'unknown'}).`,
+        { hint: `Wait for it to finish. If no git-workflow process is running, remove ${lock}.` },
+      );
+    }
+    removeStaleLock(lock, owner.text);
   }
   try {
     return await fn();
   } finally {
     rmSync(lock, { force: true });
   }
+}
+
+/**
+ * Create the lock file with this process id already in it (written to a private file, then
+ * hard-linked into place), so no other process can ever see an empty lock.
+ * @returns {boolean} false when the lock exists
+ */
+function createLock(lock) {
+  const temp = `${lock}.${process.pid}.new`;
+  writeFileSync(temp, String(process.pid), { mode: 0o600 });
+  try {
+    linkSync(temp, lock);
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'].includes(error.code)) throw error;
+    // No hard links on this file system: create it directly. A reader that sees it before
+    // the id is written treats it as held (readLockOwner: a new empty lock is "alive").
+    try {
+      writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 });
+      return true;
+    } catch (direct) {
+      if (direct.code === 'EEXIST') return false;
+      throw direct;
+    }
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+/** Who holds the lock: { pid, text, alive }. Throws ENOENT when it was released. */
+function readLockOwner(lock) {
+  const text = readFileSync(lock, 'utf8');
+  const pid = /^\d+$/.test(text.trim()) ? Number(text.trim()) : 0;
+  if (pid <= 0) {
+    // Not written by this version (an empty or garbled file): stale once it is old.
+    return { pid, text, alive: Date.now() - statSync(lock).mtimeMs < 10_000 };
+  }
+  try {
+    process.kill(pid, 0);
+    return { pid, text, alive: true };
+  } catch (probe) {
+    return { pid, text, alive: probe.code === 'EPERM' };
+  }
+}
+
+/**
+ * Remove a lock held by a process that no longer exists. The lock is first moved aside and
+ * removed only if it still is that stale lock: when two processes take over the same stale
+ * lock, the second one must not delete the lock the first one has created meanwhile.
+ */
+export function removeStaleLock(lock, staleText) {
+  const aside = `${lock}.${process.pid}.stale`;
+  try {
+    renameSync(lock, aside);
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  let text = null;
+  try {
+    text = readFileSync(aside, 'utf8');
+  } catch {
+    // unreadable: treat as not ours to delete
+  }
+  if (text !== staleText) {
+    // Another process took the lock over meanwhile: put its lock back (never over a newer one).
+    try {
+      linkSync(aside, lock);
+    } catch {
+      // the lock path is taken again; that process holds the lock now
+    }
+  }
+  rmSync(aside, { force: true });
 }
 
 // --- Git helpers ----------------------------------------------------------------------
@@ -537,6 +596,24 @@ export async function unstageFrom(repo, name, paths) {
 
 // --- committing ------------------------------------------------------------------------
 
+/** Stable text for a list of raw changes: which paths, with which staged content. */
+const changesKey = (changes) =>
+  changes
+    .map((change) => `${change.path}\0${change.after ?? '-'}`)
+    .sort()
+    .join('\n');
+
+/**
+ * Fingerprint of what an area holds: its staged changes relative to `head`. The area must be
+ * synchronized with `head` (as listAreas leaves it). commitArea compares it after re-basing,
+ * so a component commit never includes changes staged after the user reviewed the area.
+ */
+export async function areaFingerprint(repo, name, head) {
+  const files = filesOf(repo, name);
+  if (!existsSync(files.index)) return '';
+  return changesKey(await rawChanges(indexGit(repo, files.index), head.tree));
+}
+
 /**
  * Commit exactly one area. Returns { code, stderr, commit, sharedKept, raced }.
  *
@@ -547,7 +624,7 @@ export async function unstageFrom(repo, name, paths) {
  *      for the committed paths, but only where it still matched the old HEAD (so a native
  *      `git status` shows no phantom "undo"; real staged changes there are kept).
  */
-export async function commitArea(repo, name, paragraphs) {
+export async function commitArea(repo, name, paragraphs, { expected } = {}) {
   return withStagingLock(repo, async () => {
     const operation = getOperationInProgress(repo);
     if (operation) {
@@ -571,6 +648,12 @@ export async function commitArea(repo, name, paragraphs) {
     if (changes.length === 0) {
       await dropIfEmpty(repo, name, head);
       throw new WorkflowError(`Nothing is staged in the "${name}" staging area.`);
+    }
+    if (expected !== undefined && changesKey(changes) !== expected) {
+      throw new WorkflowError(
+        `The "${name}" staging area changed while the commit was being prepared (something was staged or unstaged there meanwhile). Nothing was committed.`,
+        { hint: `Review it with "git-workflow staged ${name}" and run "git commit" again.` },
+      );
     }
 
     const staged = new Set(changes.map((change) => change.path));

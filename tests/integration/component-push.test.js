@@ -272,6 +272,64 @@ describe('git push — component push failures', () => {
     expect(remoteHead(remote)).toBe(before);
   });
 
+  it('refuses a component push when Git cannot resolve where "git push" goes (upstream with another name)', async () => {
+    const { repo, remote } = setup();
+    const before = remoteHead(remote);
+    // "feature" tracks origin/main: with push.default=simple, native "git push" refuses.
+    repo.git(['switch', '-q', '-c', 'feature', '--track', 'origin/main']);
+    commit(repo, ['front/app.ts'], 'feat(front): b');
+    commit(repo, ['back/api.ts'], 'feat(back): c');
+
+    for (const args of [['push', '--yes', '--area', 'front'], ['push']]) {
+      const ui = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true });
+      const result = await run(args, { cwd: repo.dir, ui });
+      expect(result.code, result.output).not.toBe(0);
+      expect(result.output).toContain('push.default');
+      expect(ui.called('selectPushComponent')).toHaveLength(0);
+    }
+    expect(remoteHead(remote)).toBe(before);
+    expect(git(remote, ['branch', '--list', 'feature'])).toBe('');
+  });
+
+  it('pushes a component to the @{push} branch when push.default=upstream maps it to another name', async () => {
+    const { repo, remote } = setup();
+    repo.git(['switch', '-q', '-c', 'feature', '--track', 'origin/main']);
+    repo.git(['config', 'push.default', 'upstream']);
+    const b = commit(repo, ['front/app.ts'], 'feat(front): b');
+    commit(repo, ['back/api.ts'], 'feat(back): c');
+
+    const result = await run(['push', '--yes', '--area', 'front'], { cwd: repo.dir });
+    expect(result.code, result.output).toBe(0);
+    expect(remoteHead(remote)).toBe(b);
+  });
+
+  it('with a merged local branch, publishes and lists only the ancestors of the chosen commit', async () => {
+    const { repo, remote } = setup();
+    // side: c (back) and d (infra); main: b (front); then main merges side.
+    repo.git(['switch', '-q', '-c', 'side']);
+    const c = commit(repo, ['back/api.ts'], 'feat(back): c');
+    const d = commit(repo, ['infra/main.tf'], 'feat(infra): d');
+    repo.git(['switch', '-q', 'main']);
+    const b = commit(repo, ['front/app.ts'], 'feat(front): b');
+    repo.git(['merge', '-q', '--no-ff', '-m', 'merge side', 'side']);
+
+    for (const [component, tip, pushed] of [['front', b, [b]], ['infra', d, [c, d]]]) {
+      const ui = scriptedUi({ selectPushComponent: component, confirmComponentPush: false });
+      const result = await run(['push'], { cwd: repo.dir, ui });
+      expect(result.code).not.toBe(0); // cancelled at the confirmation: nothing pushed
+      const { plan } = ui.called('showComponentPushPlan')[0].options;
+      expect(plan.tip.sha).toBe(tip);
+      expect(plan.published.map((commit) => commit.sha).sort()).toEqual([...pushed].sort());
+    }
+
+    const ui = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true });
+    const result = await run(['push'], { cwd: repo.dir, ui });
+    expect(result.code, result.output).toBe(0);
+    expect(remoteHead(remote)).toBe(b);
+    expect(result.output).not.toContain('depends on');
+    expect(result.output).toContain('back (1)');
+  });
+
   it('a new branch without upstream: pushes the chosen component and then tracks the remote branch', async () => {
     const { repo, remote } = setup();
     repo.git(['switch', '-q', '-c', 'feature/x']);

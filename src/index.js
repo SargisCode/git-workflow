@@ -8,9 +8,9 @@ import {
 } from './cli/router.js';
 import { notRegistered } from './commands/repo.js';
 import { parseShellAdd, runStage } from './commands/staging.js';
-import { mainDirectory } from './config/repositories.js';
+import { mainDirectory, registrationStatus } from './config/repositories.js';
 import { USAGE, parseArguments } from './cli/arguments.js';
-import { loadConfig } from './config/loader.js';
+import { loadConfig, modeFromEnv } from './config/loader.js';
 import { ACTIVE_MARKER, createGit } from './git/executor.js';
 import { openRepository } from './git/repository.js';
 import { createInteractiveUi, createNonInteractiveUi } from './prompts/index.js';
@@ -90,11 +90,12 @@ export async function main(argv, io = {}) {
     if (SETUP_ROUTES[command])
       return await SETUP_ROUTES[command]({ repo, ui, logger, env }, options);
 
-    const loaded = await loadConfig(repo, { env });
-    if (WORKFLOW_COMMANDS.includes(command) && env.GIT_WORKFLOW_SHELL) {
+    const shellStarted = WORKFLOW_COMMANDS.includes(command) && Boolean(env.GIT_WORKFLOW_SHELL);
+    const loaded = shellStarted ? await loadForShell(repo, env, logger) : await loadConfig(repo, { env });
+    if (shellStarted) {
       // Started by the shell integration for "git add ." / "git commit" / "git push":
       // when the mode says this repository is not handled, run exactly that native command.
-      if (loaded.mode === 'off' || (loaded.mode === 'configured' && !loaded.configured)) {
+      if (!loaded || loaded.mode === 'off' || (loaded.mode === 'configured' && !loaded.configured)) {
         const result = await git.interactive(argv);
         return result.code;
       }
@@ -142,11 +143,32 @@ async function shellAdd(argv, { cwd, env, logger, terminal }) {
   } catch {
     return native(); // let Git report it exactly as it would
   }
-  const loaded = await loadConfig(repo, { env });
+  const loaded = await loadForShell(repo, env, logger);
+  if (!loaded) return native();
   const handled = loaded.mode === 'on' || (loaded.mode === 'configured' && loaded.configured);
   if (!handled || !loaded.configured || loaded.config.staging.mode !== 'isolated') return native();
   const options = parseShellAdd(argv.slice(1));
   return runStage({ repo, config: loaded.config, logger }, options);
+}
+
+/**
+ * The configuration, for a command started by the shell integration. When it cannot be
+ * loaded (an invalid global file, an invalid or ambiguous repository file, detected areas
+ * that are not valid) and no repository file is for this repository, the workflow would
+ * not handle the repository anyway: a warning is printed and null is returned, so that the
+ * native command runs instead of failing in every repository. A registered repository (or
+ * GIT_WORKFLOW_MODE=on) still stops with the error.
+ */
+async function loadForShell(repo, env, logger) {
+  try {
+    return await loadConfig(repo, { env });
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    if (modeFromEnv(env) === 'on' || (await registrationStatus(repo, env)) !== 'no') throw error;
+    logger.warn(`git-workflow configuration problem: ${error.message} Running native Git (this repository is not registered).`);
+    logger.hint('See the details with "git-workflow config" or "git-workflow doctor".');
+    return null;
+  }
 }
 
 /**

@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { stagingDir } from '../../src/staging/isolated.js';
+import { removeStaleLock, stagingDir } from '../../src/staging/isolated.js';
 import {
   FIXTURES,
   PACKAGE_ROOT,
@@ -341,6 +341,47 @@ describe('Scenario G: failures never lose staged work', () => {
     expect(await areas(repo)).toEqual({ front: ['front/src/App.tsx'] });
   });
 
+  it('refuses to commit an area that changed after it was reviewed; a moved HEAD alone is fine', async () => {
+    const repo = makeRepo();
+    repo.write('back/src/users.ts', 'users 2\n');
+    repo.write('front/src/App.tsx', 'app 2\n');
+    await gitAdd(repo, 'back/src/users.ts');
+    await gitAdd(repo, 'front');
+    const head = repo.head();
+
+    // Another terminal stages more into "back" while the description is being typed.
+    const ui = scriptedUi({
+      selectComponent: 'back',
+      selectCommitType: 'feat',
+      inputDescription: async () => {
+        repo.write('back/src/auth.ts', 'auth 2\n');
+        expect((await gitAdd(repo, 'back/src/auth.ts')).code).toBe(0);
+        return 'user endpoints';
+      },
+      confirmCommit: 'yes',
+    });
+    const refused = await run(['commit'], { cwd: repo.dir, ui });
+    expect(refused.code).not.toBe(0);
+    expect(refused.output).toContain('changed while the commit was being prepared');
+    expect(repo.head()).toBe(head);
+    expect((await areas(repo)).back).toEqual(['back/src/auth.ts', 'back/src/users.ts']);
+
+    // Another component committed meanwhile: "back" itself is unchanged, so it commits.
+    const moved = scriptedUi({
+      selectComponent: 'back',
+      selectCommitType: 'feat',
+      inputDescription: async () => {
+        expect((await commit(repo, 'front')).code).toBe(0);
+        return 'user endpoints';
+      },
+      confirmCommit: 'yes',
+    });
+    const result = await run(['commit'], { cwd: repo.dir, ui: moved });
+    expect(result.code, result.output).toBe(0);
+    expect(commitFiles(repo)).toEqual(['back/src/auth.ts', 'back/src/users.ts']);
+    expect(repo.git(['rev-list', '--count', 'HEAD'])).toBe('3');
+  });
+
   it('refuses while another git-workflow process holds the lock; takes over a stale lock', async () => {
     const repo = makeRepo();
     repo.write('back/src/users.ts', 'users 2\n');
@@ -356,6 +397,29 @@ describe('Scenario G: failures never lose staged work', () => {
 
     writeFileSync(lock, '999999999'); // a process that does not exist
     expect((await commit(repo, 'back')).code).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it('never deletes a lock that a live process created, even when it looks stale or empty', async () => {
+    const repo = makeRepo();
+    repo.write('front/src/App.tsx', 'app 2\n');
+    await gitAdd(repo, 'back'); // creates the staging directory
+    const lock = path.join(path.dirname(areaIndex(repo, 'back')), '.lock');
+
+    // Two processes saw the same dead owner; the first one already took the lock over.
+    writeFileSync(lock, String(process.pid));
+    removeStaleLock(lock, '999999999');
+    expect(readFileSync(lock, 'utf8')).toBe(String(process.pid));
+
+    // A lock that is being created (no process id written yet) is held, not stale...
+    writeFileSync(lock, '');
+    const busy = await gitAdd(repo, 'front');
+    expect(busy.code).not.toBe(0);
+    expect(busy.output).toContain('Another git-workflow staging operation is running');
+    // ...until it is old: then it is taken over.
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    expect((await gitAdd(repo, 'front')).code).toBe(0);
     expect(existsSync(lock)).toBe(false);
   });
 

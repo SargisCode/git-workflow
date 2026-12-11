@@ -35,6 +35,7 @@ const RECORD = '\x1e';
  * @property {string} sha
  * @property {string} short
  * @property {string} subject
+ * @property {string[]} parents
  * @property {boolean} merge
  * @property {string[]} components Components (configuration order) whose files it changes.
  * @property {boolean} outside It also changes files outside every component (or none).
@@ -50,12 +51,14 @@ export async function listUnpushedCommits(repo, config, exclude) {
     .map((record) => record.replace(/^\n/, ''))
     .filter(Boolean)
     .map((record) => {
-      const [sha, short, parents, subject] = record.split(UNIT);
+      const [sha, short, parentList, subject] = record.split(UNIT);
+      const parents = parentList.trim().split(' ').filter(Boolean);
       return {
         sha,
         short,
         subject,
-        merge: parents.trim().split(' ').filter(Boolean).length > 1,
+        parents,
+        merge: parents.length > 1,
         components: [],
         outside: false,
       };
@@ -104,7 +107,10 @@ export function planPush(commits, key) {
     if (groupsOf(commit).includes(key)) last = index;
   });
   if (last === -1) return null;
-  const published = commits.slice(0, last + 1);
+  // Exactly the unpushed ancestors of the tip (and the tip) are published. In a history
+  // with merged local branches, an earlier commit in the list is not always an ancestor.
+  const reachable = ancestorsOf(commits, commits[last]);
+  const published = commits.filter((commit) => reachable.has(commit.sha));
   const own = published.filter((commit) => groupsOf(commit).includes(key));
   const dependencies = published.filter((commit) => !groupsOf(commit).includes(key));
   /** Dependency commits grouped by what they contain: "front", "front + back", ... */
@@ -129,8 +135,23 @@ export function planPush(commits, key) {
       commit,
       others: groupsOf(commit).filter((other) => other !== key).map(labelOf),
     })),
-    remaining: commits.slice(last + 1),
+    remaining: commits.filter((commit) => !reachable.has(commit.sha)),
   };
+}
+
+/** Shas of `tip` and of its ancestors among `commits` (the unpushed commits). */
+function ancestorsOf(commits, tip) {
+  const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
+  const seen = new Set();
+  const pending = [tip.sha];
+  while (pending.length) {
+    const sha = pending.pop();
+    const commit = bySha.get(sha);
+    if (!commit || seen.has(sha)) continue;
+    seen.add(sha);
+    pending.push(...commit.parents);
+  }
+  return seen;
 }
 
 /**

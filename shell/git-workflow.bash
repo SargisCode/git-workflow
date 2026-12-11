@@ -70,9 +70,22 @@ __git_workflow_run() {
   GIT_WORKFLOW_SHELL=bash "$__gw_node" "$__gw_cli" "$@"
 }
 
+# Succeeds when Node.js and the CLI can be started.
+__git_workflow_available() {
+  command -v "${GIT_WORKFLOW_NODE:-node}" >/dev/null 2>&1 &&
+    [ -f "${GIT_WORKFLOW_CLI:-${GIT_WORKFLOW_HOME:-}/bin/git-workflow.js}" ]
+}
+
 # `function` keyword: an existing `git` alias cannot break this definition.
 function git {
   if __git_workflow_should_intercept "$@"; then
+    # "git add <paths>" is only taken over in repositories with isolated staging areas:
+    # when the CLI cannot start, it stays plain Git. ("git add ." / "git commit" /
+    # "git push" fail closed instead: nothing is done.)
+    if [ "$1" = "add" ] && ! { [ $# -eq 2 ] && [ "$2" = "." ]; } && ! __git_workflow_available; then
+      command git "$@"
+      return
+    fi
     __git_workflow_run "$@"
   else
     command git "$@"

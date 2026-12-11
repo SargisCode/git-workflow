@@ -78,7 +78,6 @@ Git configuration. When Git's state is ambiguous it asks; it never guesses.
 | OS          | macOS or Linux      |                  |
 
 The only runtime dependency is `@inquirer/prompts`, installed inside `~/.git-workflow`.
-Configuration files are read by Git itself, so no other runtime is involved.
 
 ## 3. Installation
 
@@ -107,9 +106,6 @@ git-workflow doctor           # verify the setup
 ├── install.sh, uninstall.sh
 └── README.md
 ```
-
-There is no `hooks/` directory: the workflow does its own checks, so no Git hook is
-installed and `core.hooksPath` is never touched. Your repositories' own hooks keep running.
 
 ### What the installer does
 
@@ -222,7 +218,7 @@ repository that already has a `path:` registration is refused and changes nothin
 | `--description NAME=TEXT`             | Set the area's description                                |
 | `--remove-area NAME`                  | Remove the area (`update` only)                           |
 | `--type TYPE` (repeatable)            | Replace this repository's commit types (`deploy: text` allowed) |
-| `--set KEY=VALUE`                     | `commit.suggestType`, `commit.allowCustomType`, `commit.confirm`, `commit.maxHeaderLength`, `push.confirm`, `state.ttlHours`, `workflow.mode` |
+| `--set KEY=VALUE`                     | `commit.suggestType`, `commit.allowCustomType`, `commit.confirm`, `commit.maxHeaderLength`, `push.confirm`, `state.ttlHours`, `staging.mode`, `workflow.mode` |
 | `--unset KEY`                         | Remove an override (also `commit.type`) so the global value applies |
 
 ```bash
@@ -241,6 +237,9 @@ In a repository that is not registered (default mode `configured`):
 - `git-workflow add|commit|push`, run directly, stops without changing anything and prints
   the exact `git-workflow repo register <root>` command.
 - `git-workflow config`, `status` and `doctor` report that it is not registered.
+- An invalid configuration file (the global file, or another repository's file) does not
+  block it: the shell integration prints a warning and runs native Git. In a registered
+  repository the same problem stops the command, and nothing is done.
 
 To use the workflow in every repository without registering, set `mode = on`
 (see [Modes](#modes)).
@@ -321,7 +320,8 @@ repository's `type` lines replace the global list.
 | `commit.maxHeaderLength` | `100`    | Longest allowed header, including type and scope.                         |
 | `push.confirm`           | `true`   | Ask "Push changes?" before pushing.                                       |
 | `state.ttlHours`         | `24`     | Ignore a `git add .` selection older than this.                           |
-| `workflow.mode`          | `on`     | `on`, `configured` or `off`; see below.                                   |
+| `staging.mode`           | `shared` | `shared` (Git's index) or `isolated` (one staging area per component).    |
+| `workflow.mode`          | `configured` | `on`, `configured` or `off`; see below.                               |
 
 Booleans accept Git's spellings (`true/false`, `yes/no`, `on/off`, `1/0`). Unknown keys and
 invalid values are all reported at once, with the file name.
@@ -962,7 +962,6 @@ named `git`. It passes the command to the CLI only when **all** of these hold:
 | Run native Git once (alternative)      | `GIT_WORKFLOW_MODE=off git add .`     |
 | Turn it off for the current shell      | `export GIT_WORKFLOW_MODE=off`        |
 | Turn it off for one repository         | `[workflow] mode = off` in its file   |
-| Use it only in configured repositories | `[workflow] mode = configured` in the global file |
 
 A leading backslash (`\git`) skips aliases only, **not** functions.
 
@@ -1038,6 +1037,7 @@ leaves the index, HEAD and the working tree unchanged.
 | `Cannot find package '@inquirer/prompts'` | Run `~/.git-workflow/install.sh --no-shell` again.                                                                                               |
 | "Previous selection not used: …"          | The branch, HEAD or age changed after `git add .`. Only the warning is affected; the scope still comes from the index.                           |
 | Push reports "diverged"                   | Run `git pull --rebase` (or `git pull`), then `git push`.                                                                                        |
+| "Git cannot tell where git push would send …" | The upstream branch has another name and `push.default` is `simple` (or `nothing`); native `git push` refuses too. Use `command git push -u <remote> HEAD`, or `git config push.default upstream` to push to the upstream branch. |
 | Signing failed                            | Check `gpg.program`, `gpg.format` and `user.signingkey`. `git-workflow doctor` shows the signing setup.                                          |
 | `index.lock` exists                       | Another Git process is running. Remove the lock only if no other process is.                                                                     |
 
@@ -1087,6 +1087,8 @@ unset -f git git-workflow                     # or open a new terminal
   - Another program committing at the very moment a component commit runs: Git has no
     "expected parent" check for `git commit`. git-workflow detects it afterwards and warns.
   - In such repositories every interactive `git add <paths>` starts Node.js (about 0.1 s).
+    When Node.js 26 cannot be started, `git add <paths>` runs native Git (into Git's
+    shared index) instead of failing in every repository.
   - Hooks run on the commit being created. A hook that formats and `git add`s files of
     other components (a whole-repository formatter) puts them into that commit;
     git-workflow names those files after the commit. Hooks that hide unstaged changes
@@ -1114,7 +1116,8 @@ src/commands/                add, commit, push, init, repo, staging, status, con
 src/staging/                 isolated.js (per-component index files, HEAD sync, commit,
                              lock), router.js (which component a file belongs to)
 src/workflow/                pure logic: area-detector, scope-resolver,
-                             commit-suggester, commit-builder
+                             commit-suggester, commit-builder, push-plan;
+                             selection (resolves --area/--path selections)
 src/git/                     executor (spawn, no shell, absolute binary), repository,
                              status (porcelain v2 -z parser), staging, diff, commits, remote
 src/config/                  home (paths), format (git-config syntax), repositories
