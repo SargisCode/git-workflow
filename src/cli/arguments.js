@@ -84,6 +84,8 @@ Options for repo register / repo update:
                                          push.confirm, state.ttlHours, workflow.mode
       --unset <key>                      Remove an override (also: commit.type)
       --no-detect                        register: do not propose areas from the layout
+      --from <registration>              register: the repository was moved; keep that
+                                         registration's settings and staged changes
   -y, --yes                              register / unregister: do not ask for confirmation
       --json                             list / show: print JSON
 
@@ -133,6 +135,7 @@ const COMMAND_OPTIONS = {
     set: { type: 'string', multiple: true },
     unset: { type: 'string', multiple: true },
     'no-detect': { type: 'boolean' },
+    from: { type: 'string' },
     yes: { type: 'boolean', short: 'y' },
     json: { type: 'boolean' },
   },
@@ -233,7 +236,7 @@ export function parseArguments(argv) {
 }
 
 const REPO_ALLOWED = {
-  register: ['area', 'scope', 'description', 'type', 'set', 'unset', 'no-detect', 'yes'],
+  register: ['area', 'scope', 'description', 'type', 'set', 'unset', 'no-detect', 'from', 'yes'],
   list: ['json'],
   show: ['json'],
   update: ['area', 'scope', 'description', 'remove-area', 'type', 'set', 'unset'],
@@ -273,6 +276,7 @@ function repoOptions(values, positionals) {
     set: values.set,
     unset: values.unset,
     noDetect: Boolean(values['no-detect']),
+    from: values.from,
     yes: Boolean(values.yes),
     json: Boolean(values.json),
   };

@@ -18,6 +18,12 @@ export function confirmWriteConfig() {
   return confirmYesNo('Create this repository configuration?', { defaultValue: false });
 }
 
+export function confirmMoveRegistration({ name, from, to }) {
+  return confirmYesNo(`Move the registration "${name}" from ${from} to ${to}? (The repository is not changed.)`, {
+    defaultValue: false,
+  });
+}
+
 export function confirmUnregister({ name }) {
   return confirmYesNo(`Remove the registration "${name}"? (The repository is not changed.)`, {
     defaultValue: false,

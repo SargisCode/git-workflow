@@ -6,7 +6,7 @@ import { describeChange, isStaged } from '../git/status.js';
 import { getStagedFiles, stagePaths } from '../git/staging.js';
 import { createState, saveState } from '../state/manager.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
-import { prefixIsInside } from '../utils/paths.js';
+import { areaPathspecGroups, plainPath, prefixIsInside } from '../utils/paths.js';
 import { selectEntries, selectionLabel, toRepoPath } from '../workflow/selection.js';
 import { stageInto } from '../staging/isolated.js';
 import { routeFiles } from '../staging/router.js';
@@ -59,9 +59,13 @@ export function summarizeChanges(entries) {
 /** The area containing the current directory (if it has changes), else the first with changes. */
 function pickDefault(areaCounts, prefix) {
   const withChanges = areaCounts.filter((item) => item.count > 0);
-  const containing = withChanges.find((item) =>
-    item.area.paths.some((areaPath) => prefixIsInside(prefix, areaPath)),
-  );
+  // With nested areas (front/ and front/shared/), the most specific one wins, as for
+  // membership (areaPathspecGroups).
+  const depth = (item) =>
+    Math.max(-1, ...item.area.paths.filter((areaPath) => prefixIsInside(prefix, areaPath)).map((areaPath) => plainPath(areaPath).length));
+  const containing = withChanges
+    .filter((item) => depth(item) >= 0)
+    .sort((a, b) => depth(b) - depth(a))[0];
   return (containing ?? withChanges[0])?.area.name ?? 'all';
 }
 
@@ -253,9 +257,18 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
     change: entry.kind === 'unmerged' ? 'resolved' : describeChange(entry),
     path: entry.path.text,
   });
+  // "Equivalent to: git add -- <paths>" is only true for plain configured paths. A nested
+  // area excluded from this one, or a "literal:"/"glob:" path, makes plain "git add" stage
+  // something else; the exact files are shown then.
+  const involved = target.area ? [target.area] : (target.areas ?? []);
+  const plainAreas = involved.every(
+    (candidate) =>
+      candidate.paths.every((entry) => !/^(literal|glob):/.test(entry)) &&
+      areaPathspecGroups(candidate, config.areas).every((group) => !group.some((spec) => spec.includes(',exclude)'))),
+  );
   ui.showStagingPreview({
     label,
-    paths: target.paths,
+    paths: plainAreas ? target.paths : fresh.map((entry) => entry.path.text),
     files: fresh.map(describe),
     partial: partial.map(describe),
     stagedOutside,

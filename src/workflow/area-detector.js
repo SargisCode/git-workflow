@@ -1,13 +1,15 @@
 import { getStatus, isStageable } from '../git/status.js';
 import { getStagedFiles } from '../git/staging.js';
-import { toPathspec } from '../utils/paths.js';
+import { areaPathspecGroups } from '../utils/paths.js';
 
 /**
  * Maps files to the configured project areas.
  *
  * Membership is decided by Git itself (one pathspec query per area), so the matching
  * rules are exactly Git's: literal paths, directory prefixes and `:(glob)` patterns.
- * A file may belong to several areas when area paths overlap, or to none.
+ * A file inside a nested area (front/shared/ within front/) belongs to the nested one only.
+ * A file may still belong to several areas when the same path or overlapping globs are
+ * configured, or to none.
  */
 
 /**
@@ -78,8 +80,13 @@ export async function analyzeStaged(repo, areas) {
   const staged = await getStagedFiles(repo);
   const matches = new Map();
   for (const area of areas) {
-    const inArea = staged.length > 0 ? await getStagedFiles(repo, area.paths.map(toPathspec)) : [];
-    matches.set(area.name, new Set(inArea.map((file) => file.path.text)));
+    const inArea = new Set();
+    if (staged.length > 0) {
+      for (const pathspecs of areaPathspecGroups(area, areas)) {
+        for (const file of await getStagedFiles(repo, pathspecs)) inArea.add(file.path.text);
+      }
+    }
+    matches.set(area.name, inArea);
   }
   return groupByArea(staged, matches, areas);
 }
@@ -93,8 +100,13 @@ export async function analyzeWorkingTree(repo, areas) {
   const entries = await getStatus(repo);
   const matches = new Map();
   for (const area of areas) {
-    const inArea = entries.length > 0 ? await getStatus(repo, area.paths.map(toPathspec)) : [];
-    matches.set(area.name, new Set(inArea.map((entry) => entry.path.text)));
+    const inArea = new Set();
+    if (entries.length > 0) {
+      for (const pathspecs of areaPathspecGroups(area, areas)) {
+        for (const entry of await getStatus(repo, pathspecs)) inArea.add(entry.path.text);
+      }
+    }
+    matches.set(area.name, inArea);
   }
   return groupByArea(entries, matches, areas);
 }

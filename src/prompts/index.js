@@ -48,6 +48,7 @@ export function createInteractiveUi(logger) {
     showConfigProposal: withLogger(initPrompts.showConfigProposal),
     confirmWriteConfig: withLogger(initPrompts.confirmWriteConfig),
     confirmUnregister: withLogger(initPrompts.confirmUnregister),
+    confirmMoveRegistration: withLogger(initPrompts.confirmMoveRegistration),
   };
 }
 
@@ -88,5 +89,6 @@ export function createNonInteractiveUi(logger) {
     confirmComponentPush: missing('push confirmation', '--yes'),
     confirmWriteConfig: missing('confirmation to write the repository configuration', '--yes'),
     confirmUnregister: missing('confirmation to remove the registration', '--yes'),
+    confirmMoveRegistration: missing('confirmation to move the registration', '--yes'),
   };
 }

@@ -196,7 +196,7 @@ export function mainDirectory(repo) {
 }
 
 /** Quote a path for a POSIX shell when it needs it. */
-function shellQuote(value) {
+export function shellQuote(value) {
   return /^[A-Za-z0-9._\-/~+@%:=,]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 

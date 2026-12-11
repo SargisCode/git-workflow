@@ -1,6 +1,6 @@
 import { getHeadCommit } from '../git/repository.js';
 import { UsageError } from '../utils/errors.js';
-import { toPathspec } from '../utils/paths.js';
+import { areaPathspecGroups } from '../utils/paths.js';
 import { pathMatches } from '../workflow/selection.js';
 
 /**
@@ -63,7 +63,10 @@ export async function routeFiles(repo, config, paths, { to, staged = [] } = {}) 
 
   const membership = new Map([...wanted].map((file) => [file, []]));
   for (const area of config.areas) {
-    const inArea = await changedPaths(repo, area.paths.map(toPathspec));
+    const inArea = new Set();
+    for (const pathspecs of areaPathspecGroups(area, config.areas)) {
+      for (const file of await changedPaths(repo, pathspecs)) inArea.add(file);
+    }
     for (const file of wanted) if (inArea.has(file)) membership.get(file).push(area.name);
   }
   const unassigned = [];

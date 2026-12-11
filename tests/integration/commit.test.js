@@ -175,7 +175,7 @@ describe('git commit — scope from the index', () => {
     expect(repo.lastMessage()).toBe('refactor(api-server): simplify authentication service');
   });
 
-  it('treats overlapping areas with one scope as detected, and with different scopes as ambiguous', async () => {
+  it('nested areas: the most specific area wins (front/shared/ inside front/)', async () => {
     const same = createRepo({
       config: {
         areas: {
@@ -195,9 +195,10 @@ describe('git commit — scope from the index', () => {
     });
     different.write('backend/auth.js', '2\n');
     different.git(['add', 'backend']);
-    const ui = commitUi({ selectScope: 'b', selectCommitType: 'fix', inputDescription: 'x' });
+    const ui = commitUi({ selectCommitType: 'fix', inputDescription: 'x' });
     await run(['commit'], { cwd: different.dir, ui });
-    expect(ui.called('selectScope')[0].options.candidates.map((a) => a.name)).toEqual(['a', 'b']);
+    expect(ui.called('selectScope')).toEqual([]);
+    expect(different.lastMessage()).toBe('fix(b): x');
   });
 
   it('supports --scope and --no-scope overrides', async () => {
@@ -239,7 +240,7 @@ describe('git commit — types and suggestions', () => {
 
     expect(ui.called('selectCommitType')[0].options.suggestion).toEqual({
       type: 'docs',
-      reason: 'all 1 staged file are documentation',
+      reason: 'the staged file is documentation',
     });
     expect(repo.lastMessage()).toBe('chore(docs): x');
   });

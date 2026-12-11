@@ -196,6 +196,7 @@ repositories with the same directory name are never confused.
 
 ```bash
 git-workflow repo register [<path>]       # default: the current directory
+git-workflow repo register --from <name>  # repository moved: keep that registration
 git-workflow repo list [--json]           # * marks the repository you are in
 git-workflow repo show [<repo>] [--json]  # the effective configuration
 git-workflow repo update [<repo>] <changes>
@@ -757,6 +758,18 @@ routed silently. Either give them a component (as `shared` above), or name one w
 staging: `git add --to docs README.md`. A file that matches two components needs `--to`
 too. When any file cannot be assigned, nothing at all is staged.
 
+**Path rules** (the same for `git add`, `git commit` and `git push`):
+
+- **Nested components:** the most specific one wins. With `front/` and `front/shared/`,
+  `front/shared/x.ts` belongs to `shared` only. The same path in two components, or
+  overlapping globs, stays ambiguous.
+- **Globs and literal names:** a path containing `*`, `?` or `[` is a glob. Write
+  `literal:cfg/a[1].txt` for a file whose name contains those characters, or `glob:` to
+  force a pattern.
+- **Letter case:** paths are case-sensitive, even on macOS. `repo register` and
+  `repo update` warn about an area path that matches no file, for example `Front/` when
+  the directory is `front/`.
+
 #### Staging
 
 ```bash
@@ -844,6 +857,8 @@ Each area is a real Git index file, used through `GIT_INDEX_FILE`, so staging is
 | Missing objects after `git gc` | Re-stage the files (`git add <path>`); the content is taken from the working tree again |
 | Stale lock after a crash | Removed automatically; otherwise delete `…/staging/<worktree id>/.lock` when no git-workflow runs |
 | Move a component's staged changes to Git's index | `GIT_INDEX_FILE=<index file> git diff --cached HEAD --binary \| command git apply --cached` |
+| Repository moved or renamed | `git-workflow repo register --from <old registration>` in the new directory: asks first (`--yes` skips the question), then keeps the settings and the staged component changes, also those of linked worktrees (the "not registered" error names the registration; run the printed `git worktree repair` command for linked worktrees) |
+| `.git/index` locked after a commit | The commit stands; run the printed `command git -C <root> --literal-pathspecs reset -q -- <paths>` when the other Git process is done (`--literal-pathspecs` keeps a name like `a[1].txt` from also matching `a1.txt`) |
 | Turn the feature off | `git-workflow repo update --set staging.mode=shared` (stored areas are kept, not deleted) |
 
 ## 6. Commands
@@ -1072,6 +1087,19 @@ unset -f git git-workflow                     # or open a new terminal
   - Another program committing at the very moment a component commit runs: Git has no
     "expected parent" check for `git commit`. git-workflow detects it afterwards and warns.
   - In such repositories every interactive `git add <paths>` starts Node.js (about 0.1 s).
+  - Hooks run on the commit being created. A hook that formats and `git add`s files of
+    other components (a whole-repository formatter) puts them into that commit;
+    git-workflow names those files after the commit. Hooks that hide unstaged changes
+    (`pre-commit`, `lint-staged`) briefly hide other components' working changes and
+    restore them, as they do for any partial commit.
+  - Renaming or removing a component in the configuration keeps its stored area under the
+    old name (listed by `git-workflow staged`); commit or unstage it there.
+  - Sparse checkouts work: files outside the sparse cone are never staged as deletions.
+- **Component push.** Detection uses the last fetch; run `git fetch` first when others
+  push often. Pushing a component publishes every unpushed commit before it, including
+  merges from `git pull` (named as "merge commit").
+- **Not intercepted:** `git -C <dir> ...`, `git --no-pager commit`, Git aliases such as
+  `git ci`, and `git commit -m ...` (always native).
 - **Other Git clients.** IDE commit dialogs and native `git commit -- <paths>` commit the
   working-tree content of those paths, not their staged content. Use `git commit` (the
   workflow) or `git-workflow commit --path` to commit exactly what is staged.

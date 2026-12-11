@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { mergeSettings, formatRepositoryConfig } from '../config/format.js';
 import { displayPath, repositoriesDir, workflowHome } from '../config/home.js';
@@ -11,6 +11,7 @@ import {
   readConfigFile,
   registerCommand,
   repositoryFileName,
+  shellQuote,
 } from '../config/repositories.js';
 import { validateConfig } from '../config/schema.js';
 import { createGit } from '../git/executor.js';
@@ -23,6 +24,34 @@ import {
   WorkflowError,
 } from '../utils/errors.js';
 import { runConfig } from './config.js';
+import { adoptStaging } from '../staging/isolated.js';
+import { isGlobPath, plainPath, toPathspec } from '../utils/paths.js';
+
+/**
+ * Registrations whose "path:" directories all no longer exist: candidates for a
+ * repository that was moved. Read without Git (synchronous, for error hints).
+ * @returns {{ name: string, paths: string[] }[]}
+ */
+function orphanedRegistrations(env) {
+  const found = [];
+  for (const file of listRepositoryFiles(env)) {
+    let text;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    // "match = path:/dir", or quoted by Git when the path has spaces: match = "path:/my dir".
+    const paths = [...text.matchAll(/^\s*match\s*=\s*(.+?)\s*$/gim)]
+      .map((match) => match[1].replace(/^"(.*)"$/, '$1').replace(/\\(["\\])/g, '$1'))
+      .map((value) => parseMatch(value, env))
+      // Expanded like the registration lookup does ("path:~/work/app"), never the raw text.
+      .filter((match) => match.kind === 'path')
+      .map((match) => match.value);
+    if (paths.length && !paths.some((dir) => existsSync(dir))) found.push({ name: path.basename(file, '.conf'), paths });
+  }
+  return found;
+}
 
 /**
  * git-workflow repo <register|list|show|update|unregister>
@@ -308,10 +337,152 @@ async function locate(target, { cwd, env }) {
 
 /** The error shown when a repository has no registration. */
 export function notRegistered(dir, env = process.env) {
+  const moved = orphanedRegistrations(env)
+    .map((entry) => `\n  → Moved from ${entry.paths[0]}? Keep its settings and staged changes: ${registerCommand(dir)} --from ${entry.name}`)
+    .join('');
   return new WorkflowError(`This repository is not registered with git-workflow: ${dir}`, {
     exitCode: ExitCode.USAGE,
-    hint: `Register it (the configuration is stored in ${displayPath(repositoriesDir(env), env)}, never in the repository):\n    ${registerCommand(dir)}`,
+    hint: `Register it (the configuration is stored in ${displayPath(repositoriesDir(env), env)}, never in the repository):\n    ${registerCommand(dir)}${moved}`,
   });
+}
+
+/**
+ * Warn about area paths that match no file in the repository: a typo, a directory that
+ * does not exist yet, or a case difference ("Front/" for front/) that Git's
+ * case-sensitive pathspecs never match. Also warn about a glob pattern that is the exact
+ * name of a file ("a[1].txt"): it would match other files too.
+ */
+async function warnAboutAreaPaths(repo, areas, logger) {
+  if (!repo) return;
+  const run = async (kind, args) =>
+    (await repo.git.run(['ls-files', '-z', kind, ...(kind === '--others' ? ['--exclude-standard'] : []), ...args])).stdout.split('\0').filter(Boolean);
+  // On a case-insensitive disk, "ls-files --others -- Front/" lists front/a.txt as an
+  // untracked "Front/a.txt"; keep only untracked paths whose real spelling matches.
+  const spelledAsOnDisk = (file) => {
+    try {
+      return realpathSync.native(path.join(repo.root, file)) === path.join(realpathSync.native(repo.root), file);
+    } catch {
+      return false;
+    }
+  };
+  const list = async (args) => [...(await run('--cached', args)), ...(await run('--others', args)).filter(spelledAsOnDisk)];
+  for (const area of areas) {
+    for (const entry of area.paths) {
+      if ((await list(['--', toPathspec(entry)])).length === 0) {
+        const icase = await list(['--', toPathspec(entry).replace(/^:\(/, ':(icase,')]);
+        const hint = icase.length ? ` It matches "${icase[0]}" only when letter case is ignored; Git matches area paths case-sensitively, so check the spelling.` : ' (Fine if it is created later.)';
+        logger.warn(`Area "${area.name}": path "${entry}" matches no file in the repository.${hint}`);
+      } else if (isGlobPath(entry) && !entry.startsWith('glob:') && (await list(['--', `:(top,literal)${plainPath(entry)}`])).length) {
+        logger.warn(`Area "${area.name}": "${entry}" is the name of a file but is matched as a pattern (it contains * ? or [). Write "literal:${plainPath(entry)}" to match only that file.`);
+      }
+    }
+  }
+}
+
+/**
+ * The linked worktrees of a moved repository, as Git still records them: a worktree inside
+ * the old directory moved along with it (`to` is its new place), one elsewhere stayed
+ * where it was. Only worktrees that exist at their new place are returned.
+ * @returns {Promise<{ oldRoot: string, from: string, to: string }[]>}
+ */
+async function linkedWorktrees(main, oldPaths, root) {
+  const result = await main.git.run(['worktree', 'list', '--porcelain']);
+  if (result.code !== 0) return [];
+  const listed = result.stdout
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length));
+  const found = [];
+  for (const from of listed.slice(1)) {
+    for (const oldRoot of oldPaths) {
+      const inside = from.startsWith(`${oldRoot}${path.sep}`);
+      const to = inside ? path.join(root, path.relative(oldRoot, from)) : from;
+      if (!existsSync(to)) continue;
+      found.push({ oldRoot, from, to: realpathSync(to) });
+    }
+  }
+  return found;
+}
+
+/**
+ * "repo register --from <name>": the repository was moved or renamed. The old
+ * registration (settings, areas) is pointed at the new directory, and staging areas
+ * stored for the old directory are attached to the new one.
+ */
+async function relocate(context, repo, root, name, options) {
+  const { env, ui, logger } = context;
+  const file = listRepositoryFiles(env).find((candidate) => nameOf(candidate) === name.replace(/\.conf$/, ''));
+  if (!file) {
+    throw new UsageError(`Unknown registration "${name}".`, { hint: 'See "git-workflow repo list".' });
+  }
+  const git = createGit({ cwd: workflowHome(env), env });
+  const parsed = await readConfigFile(git, file, 'repository');
+  const oldPaths = parsed.matches.map((line) => parseMatch(line, env)).filter((match) => match.kind === 'path').map((match) => match.value);
+  if (oldPaths.length === 0) {
+    throw new WorkflowError(`"${name}" is not registered by directory (${parsed.matches.join(', ')}); there is nothing to move.`);
+  }
+  const alive = oldPaths.filter((dir) => existsSync(dir));
+  if (alive.length) {
+    throw new WorkflowError(`"${name}" still belongs to an existing directory: ${alive.join(', ')}. Nothing was changed.`, {
+      hint: 'Use --from only for a repository that was moved or renamed. For a second repository, run "git-workflow repo register" without --from.',
+    });
+  }
+  const accepted = options.yes
+    ? true
+    : await ui.confirmMoveRegistration({ name: nameOf(file), from: oldPaths.join(', '), to: root });
+  if (!accepted) throw new UserCancelledError('Nothing was changed.');
+
+  // Everything that can fail runs before the registration changes, so a failed run can be
+  // repeated with --from (the old directory is still the registration's path).
+  // Staging areas belong to a working tree: the old main working tree's areas go to the new
+  // main working tree (also when this command runs in a linked worktree), and each linked
+  // worktree's areas go to that worktree. `root` is the git directory itself for a
+  // submodule or a --separate-git-dir repository; the repository at hand is used then.
+  let main = repo;
+  if (repo.root !== root) {
+    try {
+      main = await openAt(root, env);
+    } catch {
+      main = repo;
+    }
+  }
+  // A "path:" match may name the .git directory; staging areas are keyed by the working tree.
+  const oldRoots = [...new Set(oldPaths.map((dir) => (path.basename(dir) === '.git' ? path.dirname(dir) : dir)))];
+  const worktrees = await linkedWorktrees(main, oldRoots, main.root);
+  const adopted = [];
+  const blocked = [];
+  for (const dir of oldRoots) {
+    const result = adoptStaging(main, dir, { worktrees: worktrees.filter((worktree) => worktree.oldRoot === dir) });
+    adopted.push(...result.adopted);
+    blocked.push(...result.blocked);
+  }
+
+  // Rewrite the registration on a copy, then replace it in one step.
+  const temp = `${file}.${process.pid}.tmp`;
+  copyFileSync(file, temp);
+  try {
+    for (const args of [
+      ['--unset-all', 'repository.match', '^path:'],
+      ['--add', 'repository.match', `path:${root}`],
+    ]) {
+      const result = await git.run(['config', '--file', temp, ...args]);
+      if (result.code !== 0 && result.code !== 5) throw new WorkflowError(`Could not update ${file}: ${result.stderr.trim()}`);
+    }
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+  logger.success(`Moved registration ${name}: ${oldPaths.join(', ')} → ${root}`);
+  if (adopted.length) logger.info(`Staged changes kept for: ${adopted.join(', ')} (see "git-workflow staged").`);
+  for (const reason of blocked) logger.warn(`Staged changes of the old location were not attached: ${reason}.`);
+  if (worktrees.length) {
+    const moved = worktrees.filter((worktree) => worktree.from !== worktree.to).map((worktree) => shellQuote(worktree.to));
+    logger.hint(
+      `Linked worktrees still point to the old location. Repair them with Git: command git -C ${shellQuote(root)} worktree repair${moved.length ? ` ${moved.join(' ')}` : ''}`,
+    );
+  }
+  logger.hint('The repository itself was not changed.');
+  return ExitCode.OK;
 }
 
 // --- subcommands ----------------------------------------------------------------------
@@ -340,6 +511,23 @@ async function register(context, target, options) {
     );
   }
 
+  if (options.from) {
+    const ignored = [
+      ['--area', options.areas?.length],
+      ['--scope', options.scopes?.length],
+      ['--description', options.descriptions?.length],
+      ['--type', options.types?.length],
+      ['--set', options.set?.length],
+      ['--unset', options.unset?.length],
+      ['--no-detect', options.noDetect],
+    ].filter(([, used]) => used).map(([flag]) => flag);
+    if (ignored.length) {
+      throw new UsageError(`--from keeps the old registration's settings; it cannot be combined with ${ignored.join(', ')}.`, {
+        hint: 'Move the registration first, then change it with "git-workflow repo update".',
+      });
+    }
+    return relocate(context, repo, root, options.from, options);
+  }
   if (repo.root !== root) logger.info(`${repo.root} is a linked worktree; registering its main working tree.`);
   logger.info(`Git root: ${root}`);
   if (existing) {
@@ -387,6 +575,7 @@ async function register(context, target, options) {
     rmSync(prepared.temp, { force: true });
   }
   logger.success(`Registered ${root}`);
+  await warnAboutAreaPaths(repo, prepared.config?.areas ?? [], logger);
   logger.log(`  Registration: ${nameOf(file)}`);
   logger.log(`  File:         ${displayPath(file, env)}`);
   logger.hint('The repository itself was not changed. "git add ." / "git commit" / "git push" now use this configuration.');
@@ -531,6 +720,7 @@ async function update(context, target, options) {
   } else {
     logger.log('  (no areas configured; they are detected from the layout)');
   }
+  await warnAboutAreaPaths(located.repo, prepared.parsed.hasAreas ? areas : [], logger);
   logger.hint(`The repository itself was not changed. Full view: git-workflow repo show ${nameOf(located.file)}`);
   return ExitCode.OK;
 }

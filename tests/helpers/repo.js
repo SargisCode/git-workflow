@@ -222,6 +222,7 @@ export function scriptedUi(answers = {}) {
     showConfigProposal: show('showConfigProposal'),
     confirmWriteConfig: ask('confirmWriteConfig'),
     confirmUnregister: ask('confirmUnregister'),
+    confirmMoveRegistration: ask('confirmMoveRegistration'),
   };
 }
 

@@ -12,6 +12,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { stateDir } from '../config/home.js';
@@ -68,6 +69,126 @@ export function stagingDir(repo) {
   return path.join(stateDir(repo.git?.env ?? process.env), 'staging', repo.id);
 }
 
+// A leading dot: component names start with a letter or digit, so no "<name>.json" area
+// metadata file can ever have this name.
+const OWNER_FILE = '.owner.json';
+// Written by an earlier development version. It can also be the metadata of a component
+// named "repository", so it is only read as an owner record when it has no "base".
+const LEGACY_OWNER_FILE = 'repository.json';
+
+/** The working-tree root a staging directory belongs to, or null when unknown. */
+function readOwner(dir) {
+  for (const name of [OWNER_FILE, LEGACY_OWNER_FILE]) {
+    try {
+      const owner = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
+      if (owner && typeof owner.root === 'string' && owner.base === undefined) return owner.root;
+    } catch {
+      // missing or unreadable: try the next name
+    }
+  }
+  return null;
+}
+
+/** Record which repository a staging directory belongs to (once). */
+function writeOwner(repo, dir) {
+  const owner = path.join(dir, OWNER_FILE);
+  if (!existsSync(owner)) writeAtomic(owner, JSON.stringify({ root: repo.root }));
+}
+
+/** The staging id of a working tree (see openRepository: real common dir + real root). */
+const worktreeId = (commonDir, root) => createHash('sha256').update(`${commonDir}\0${root}`).digest('hex');
+
+/** Names of the areas stored in one staging directory. */
+function areasIn(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .map((name) => AREA_FILE.exec(name)?.[1])
+    .filter(Boolean)
+    .sort();
+}
+
+/**
+ * Move the staging directory `from` to `to`. An existing `to` is replaced only when it is
+ * empty (no areas, no lock): staging areas are never merged.
+ * @returns {string | null} why it was not moved
+ */
+function moveStagingDir(from, to, root) {
+  if (existsSync(to)) {
+    const contents = readdirSync(to).filter((name) => name !== OWNER_FILE);
+    if (contents.length) {
+      return `${to} already exists (${contents.includes('.lock') ? 'a staging operation is running' : 'it has its own staging areas'}); the old ones are in ${from}`;
+    }
+    rmSync(to, { recursive: true, force: true });
+  }
+  renameSync(from, to);
+  writeAtomic(path.join(to, OWNER_FILE), JSON.stringify({ root }));
+  if (readOwner(to) === root) {
+    const legacy = path.join(to, LEGACY_OWNER_FILE);
+    try {
+      const old = JSON.parse(readFileSync(legacy, 'utf8'));
+      if (old && old.base === undefined) rmSync(legacy, { force: true });
+    } catch {
+      // not there, or the metadata of a component named "repository": keep it
+    }
+  }
+  return null;
+}
+
+/**
+ * After a repository was moved, attach the staging areas stored for its old location to the
+ * repository at its new location: the main working tree's (`oldRoot` → `repo`, which must be
+ * the main working tree) and those of its linked worktrees (`worktrees`: each linked
+ * worktree's old and new root; equal when only the main working tree moved).
+ *
+ * Staging directories are recognized by their owner file or, for those created before
+ * owners were recorded, by the id the working tree had at its old location.
+ *
+ * @param {{ root: string, commonDir: string, git?: object }} repo
+ * @param {string} oldRoot
+ * @param {{ worktrees?: { from: string, to: string }[] }} [options]
+ * @returns {{ adopted: string[], blocked: string[] }} adopted: area names (worktree areas
+ *   as "name (worktree <root>)"); blocked: why old staging areas could not be attached.
+ */
+export function adoptStaging(repo, oldRoot, { worktrees = [] } = {}) {
+  const base = path.dirname(stagingDir(repo));
+  const adopted = [];
+  const blocked = [];
+  if (!existsSync(base)) return { adopted, blocked };
+  const oldCommon = path.join(oldRoot, '.git');
+  const owners = new Map();
+  for (const entry of readdirSync(base, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    owners.set(entry.name, readOwner(path.join(base, entry.name))); // null: created before owners were recorded
+  }
+
+  const moves = [
+    { from: oldRoot, to: repo.root, target: stagingDir(repo), label: (name) => name, byOwner: true },
+    ...worktrees.map(({ from, to }) => ({
+      from,
+      to,
+      target: path.join(base, worktreeId(repo.commonDir, to)),
+      label: (name) => `${name} (worktree ${to})`,
+      // A linked worktree that did not move keeps its root: only the id tells old from new.
+      byOwner: false,
+    })),
+  ];
+  for (const move of moves) {
+    const oldId = worktreeId(oldCommon, move.from);
+    const source = [...owners].find(([name, owner]) => {
+      if (path.join(base, name) === move.target) return false;
+      if (name === oldId) return true;
+      return move.byOwner && owner === move.from;
+    });
+    if (!source) continue;
+    const dir = path.join(base, source[0]);
+    const reason = moveStagingDir(dir, move.target, move.to);
+    if (reason) blocked.push(reason);
+    else adopted.push(...areasIn(move.target).map(move.label));
+    owners.delete(source[0]);
+  }
+  return { adopted, blocked };
+}
+
 function filesOf(repo, name) {
   const dir = stagingDir(repo);
   return { dir, index: path.join(dir, `${name}.index`), meta: path.join(dir, `${name}.json`) };
@@ -106,6 +227,8 @@ export function storedAreas(repo) {
 export async function withStagingLock(repo, fn) {
   const { dir } = filesOf(repo, 'x');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // Also records the owner of staging directories created by older versions.
+  writeOwner(repo, dir);
   const lock = path.join(dir, '.lock');
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -206,6 +329,8 @@ const toIndexEntries = (map) =>
 async function createArea(repo, name, head) {
   const files = filesOf(repo, name);
   mkdirSync(files.dir, { recursive: true, mode: 0o700 });
+  // Which repository these areas belong to, so they can follow it when it is moved.
+  writeOwner(repo, files.dir);
   const temp = `${files.index}.${process.pid}.new`;
   rmSync(temp, { force: true });
   await check(indexGit(repo, temp), ['read-tree', head.tree]);
@@ -308,9 +433,12 @@ export async function areaDiff(repo, name, head, { stat = false } = {}) {
 async function missingObjects(repo, name, head) {
   const files = filesOf(repo, name);
   const changes = await rawChanges(indexGit(repo, files.index), head.tree);
+  // Submodule pointers (mode 160000) name commits of the submodule, which never live in
+  // this repository's object database: they are not "missing".
   const oids = changes
-    .map((change) => change.after?.split(' ')[1])
-    .filter((oid) => oid && !/^0+$/.test(oid));
+    .filter((change) => change.after && !change.after.startsWith('160000 '))
+    .map((change) => change.after.split(' ')[1])
+    .filter((oid) => !/^0+$/.test(oid));
   if (oids.length === 0) return [];
   const result = await repo.git.run(['cat-file', '--batch-check'], { input: `${oids.join('\n')}\n` });
   return result.stdout.split('\n').filter((line) => line.endsWith(' missing'));
@@ -439,11 +567,13 @@ export async function commitArea(repo, name, paragraphs) {
         hint: `Re-stage the affected files with "git-workflow stage". Missing: ${missing.slice(0, 3).join(', ')}`,
       });
     }
-    if ((await rawChanges(indexGit(repo, files.index), head.tree)).length === 0) {
+    const changes = await rawChanges(indexGit(repo, files.index), head.tree);
+    if (changes.length === 0) {
       await dropIfEmpty(repo, name, head);
       throw new WorkflowError(`Nothing is staged in the "${name}" staging area.`);
     }
 
+    const staged = new Set(changes.map((change) => change.path));
     const directory = mkdtempSync(path.join(os.tmpdir(), 'git-workflow-area-'));
     const temp = path.join(directory, 'index');
     try {
@@ -461,43 +591,71 @@ export async function commitArea(repo, name, paragraphs) {
       rmSync(files.index, { force: true });
       rmSync(files.meta, { force: true });
 
-      const sharedKept = await alignSharedIndex(repo, head.tree, after.tree);
-      return { code: 0, stderr: result.stderr, commit: after.commit, sharedKept, raced };
+      // Paths in the commit that were not staged in the area: added by a hook (a formatter
+      // run on the whole repository, for example). Reported, so "only <component>" stays true.
+      const committed = raced ? [] : await changedBetween(repo, head.tree, after.tree);
+      const extra = committed.filter((file) => !staged.has(file)).map((file) => Buffer.from(file, 'latin1').toString('utf8'));
+
+      const { kept: sharedKept, unaligned, reason: unalignedReason } = await alignSharedIndex(repo, head.tree, after.tree);
+      return { code: 0, stderr: result.stderr, commit: after.commit, sharedKept, unaligned, unalignedReason, raced, extra };
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   });
 }
 
+/** Raw (latin1) paths that differ between two trees. */
+async function changedBetween(repo, oldTree, newTree) {
+  const out = await repo.git.output(['diff-tree', '-r', '-z', '--name-only', '--no-renames', oldTree, newTree], {
+    encoding: 'buffer',
+  });
+  return out.toString('latin1').split('\0').filter(Boolean);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
  * Git's own index (.git/index) still describes the old HEAD for the committed paths.
  * Update those entries to the new HEAD where the index matched the old HEAD; keep (and
- * report) entries the user had staged natively.
- * @returns {Promise<string[]>} paths whose shared-index entry was kept as is
+ * report) entries the user had staged natively. When another process holds index.lock
+ * (an IDE, a background "git status"), retry briefly; if it stays locked, report the
+ * paths so the user can align them with one command.
+ * @returns {Promise<{ kept: string[], unaligned: string[], reason: string | null }>}
+ *   reason: 'locked' when index.lock stayed held, else Git's error text.
  */
 async function alignSharedIndex(repo, oldTree, newTree) {
   const out = await repo.git.output(['diff-tree', '-r', '-z', '--raw', '--no-renames', '--full-index', oldTree, newTree], {
     encoding: 'buffer',
   });
   const fields = out.toString('latin1').split('\0');
-  const shared = await listStage(repo.git);
-  const updates = new Map();
-  const kept = [];
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    if (!fields[i].startsWith(':')) break;
-    const [oldMode, newMode, oldOid, newOid, status] = fields[i].slice(1).split(' ');
-    const file = fields[i + 1];
-    const before = status === 'A' ? null : `${oldMode} ${oldOid} 0`;
-    const now = shared.get(file) ?? null;
-    if (now === before) updates.set(file, status === 'D' ? null : `${newMode} ${newOid} 0`);
-    else kept.push(Buffer.from(file, 'latin1').toString('utf8'));
-  }
-  if (updates.size) {
+  const toText = (file) => Buffer.from(file, 'latin1').toString('utf8');
+  for (let attempt = 1; ; attempt += 1) {
+    // Re-read the shared index on every attempt: the process that held index.lock may have
+    // staged its own version of a committed path meanwhile, and that must be kept.
+    const shared = await listStage(repo.git);
+    const updates = new Map();
+    const kept = [];
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      if (!fields[i].startsWith(':')) break;
+      const [oldMode, newMode, oldOid, newOid, status] = fields[i].slice(1).split(' ');
+      const file = fields[i + 1];
+      const before = status === 'A' ? null : `${oldMode} ${oldOid} 0`;
+      const now = shared.get(file) ?? null;
+      if (now === before) updates.set(file, status === 'D' ? null : `${newMode} ${newOid} 0`);
+      else kept.push(toText(file));
+    }
+    if (updates.size === 0) return { kept, unaligned: [], reason: null };
     try {
       await writeEntries(repo.git, updates);
-    } catch {
-      return [...kept, ...[...updates.keys()].map((file) => Buffer.from(file, 'latin1').toString('utf8'))];
+      return { kept, unaligned: [], reason: null };
+    } catch (error) {
+      const detail = String(error.stderr ?? error.message ?? '').trim();
+      const locked = /index\.lock/.test(detail);
+      if (locked && attempt < 15) {
+        await sleep(200);
+        continue;
+      }
+      return { kept, unaligned: [...updates.keys()].map(toText), reason: locked ? 'locked' : detail || 'unknown error' };
     }
   }
-  return kept;
 }

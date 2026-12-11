@@ -44,6 +44,8 @@ export const isCi = (file) => CI_FILE.test(file);
 export const isBuild = (file) => BUILD_NAME.test(file);
 
 const plural = (count) => `${count} staged file${count === 1 ? '' : 's'}`;
+/** "all 3 staged files are" / "the staged file is" */
+const every = (count, many, one) => (count === 1 ? `the staged file is ${one}` : `all ${plural(count)} are ${many}`);
 
 /**
  * @param {object} input
@@ -60,9 +62,9 @@ export function suggestCommitType({ files, branch = null, whitespaceOnly = false
   const n = files.length;
 
   const rules = [
-    () => all(isTest) && { type: 'test', reason: `all ${plural(n)} are tests` },
+    () => all(isTest) && { type: 'test', reason: every(n, 'tests', 'a test') },
     () => all(isCi) && { type: 'ci', reason: `all ${plural(n)} are CI configuration` },
-    () => all(isDocumentation) && { type: 'docs', reason: `all ${plural(n)} are documentation` },
+    () => all(isDocumentation) && { type: 'docs', reason: every(n, 'documentation', 'documentation') },
     () =>
       all(isBuild) && { type: 'build', reason: `all ${plural(n)} are build or dependency files` },
     () =>

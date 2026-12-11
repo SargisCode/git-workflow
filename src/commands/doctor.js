@@ -118,6 +118,24 @@ export async function collectDiagnostics({ cwd, env }) {
     versionOk ? undefined : `Git ${MIN_GIT_VERSION.join('.')} or newer is required.`,
   );
 
+  // Exported Git location variables silently redirect every git command (and the
+  // component staging areas) to another index or repository.
+  // Git's own list of variables that locate the repository, its index and objects
+  // (GIT_DIR, GIT_COMMON_DIR, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_WORK_TREE, ...).
+  // Config overrides and the prefix are not about location; GIT_NAMESPACE is, but is not listed.
+  const listed = await git.run(['rev-parse', '--local-env-vars']);
+  const known = listed.code === 0 ? listed.stdout.split('\n').filter(Boolean) : ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_WORK_TREE'];
+  const NOT_LOCATION = new Set(['GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_PREFIX']);
+  const redirected = [...new Set([...known, 'GIT_NAMESPACE'])]
+    .filter((name) => !NOT_LOCATION.has(name))
+    .filter((name) => env[name]);
+  add(
+    redirected.length ? 'warn' : 'ok',
+    'Git environment',
+    redirected.length ? redirected.map((name) => `${name}=${env[name]}`).join(', ') : 'no GIT_DIR / GIT_COMMON_DIR / GIT_INDEX_FILE overrides',
+    redirected.length ? `Unset ${redirected.join(', ')} in your shell unless you set them on purpose: every git command uses them.` : undefined,
+  );
+
   try {
     const global = await loadGlobalConfig(git, env);
     add(

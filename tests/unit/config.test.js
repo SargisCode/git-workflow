@@ -99,6 +99,16 @@ describe('paths and pathspecs', () => {
     expect(validateRepoPath('frontend/')).toBeNull();
   });
 
+  it('validates the path after a "literal:" / "glob:" prefix', () => {
+    expect(validateRepoPath('literal:')).toMatch(/after "literal:"/);
+    expect(validateRepoPath('glob:')).toMatch(/after "glob:"/);
+    expect(validateRepoPath('literal:./')).toMatch(/all/);
+    expect(validateRepoPath('literal:../x')).toMatch(/\.\./);
+    expect(validateRepoPath('glob:/etc/*')).toMatch(/relative/);
+    expect(validateRepoPath('literal:a[1].txt')).toBeNull();
+    expect(validateRepoPath('glob:src/*.js')).toBeNull();
+  });
+
   it('knows whether the current directory is inside an area', () => {
     expect(prefixIsInside('frontend/src/', 'frontend/')).toBe(true);
     expect(prefixIsInside('frontend-old/', 'frontend/')).toBe(false);

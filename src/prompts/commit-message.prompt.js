@@ -230,11 +230,10 @@ export async function selectScope({ logger, kind, candidates, others, unassigned
     choices.push(...rest);
   }
   if (choices.length > 0) choices.push(new Separator());
-  choices.push(
-    { name: 'custom', value: 'custom', description: 'Type a scope' },
-    { name: 'no scope', value: 'none', description: 'e.g. "fix: resolve validation error"' },
-    { name: 'cancel', value: 'cancel' },
-  );
+  const custom = { name: 'custom', value: 'custom', description: 'Type a scope' };
+  const none = { name: 'no scope', value: 'none', description: 'e.g. "fix: resolve validation error"' };
+  // Files outside every area have no natural scope: "no scope" comes first (the default).
+  choices.push(...(kind === 'unassigned' ? [none, custom] : [custom, none]), { name: 'cancel', value: 'cancel' });
   const choice = await select({
     message: 'Select commit scope:',
     choices,

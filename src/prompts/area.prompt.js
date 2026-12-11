@@ -1,7 +1,15 @@
 import { checkbox, select, Separator } from '@inquirer/prompts';
 import { describeChange } from '../git/status.js';
+import { shellQuote } from '../config/repositories.js';
 import { renderBox } from '../utils/box.js';
 import { confirmYesNo } from './confirmation.prompt.js';
+
+/**
+ * Enter with nothing selected keeps the list open with a hint, instead of quietly
+ * cancelling: pressing Enter on the highlighted row is a natural first try.
+ */
+const atLeastOne = (what) => (selection) =>
+  selection.length > 0 || `Nothing selected: press space to select a ${what}${what === 'file' ? ' (a: all)' : ''}, then enter. Ctrl+C cancels.`;
 
 const PREVIEW_LIMIT = 25;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -95,7 +103,8 @@ export async function selectArea({ logger, areaCounts, totalCount, defaultValue 
 export function selectAreas({ logger, areaCounts }) {
   const width = Math.max(8, ...areaCounts.map((item) => item.area.name.length));
   return checkbox({
-    message: 'Areas to stage (space: toggle, enter: confirm):',
+    message: 'Areas to stage (space: select, enter: confirm):',
+    validate: atLeastOne('area'),
     choices: areaCounts.map(({ area, count }) => ({
       name: `${area.name.padEnd(width)}  ${logger.style('dim', plural(count, 'file'))}`,
       short: area.name,
@@ -130,7 +139,8 @@ export function selectFiles({ logger, tree, files }) {
   for (const group of tree.byArea) add(group.area.name, group.files);
   add('outside every area', tree.unassigned);
   return checkbox({
-    message: 'Files to stage (space: toggle, a: all, enter: confirm):',
+    message: 'Files to stage (space: select, a: all, enter: confirm):',
+    validate: atLeastOne('file'),
     choices,
     pageSize: Math.min(choices.length, 20),
     loop: false,
@@ -140,7 +150,8 @@ export function selectFiles({ logger, tree, files }) {
 /** Checkbox of modified tracked files for hunk staging. @returns {Promise<string[]>} */
 export function selectHunkFiles({ files }) {
   return checkbox({
-    message: 'Files to choose hunks from (space: toggle, enter: confirm):',
+    message: 'Files to choose hunks from (space: select, enter: confirm):',
+    validate: atLeastOne('file'),
     choices: files.map((file) => ({ name: file, value: file })),
     pageSize: Math.min(files.length, 20),
     loop: false,
@@ -162,7 +173,8 @@ export function showStagingPreview({ logger, label, paths, files, partial, stage
     );
     for (const file of partial.slice(0, 10)) lines.push(row(file));
   }
-  lines.push('', `Equivalent to: git add -- ${paths.join(' ')}`);
+  const shown = paths.slice(0, 8).map(shellQuote).join(' ');
+  lines.push('', `Equivalent to: git add -- ${shown}${paths.length > 8 ? ` … (${paths.length} paths)` : ''}`);
   if (stagedOutside.length > 0) {
     lines.push(
       logger.style(

@@ -16,6 +16,7 @@ import { areaNumstat, commitArea, listAreas, StagingConflictError } from '../sta
 import { getStatus } from '../git/status.js';
 import { getUnmergedPaths, hasStagedChanges } from '../git/staging.js';
 import { clearState } from '../state/manager.js';
+import { shellQuote } from '../config/repositories.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { analyzeStaged, isPartiallyStaged } from '../workflow/area-detector.js';
 import {
@@ -182,6 +183,9 @@ async function composeMessage({ repo, config, ui }, { analysis, scope, whitespac
   }
   const typeError = validateType(type, config.commit.types, { allowCustom });
   if (typeError) throw new UsageError(typeError);
+  // The type is always the first question; a scope that cannot be detected from the
+  // staged files is asked only after it (as a function, resolved here).
+  if (typeof scope === 'function') scope = await scope();
 
   const draft = {
     type,
@@ -272,11 +276,13 @@ export async function runCommit(context, options = {}) {
     for (const file of analysis.files) logger.log(`    ${file.path.text}`);
   }
 
-  const scope = await chooseScope(context, analysis, options);
-
   const { message, signing } = await composeMessage(
     context,
-    { analysis, scope, whitespaceOnly: () => stagedChangesAreWhitespaceOnly(repo) },
+    {
+      analysis,
+      scope: () => chooseScope(context, analysis, options),
+      whitespaceOnly: () => stagedChangesAreWhitespaceOnly(repo),
+    },
     options,
   );
 
@@ -426,6 +432,25 @@ async function runComponentCommit(context, options) {
   }
   if (result.raced) {
     logger.warn('HEAD moved while the commit was being created (another Git process committed). Check "git log --stat -2": the new commit may revert that change.');
+  }
+  if (result.extra?.length) {
+    logger.warn(
+      `A hook added ${result.extra.length} file(s) that were not in the "${entry.name}" staging area to this commit: ${result.extra.slice(0, 5).join(', ')}${result.extra.length > 5 ? ', …' : ''}`,
+    );
+    logger.hint('Check them with "git show --stat HEAD". To undo, create a new commit; history is never rewritten.');
+  }
+  if (result.unaligned?.length) {
+    const quoted = result.unaligned.map(shellQuote).join(' ');
+    const locked = !result.unalignedReason || result.unalignedReason === 'locked';
+    const cause = locked ? 'another Git process holds .git/index.lock' : result.unalignedReason;
+    logger.warn(
+      `The commit was created, but Git's shared index could not be updated (${cause}), so "git status" shows ${result.unaligned.length} committed path(s) as a staged undo.`,
+    );
+    // --literal-pathspecs: a file named "a[1].txt" must not also reset "a1.txt". It also
+    // turns off ":(top)", so -C <root> makes the root-relative paths work from any directory.
+    logger.hint(
+      `${locked ? 'When the other process is done' : 'Once the problem is fixed'}, align them with: command git -C ${shellQuote(repo.root)} --literal-pathspecs reset -q -- ${quoted}`,
+    );
   }
   if (result.sharedKept?.length) {
     logger.warn(`Git's shared index had its own staged version of ${result.sharedKept.length} committed path(s); it was kept: ${result.sharedKept.slice(0, 5).join(', ')}`);

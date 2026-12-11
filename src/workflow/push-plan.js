@@ -1,4 +1,4 @@
-import { toPathspec } from '../utils/paths.js';
+import { areaPathspecGroups, toExcludePathspec } from '../utils/paths.js';
 
 /**
  * Component-based push planning.
@@ -21,8 +21,6 @@ export const OTHER_LABEL = '(other commits)';
 const UNIT = '\x1f';
 const RECORD = '\x1e';
 
-/** ":(top,literal)x" → ":(top,literal,exclude)x" */
-const excluding = (value) => toPathspec(value).replace(/^:\(([^)]*)\)/, ':($1,exclude)');
 
 /**
  * Unpushed commits, oldest first (parents before children).
@@ -76,9 +74,12 @@ export async function listUnpushedCommits(repo, config, exclude) {
     );
   const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
   for (const area of config.areas) {
-    for (const sha of await touching(area.paths.map(toPathspec))) bySha.get(sha)?.components.push(area.name);
+    const shas = new Set();
+    for (const pathspecs of areaPathspecGroups(area, config.areas)) for (const sha of await touching(pathspecs)) shas.add(sha);
+    // In log order (not query order), so commits list their components consistently.
+    for (const sha of shas) bySha.get(sha)?.components.push(area.name);
   }
-  const outside = await touching([':(top)', ...config.areas.flatMap((area) => area.paths.map(excluding))]);
+  const outside = await touching([':(top)', ...config.areas.flatMap((area) => area.paths.map(toExcludePathspec))]);
   for (const commit of commits) {
     commit.outside = outside.has(commit.sha) || commit.merge || commit.components.length === 0;
   }
@@ -109,7 +110,9 @@ export function planPush(commits, key) {
   /** Dependency commits grouped by what they contain: "front", "front + back", ... */
   const dependencyGroups = new Map();
   for (const commit of dependencies) {
-    const label = groupsOf(commit).map(labelOf).join(' + ');
+    // A merge (typically from "git pull") is named as such: it is the usual reason why a
+    // component cannot be pushed on its own.
+    const label = commit.merge ? 'merge commit' : groupsOf(commit).map(labelOf).join(' + ');
     dependencyGroups.set(label, (dependencyGroups.get(label) ?? 0) + 1);
   }
   /** The selected component's commits that also change other components. */
