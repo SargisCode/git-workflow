@@ -15,8 +15,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { stateDir } from '../config/home.js';
-import { check, listStage, writeEntries } from '../git/partial-commit.js';
-import { getHeadCommit, getOperationInProgress } from '../git/repository.js';
+import { IndexEntries } from '../git/index-entries.js';
 import { parseNameStatus } from '../git/status.js';
 import { WorkflowError } from '../utils/errors.js';
 
@@ -333,7 +332,7 @@ const indexGit = (repo, file) => repo.git.withEnv({ GIT_INDEX_FILE: file });
 
 /** HEAD commit (null before the first commit) and its tree (the empty tree then). */
 export async function headInfo(repo) {
-  const commit = await getHeadCommit(repo);
+  const commit = await repo.headCommit();
   const tree = commit
     ? await repo.git.output(['rev-parse', `${commit}^{tree}`])
     : await repo.git.output(['hash-object', '-t', 'tree', '--stdin'], { input: '' });
@@ -392,7 +391,7 @@ async function createArea(repo, name, head) {
   writeOwner(repo, files.dir);
   const temp = `${files.index}.${process.pid}.new`;
   rmSync(temp, { force: true });
-  await check(indexGit(repo, temp), ['read-tree', head.tree]);
+  await indexGit(repo, temp).check(['read-tree', head.tree]);
   renameSync(temp, files.index);
   writeAtomic(files.meta, JSON.stringify({ area: name, base: head.tree }));
 }
@@ -428,8 +427,8 @@ export async function syncArea(repo, name, head) {
   rmSync(temp, { force: true });
   const git = indexGit(repo, temp);
   try {
-    await check(git, ['read-tree', head.tree]);
-    if (carry.size) await writeEntries(git, toIndexEntries(carry));
+    await git.check(['read-tree', head.tree]);
+    if (carry.size) await new IndexEntries(git).write(toIndexEntries(carry));
     renameSync(temp, files.index);
   } finally {
     rmSync(temp, { force: true });
@@ -551,7 +550,7 @@ export async function stageInto(repo, name, paths, { patch = false } = {}) {
       }
     } else {
       const input = Buffer.from(paths.map((entry) => `${entry}\0`).join(''), 'utf8');
-      await check(git, ['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'], { input });
+      await git.check(['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'], { input });
     }
     await dropIfEmpty(repo, name, head);
   });
@@ -588,7 +587,7 @@ export async function unstageFrom(repo, name, paths) {
     if (!meta) throw new WorkflowError(`The "${name}" staging area has no readable metadata.`);
     const git = indexGit(repo, files.index);
     const input = Buffer.from(paths.map((entry) => `${entry}\0`).join(''), 'utf8');
-    await check(git, ['--literal-pathspecs', 'reset', '-q', meta.base, '--pathspec-from-file=-', '--pathspec-file-nul'], { input });
+    await git.check(['--literal-pathspecs', 'reset', '-q', meta.base, '--pathspec-from-file=-', '--pathspec-file-nul'], { input });
     await dropIfEmpty(repo, name, await headInfo(repo));
     return paths.length;
   });
@@ -626,7 +625,7 @@ export async function areaFingerprint(repo, name, head) {
  */
 export async function commitArea(repo, name, paragraphs, { expected } = {}) {
   return withStagingLock(repo, async () => {
-    const operation = getOperationInProgress(repo);
+    const operation = repo.operationInProgress();
     if (operation) {
       throw new WorkflowError(`A ${operation} is in progress; component commits are refused until it is finished.`, {
         hint: `Finish or abort it with native Git ("command git ${operation === 'am' ? 'am' : operation} --continue" / "--abort"). The staging areas are kept.`,
@@ -715,7 +714,7 @@ async function alignSharedIndex(repo, oldTree, newTree) {
   for (let attempt = 1; ; attempt += 1) {
     // Re-read the shared index on every attempt: the process that held index.lock may have
     // staged its own version of a committed path meanwhile, and that must be kept.
-    const shared = await listStage(repo.git);
+    const shared = await new IndexEntries(repo.git).list();
     const updates = new Map();
     const kept = [];
     for (let i = 0; i + 1 < fields.length; i += 2) {
@@ -729,7 +728,7 @@ async function alignSharedIndex(repo, oldTree, newTree) {
     }
     if (updates.size === 0) return { kept, unaligned: [], reason: null };
     try {
-      await writeEntries(repo.git, updates);
+      await new IndexEntries(repo.git).write(updates);
       return { kept, unaligned: [], reason: null };
     } catch (error) {
       const detail = String(error.stderr ?? error.message ?? '').trim();

@@ -1,20 +1,4 @@
-import {
-  getIndexFingerprint,
-  getStagedNumstat,
-  stagedChangesAreWhitespaceOnly,
-} from '../git/diff.js';
-import {
-  createCommit,
-  getIdentityProblem,
-  getLastCommit,
-  getSigningFormat,
-  runNative,
-} from '../git/commits.js';
-import { getCurrentBranch, getHeadCommit, getOperationInProgress } from '../git/repository.js';
-import { commitSelected } from '../git/partial-commit.js';
 import { areaFingerprint, areaNumstat, commitArea, listAreas, StagingConflictError } from '../staging/isolated.js';
-import { getStatus } from '../git/status.js';
-import { getUnmergedPaths, hasStagedChanges } from '../git/staging.js';
 import { clearState } from '../state/manager.js';
 import { shellQuote } from '../config/repositories.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
@@ -33,7 +17,7 @@ const CANCELLED = 'Commit cancelled. Your staged changes are untouched.';
 
 /** Stop before any question when Git could not create the commit anyway. */
 async function checkPreconditions({ repo, logger }) {
-  const unmerged = await getUnmergedPaths(repo);
+  const unmerged = await repo.index.unmergedPaths();
   if (unmerged.length > 0) {
     throw new WorkflowError(
       `Cannot commit: ${unmerged.length} file(s) have unresolved merge conflicts.`,
@@ -42,18 +26,18 @@ async function checkPreconditions({ repo, logger }) {
       },
     );
   }
-  if (!(await hasStagedChanges(repo))) {
+  if (!(await repo.index.hasStagedChanges())) {
     throw new WorkflowError('Nothing to commit: there are no staged changes.', {
       hint: 'Stage changes first with "git add .". Unstaged changes are never committed automatically.',
     });
   }
-  const identityProblem = await getIdentityProblem(repo);
+  const identityProblem = await repo.commits.identityProblem();
   if (identityProblem) {
     throw new WorkflowError(`Git has no usable commit identity: ${identityProblem}`, {
       hint: 'Set it yourself, e.g. "git config user.name \'Your Name\'" and "git config user.email you@example.com" (add --global for all repositories). This tool never changes Git configuration.',
     });
   }
-  if ((await getCurrentBranch(repo)) === null) {
+  if ((await repo.currentBranch()) === null) {
     logger.warn('HEAD is detached: the new commit will not belong to any branch.');
   }
 }
@@ -121,7 +105,7 @@ async function chooseContent(context, analysis, options) {
   }
 
   // One component: commit it. Only warn about files that also have unstaged changes.
-  const statusEntries = await getStatus(repo);
+  const statusEntries = await repo.index.status();
   const partial = statusEntries.filter(isPartiallyStaged).map((entry) => entry.path.text);
   if (partial.length === 0) return null;
   const details = { partial };
@@ -133,7 +117,7 @@ async function chooseContent(context, analysis, options) {
     const decision = await ui.reviewInconsistencies(details);
     if (decision === 'continue') return null;
     if (decision === 'cancel') throw new UserCancelledError(CANCELLED);
-    ui.showStagedFiles({ files: all, numstat: await getStagedNumstat(repo), partial });
+    ui.showStagedFiles({ files: all, numstat: await repo.index.stagedNumstat(), partial });
   }
 }
 
@@ -174,7 +158,7 @@ async function composeMessage({ repo, config, ui }, { analysis, scope, whitespac
     const suggestion = config.commit.suggestType
       ? suggestCommitType({
           files: analysis.files,
-          branch: await getCurrentBranch(repo),
+          branch: await repo.currentBranch(),
           whitespaceOnly: await whitespaceOnly(),
           types: config.commit.types.map((entry) => entry.type),
         })
@@ -211,7 +195,7 @@ async function composeMessage({ repo, config, ui }, { analysis, scope, whitespac
     });
   }
 
-  const signing = await getSigningFormat(repo);
+  const signing = await repo.commits.signingFormat();
   let message;
   for (;;) {
     message = buildCommitMessage(draft, {
@@ -246,14 +230,14 @@ async function composeMessage({ repo, config, ui }, { analysis, scope, whitespac
 export async function runCommit(context, options = {}) {
   const { repo, config, ui, logger } = context;
 
-  const operation = getOperationInProgress(repo);
+  const operation = repo.operationInProgress();
   if (operation === 'merge' || operation === 'cherry-pick' || operation === 'revert') {
-    const unmerged = await getUnmergedPaths(repo);
+    const unmerged = await repo.index.unmergedPaths();
     if (unmerged.length === 0) {
       logger.info(
         `A ${operation} is in progress; handing over to native "git commit" so Git can use the message it prepared.`,
       );
-      const result = await runNative(repo, ['commit']);
+      const result = await repo.commits.runNative(['commit']);
       if (result.code === 0) clearState(repo);
       return result.code;
     }
@@ -262,7 +246,7 @@ export async function runCommit(context, options = {}) {
   if (config.staging?.mode === 'isolated') return runComponentCommit(context, options);
 
   await checkPreconditions(context);
-  const fingerprint = await getIndexFingerprint(repo);
+  const fingerprint = await repo.index.fingerprint();
 
   const staged = await analyzeStaged(repo, config.areas);
   ui.showStagedAnalysis({ analysis: staged });
@@ -281,12 +265,12 @@ export async function runCommit(context, options = {}) {
     {
       analysis,
       scope: () => chooseScope(context, analysis, options),
-      whitespaceOnly: () => stagedChangesAreWhitespaceOnly(repo),
+      whitespaceOnly: () => repo.index.stagedChangesAreWhitespaceOnly(),
     },
     options,
   );
 
-  if ((await getIndexFingerprint(repo)) !== fingerprint) {
+  if ((await repo.index.fingerprint()) !== fingerprint) {
     throw new WorkflowError(
       'The staged changes were modified while the commit was being prepared (another Git process or editor changed the index). Nothing was committed.',
       { hint: 'Review them with "git diff --staged" and run "git commit" again.' },
@@ -294,8 +278,8 @@ export async function runCommit(context, options = {}) {
   }
 
   const result = keep
-    ? await commitSelected(repo, analysis.files, message.paragraphs, { head: await getHeadCommit(repo) })
-    : await createCommit(repo, message.paragraphs);
+    ? await repo.commits.commitSelected(analysis.files, message.paragraphs, { head: await repo.headCommit() })
+    : await repo.commits.create(message.paragraphs);
   if (result.code !== 0) {
     const signingFailed = /gpg|sign|ssh-keygen|x509/i.test(result.stderr) && signing;
     throw new WorkflowError(`Git did not create the commit (exit code ${result.code}).`, {
@@ -307,7 +291,7 @@ export async function runCommit(context, options = {}) {
   }
 
   clearState(repo);
-  const last = await getLastCommit(repo);
+  const last = await repo.commits.last();
   logger.success(`Created commit ${last ? `${last.sha}: ` : ''}${message.header}`);
   if (keep) {
     const remaining = staged.files.length - analysis.files.length;
@@ -338,7 +322,7 @@ async function runComponentCommit(context, options) {
   if ((options.areas?.length ?? 0) > 1) {
     throw new UsageError('Commit one component at a time (--area given more than once).');
   }
-  const identityProblem = await getIdentityProblem(repo);
+  const identityProblem = await repo.commits.identityProblem();
   if (identityProblem) {
     throw new WorkflowError(`Git has no usable commit identity: ${identityProblem}`, {
       hint: 'Set user.name and user.email (git config). This tool never changes Git configuration.',
@@ -352,7 +336,7 @@ async function runComponentCommit(context, options) {
   for (const entry of areas) {
     if (entry.files.length && !entry.error) fingerprints.set(entry.name, await areaFingerprint(repo, entry.name, head));
   }
-  const shared = await hasStagedChanges(repo);
+  const shared = await repo.index.hasStagedChanges();
   const sharedCount = shared
     ? (await repo.git.output(['diff', '--cached', '--name-only', '-z'], { trim: false })).split('\0').filter(Boolean).length
     : 0;
@@ -429,7 +413,7 @@ async function runComponentCommit(context, options) {
     });
   }
   clearState(repo);
-  const last = await getLastCommit(repo);
+  const last = await repo.commits.last();
   logger.success(`Created commit ${last ? `${last.sha}: ` : ''}${message.header}`);
   logger.info(`Committed only the "${entry.name}" staging area; it is now empty.`);
   const remaining = areas.filter((candidate) => candidate !== entry && candidate.files.length);

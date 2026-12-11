@@ -11,8 +11,8 @@ import { parseShellAdd, runStage } from './commands/staging.js';
 import { mainDirectory, registrationStatus } from './config/repositories.js';
 import { USAGE, parseArguments } from './cli/arguments.js';
 import { loadConfig, modeFromEnv } from './config/loader.js';
-import { ACTIVE_MARKER, createGit } from './git/executor.js';
-import { openRepository } from './git/repository.js';
+import { ACTIVE_MARKER, GitClient } from './git/git-client.js';
+import { Repository } from './git/repository.js';
 import { createInteractiveUi, createNonInteractiveUi } from './prompts/index.js';
 import { ExitCode, WorkflowError, ConfigError, UsageError, isPromptExit } from './utils/errors.js';
 import { createLogger } from './utils/logger.js';
@@ -84,8 +84,8 @@ export async function main(argv, io = {}) {
     if (MANAGEMENT_ROUTES[command])
       return await MANAGEMENT_ROUTES[command]({ cwd, env, ui, logger }, options);
 
-    const git = createGit({ cwd, env, terminal: io.terminal });
-    const repo = await openRepository(git);
+    const git = new GitClient({ cwd, env, terminal: io.terminal });
+    const repo = await Repository.open(git);
 
     if (SETUP_ROUTES[command])
       return await SETUP_ROUTES[command]({ repo, ui, logger, env }, options);
@@ -134,12 +134,12 @@ export async function main(argv, io = {}) {
  * handled by the current mode, and uses isolated staging areas.
  */
 async function shellAdd(argv, { cwd, env, logger, terminal }) {
-  const git = createGit({ cwd, env, terminal });
+  const git = new GitClient({ cwd, env, terminal });
   const native = async () => (await git.interactive(argv)).code;
   if (env[ACTIVE_MARKER] === '1' || argv.includes('-h') || argv.includes('--help')) return native();
   let repo;
   try {
-    repo = await openRepository(git);
+    repo = await Repository.open(git);
   } catch {
     return native(); // let Git report it exactly as it would
   }

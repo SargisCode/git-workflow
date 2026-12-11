@@ -3,8 +3,8 @@ import { copyFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateConfig } from '../../src/config/schema.js';
-import { createGit } from '../../src/git/executor.js';
-import { openRepository } from '../../src/git/repository.js';
+import { GitClient } from '../../src/git/git-client.js';
+import { Repository } from '../../src/git/repository.js';
 import {
   STATE_VERSION,
   clearState,
@@ -26,7 +26,7 @@ import {
 afterEach(cleanupTemp);
 
 const config = validateConfig(DEFAULT_CONFIG);
-const open = (dir) => openRepository(createGit({ cwd: dir }));
+const open = (dir) => Repository.open(new GitClient({ cwd: dir }));
 
 async function freshState(repo, overrides = {}) {
   const handle = await open(repo.dir);

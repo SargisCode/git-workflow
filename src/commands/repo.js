@@ -14,8 +14,8 @@ import {
   shellQuote,
 } from '../config/repositories.js';
 import { validateConfig } from '../config/schema.js';
-import { createGit } from '../git/executor.js';
-import { openRepository } from '../git/repository.js';
+import { GitClient } from '../git/git-client.js';
+import { Repository } from '../git/repository.js';
 import {
   ExitCode,
   NotARepositoryError,
@@ -266,7 +266,7 @@ async function openAt(dir, env) {
     });
   }
   try {
-    return await openRepository(createGit({ cwd: dir, env }));
+    return await Repository.open(new GitClient({ cwd: dir, env }));
   } catch (error) {
     if (error instanceof NotARepositoryError) {
       throw new WorkflowError(`Not a Git repository: ${dir}`, {
@@ -307,7 +307,7 @@ async function filesMatchingPath(git, dir, env) {
  * @returns {Promise<{ file: string, matchedBy: string | null, repo: object | null }>}
  */
 async function locate(target, { cwd, env }) {
-  const git = createGit({ cwd: workflowHome(env), env });
+  const git = new GitClient({ cwd: workflowHome(env), env });
   const files = listRepositoryFiles(env);
   if (target !== undefined && !target.includes('/') && target !== '.' && target !== '..') {
     const byName = files.find((file) => nameOf(file) === target.replace(/\.conf$/, ''));
@@ -415,7 +415,7 @@ async function relocate(context, repo, root, name, options) {
   if (!file) {
     throw new UsageError(`Unknown registration "${name}".`, { hint: 'See "git-workflow repo list".' });
   }
-  const git = createGit({ cwd: workflowHome(env), env });
+  const git = new GitClient({ cwd: workflowHome(env), env });
   const parsed = await readConfigFile(git, file, 'repository');
   const oldPaths = parsed.matches.map((line) => parseMatch(line, env)).filter((match) => match.kind === 'path').map((match) => match.value);
   if (oldPaths.length === 0) {
@@ -583,10 +583,10 @@ async function register(context, target, options) {
 }
 
 async function list({ cwd, env, logger }, options) {
-  const git = createGit({ cwd: workflowHome(env), env });
+  const git = new GitClient({ cwd: workflowHome(env), env });
   let current = null;
   try {
-    const repo = await openRepository(createGit({ cwd, env }));
+    const repo = await Repository.open(new GitClient({ cwd, env }));
     current = (await findRepositoryConfig(repo, env))?.file ?? null;
   } catch {
     current = null;
@@ -665,7 +665,7 @@ async function show(context, target, options) {
     );
   }
   // The repository is not available (moved or deleted): show the stored settings.
-  const git = createGit({ cwd: workflowHome(env), env });
+  const git = new GitClient({ cwd: workflowHome(env), env });
   const global = await loadGlobalConfig(git, env);
   const { parsed, config } = await validateFile(git, located.file, env, global);
   if (!options.json) logger.warn(`The repository is not available (${parsed.matches.join(', ')}).`);
@@ -692,7 +692,7 @@ async function update(context, target, options) {
     });
   }
   const located = await locate(target, { cwd, env });
-  const git = located.repo?.git ?? createGit({ cwd: workflowHome(env), env });
+  const git = located.repo?.git ?? new GitClient({ cwd: workflowHome(env), env });
   const current = await readConfigFile(git, located.file, 'repository');
   const before = readFileSync(located.file, 'utf8');
   const prepared = await prepare({
@@ -728,7 +728,7 @@ async function update(context, target, options) {
 async function unregister(context, target, options) {
   const { cwd, env, ui, logger } = context;
   const located = await locate(target, { cwd, env });
-  const git = located.repo?.git ?? createGit({ cwd: workflowHome(env), env });
+  const git = located.repo?.git ?? new GitClient({ cwd: workflowHome(env), env });
   let matches = [];
   try {
     matches = (await readConfigFile(git, located.file, 'repository')).matches;

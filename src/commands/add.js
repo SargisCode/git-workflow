@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { mainDirectory, registerCommand } from '../config/repositories.js';
-import { getCurrentBranch, getHeadCommit } from '../git/repository.js';
 import { describeChange, isStaged } from '../git/status.js';
-import { getStagedFiles, stagePaths } from '../git/staging.js';
 import { createState, saveState } from '../state/manager.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { areaPathspecGroups, plainPath, prefixIsInside } from '../utils/paths.js';
@@ -203,12 +201,12 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
   const fresh = pending.filter((entry) => !isPartiallyStaged(entry));
   const nested = inTarget.filter(isNestedRepository);
   const stagedInTarget = new Set(inTarget.filter(isStaged).map((entry) => entry.path.text));
-  const stagedOutside = (await getStagedFiles(repo))
+  const stagedOutside = (await repo.index.stagedFiles())
     .map((file) => file.path.text)
     .filter((file) => !stagedInTarget.has(file));
 
-  const branch = await getCurrentBranch(repo);
-  const head = await getHeadCommit(repo);
+  const branch = await repo.currentBranch();
+  const head = await repo.headCommit();
   let toStageList = [];
   const remember = (fileCount) => {
     try {
@@ -312,7 +310,7 @@ export async function runAdd({ repo, config, configSource, configFile, ui, logge
     logger.hint('Other staging areas were not touched. Next: git commit');
     return ExitCode.OK;
   }
-  await stagePaths(repo, toStage);
+  await repo.index.stage(toStage);
   toStageList = toStage;
 
   const count = toStage.length;
@@ -357,7 +355,7 @@ async function stageHunks({ repo, config, ui, logger }, pending) {
       exitCode: result.code,
     });
   }
-  const nowStaged = new Set((await getStagedFiles(repo)).map((file) => file.path.text));
+  const nowStaged = new Set((await repo.index.stagedFiles()).map((file) => file.path.text));
   const stagedPicked = picked.filter((file) => nowStaged.has(file));
   if (stagedPicked.length === 0) {
     logger.info('No hunk was staged.');
@@ -368,8 +366,8 @@ async function stageHunks({ repo, config, ui, logger }, pending) {
       repo,
       createState({
         repositoryId: repo.id,
-        branch: await getCurrentBranch(repo),
-        head: await getHeadCommit(repo),
+        branch: await repo.currentBranch(),
+        head: await repo.headCommit(),
         area: 'selection',
         scope: null,
         fileCount: stagedPicked.length,

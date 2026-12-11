@@ -156,21 +156,6 @@ export function describeChange(entry) {
 }
 
 /**
- * Read the working tree status for the given pathspecs.
- *
- * @param {import('./repository.js').Repository} repo
- * @param {string[]} pathspecs Pathspecs (with magic) resolved from the repository root.
- * @returns {Promise<StatusEntry[]>}
- */
-export async function getStatus(repo, pathspecs = []) {
-  const stdout = await repo.git.output(
-    ['status', '--porcelain=v2', '-z', '--untracked-files=all', '--ignored=no', '--', ...pathspecs],
-    { encoding: 'buffer' },
-  );
-  return parseStatusV2(stdout);
-}
-
-/**
  * Parse `git diff --name-status -z` output.
  * @param {Buffer} buffer
  * @returns {{ status: string, score?: number, path: GitPath, originalPath?: GitPath }[]}

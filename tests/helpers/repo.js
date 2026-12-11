@@ -143,7 +143,7 @@ function makeHandle(dir) {
   };
 }
 
-/** Same identity openRepository() computes: shared Git directory + worktree root. */
+/** Same identity Repository.open() computes: shared Git directory + worktree root. */
 export function repositoryId(dir) {
   const [root, common] = git(dir, [
     'rev-parse',

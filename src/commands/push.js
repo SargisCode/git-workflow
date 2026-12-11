@@ -1,20 +1,4 @@
-import {
-  getCurrentBranch,
-  getHeadCommit,
-  getOperationInProgress,
-} from '../git/repository.js';
-import {
-  classifyPushFailure,
-  countUnpushedCommits,
-  getAheadBehind,
-  getPushDestination,
-  getPushTarget,
-  getRemoteUrl,
-  getUpstream,
-  listRemotes,
-  push,
-  resolveDefaultRemote,
-} from '../git/remote.js';
+import { classifyPushFailure } from '../git/remote.js';
 import { ExitCode, UsageError, UserCancelledError, WorkflowError } from '../utils/errors.js';
 import { describeGroups, countGroups, listUnpushedCommits, planPush, pushChoices } from '../workflow/push-plan.js';
 
@@ -81,29 +65,29 @@ async function chooseComponentPush({ repo, config, ui, logger }, { exclude, dest
  * @param {{ yes?: boolean, setUpstream?: boolean, remote?: string }} [options]
  */
 export async function runPush({ repo, config, ui, logger }, options = {}) {
-  const branch = await getCurrentBranch(repo);
+  const branch = await repo.currentBranch();
   if (!branch) {
     throw new WorkflowError('HEAD is detached: there is no branch to push.', {
       hint: 'Check out a branch first ("git switch <branch>", or "git switch -c <new-branch>" to keep these commits). Nothing was pushed.',
     });
   }
-  if (!(await getHeadCommit(repo))) {
+  if (!(await repo.headCommit())) {
     throw new WorkflowError(`Branch "${branch}" has no commits yet; there is nothing to push.`, {
       hint: 'Create a commit first with "git commit".',
     });
   }
-  const operation = getOperationInProgress(repo);
+  const operation = repo.operationInProgress();
   if (operation)
     logger.warn(`A ${operation} is in progress; only commits that already exist will be pushed.`);
 
-  const remotes = await listRemotes(repo);
+  const remotes = await repo.remotes.list();
   if (remotes.length === 0) {
     throw new WorkflowError('No Git remote is configured for this repository.', {
       hint: 'Add one with "git remote add origin <url>", then run "git push" again.',
     });
   }
 
-  const upstream = await getUpstream(repo);
+  const upstream = await repo.remotes.upstream();
   const shouldConfirm = config.push.confirm && !options.yes;
   let args;
   let destination;
@@ -115,7 +99,7 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
     // Where a plain "git push" goes, as Git resolves it. When Git cannot tell (for example
     // push.default=simple with an upstream branch of another name), native "git push"
     // refuses, so nothing may be pushed here either: never guess the upstream instead.
-    const target = await getPushTarget(repo, branch);
+    const target = await repo.remotes.pushTarget(branch);
     if (!target) {
       throw new WorkflowError(
         `Git cannot tell where "git push" would send "${branch}" (its upstream is ${upstream}). Nothing was pushed.`,
@@ -127,15 +111,15 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
       );
     }
     const { remote } = target;
-    destination = (await getPushDestination(repo)) ?? upstream;
+    destination = (await repo.remotes.pushDestination()) ?? upstream;
     // Compare with where the commits actually go: in a triangular workflow (pull from
     // "upstream", push to a fork) the push destination differs from the upstream.
     const counts =
-      destination === upstream ? await getAheadBehind(repo) : await getAheadBehind(repo, '@{push}');
+      destination === upstream ? await repo.remotes.aheadBehind() : await repo.remotes.aheadBehind('@{push}');
     ui.showPushSummary({
       branch,
       remote,
-      url: remote && remote !== '.' ? await getRemoteUrl(repo, remote) : null,
+      url: remote && remote !== '.' ? await repo.remotes.url(remote) : null,
       upstream,
       destination,
       ahead: counts?.ahead ?? null,
@@ -173,7 +157,7 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
       args = [];
     }
   } else {
-    const resolved = await resolveDefaultRemote(repo, branch, remotes);
+    const resolved = await repo.remotes.defaultRemote(branch, remotes);
     let remote = options.remote ?? (resolved.ambiguous ? null : resolved.remote);
     if (options.remote !== undefined && !remotes.includes(options.remote)) {
       throw new UsageError(`Unknown remote "${options.remote}".`, {
@@ -192,10 +176,10 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
     ui.showPushSummary({
       branch,
       remote,
-      url: await getRemoteUrl(repo, remote),
+      url: await repo.remotes.url(remote),
       upstream: null,
       destination,
-      ahead: await countUnpushedCommits(repo, remote),
+      ahead: await repo.remotes.countUnpushedCommits(remote),
       behind: null,
     });
 
@@ -223,7 +207,7 @@ export async function runPush({ repo, config, ui, logger }, options = {}) {
     }
   }
 
-  const result = await push(repo, args);
+  const result = await repo.remotes.push(args);
   if (result.code !== 0) {
     const failure = classifyPushFailure(result.stderr);
     throw new WorkflowError(failure.message, { hint: failure.hint, exitCode: result.code });

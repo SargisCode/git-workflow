@@ -1,5 +1,4 @@
-import { getStatus, isStageable } from '../git/status.js';
-import { getStagedFiles } from '../git/staging.js';
+import { isStageable } from '../git/status.js';
 import { areaPathspecGroups } from '../utils/paths.js';
 
 /**
@@ -77,13 +76,13 @@ export function groupByArea(items, matches, areas) {
  * @param {import('../config/schema.js').Area[]} areas
  */
 export async function analyzeStaged(repo, areas) {
-  const staged = await getStagedFiles(repo);
+  const staged = await repo.index.stagedFiles();
   const matches = new Map();
   for (const area of areas) {
     const inArea = new Set();
     if (staged.length > 0) {
       for (const pathspecs of areaPathspecGroups(area, areas)) {
-        for (const file of await getStagedFiles(repo, pathspecs)) inArea.add(file.path.text);
+        for (const file of await repo.index.stagedFiles(pathspecs)) inArea.add(file.path.text);
       }
     }
     matches.set(area.name, inArea);
@@ -97,13 +96,13 @@ export async function analyzeStaged(repo, areas) {
  * @param {import('../config/schema.js').Area[]} areas
  */
 export async function analyzeWorkingTree(repo, areas) {
-  const entries = await getStatus(repo);
+  const entries = await repo.index.status();
   const matches = new Map();
   for (const area of areas) {
     const inArea = new Set();
     if (entries.length > 0) {
       for (const pathspecs of areaPathspecGroups(area, areas)) {
-        for (const entry of await getStatus(repo, pathspecs)) inArea.add(entry.path.text);
+        for (const entry of await repo.index.status(pathspecs)) inArea.add(entry.path.text);
       }
     }
     matches.set(area.name, inArea);

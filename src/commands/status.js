@@ -1,7 +1,5 @@
 import path from 'node:path';
 import { displayPath } from '../config/home.js';
-import { getCurrentBranch, getHeadCommit } from '../git/repository.js';
-import { getAheadBehind, getUpstream } from '../git/remote.js';
 import { isStaged } from '../git/status.js';
 import { loadState } from '../state/manager.js';
 import { validateState } from '../state/validator.js';
@@ -24,9 +22,9 @@ export function countEntries(entries) {
  * @param {import('./add.js').CommandContext} context
  */
 export async function runStatus({ repo, config, configSource, configFile, logger }) {
-  const branch = await getCurrentBranch(repo);
-  const upstream = branch ? await getUpstream(repo) : null;
-  const counts = upstream ? await getAheadBehind(repo) : null;
+  const branch = await repo.currentBranch();
+  const upstream = branch ? await repo.remotes.upstream() : null;
+  const counts = upstream ? await repo.remotes.aheadBehind() : null;
 
   logger.log(`Repository: ${path.basename(repo.root)}  (${repo.root})`);
   logger.log(`Branch:     ${branch ?? '(detached HEAD)'}`);
@@ -63,7 +61,7 @@ export async function runStatus({ repo, config, configSource, configFile, logger
   const verdict = validateState(loadState(repo), {
     repositoryId: repo.id,
     branch,
-    head: await getHeadCommit(repo),
+    head: await repo.headCommit(),
     config,
   });
   logger.log('');

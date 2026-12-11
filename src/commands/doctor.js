@@ -3,15 +3,8 @@ import path from 'node:path';
 import { displayPath, globalConfigFile, workflowHome } from '../config/home.js';
 import { loadConfig, loadGlobalConfig } from '../config/loader.js';
 import { mainDirectory, registerCommand } from '../config/repositories.js';
-import { getIdentityProblem } from '../git/commits.js';
-import { createGit, findAllOnPath, resolveGitBinary } from '../git/executor.js';
-import {
-  MIN_GIT_VERSION,
-  getConfigValue,
-  openRepository,
-  parseGitVersion,
-  versionAtLeast,
-} from '../git/repository.js';
+import { findAllOnPath, GitClient, resolveGitBinary } from '../git/git-client.js';
+import { MIN_GIT_VERSION, parseGitVersion, Repository, versionAtLeast } from '../git/repository.js';
 import { ExitCode } from '../utils/errors.js';
 
 export const MIN_NODE_MAJOR = 26;
@@ -108,7 +101,7 @@ export async function collectDiagnostics({ cwd, env }) {
       : undefined,
   );
 
-  const git = createGit({ cwd, env, binary });
+  const git = new GitClient({ cwd, env, binary });
   const version = parseGitVersion((await git.run(['--version'])).stdout);
   const versionOk = Boolean(version) && versionAtLeast(version, MIN_GIT_VERSION);
   add(
@@ -202,7 +195,7 @@ export async function collectDiagnostics({ cwd, env }) {
   // Repository-specific checks.
   let repo;
   try {
-    repo = await openRepository(git);
+    repo = await Repository.open(git);
   } catch (error) {
     add(
       'warn',
@@ -250,7 +243,7 @@ export async function collectDiagnostics({ cwd, env }) {
   }
 
   for (const name of ['add', 'commit', 'push']) {
-    if (await getConfigValue(repo, `alias.${name}`)) {
+    if (await repo.configValue(`alias.${name}`)) {
       add(
         'warn',
         'Git alias',
@@ -269,7 +262,7 @@ export async function collectDiagnostics({ cwd, env }) {
     : [];
   const active = present.filter((name) => isExecutable(path.join(hooksDir, name)));
   const inactive = present.filter((name) => !active.includes(name));
-  const hooksPath = await getConfigValue(repo, 'core.hooksPath');
+  const hooksPath = await repo.configValue('core.hooksPath');
   add(
     'ok',
     'Git hooks',
@@ -289,11 +282,11 @@ export async function collectDiagnostics({ cwd, env }) {
     );
   }
 
-  if ((await getConfigValue(repo, 'commit.gpgsign'))?.toLowerCase() === 'true') {
-    const format = (await getConfigValue(repo, 'gpg.format')) ?? 'openpgp';
+  if ((await repo.configValue('commit.gpgsign'))?.toLowerCase() === 'true') {
+    const format = (await repo.configValue('gpg.format')) ?? 'openpgp';
     const program =
-      (await getConfigValue(repo, `gpg.${format}.program`)) ??
-      (format === 'openpgp' ? await getConfigValue(repo, 'gpg.program') : null) ??
+      (await repo.configValue(`gpg.${format}.program`)) ??
+      (format === 'openpgp' ? await repo.configValue('gpg.program') : null) ??
       { openpgp: 'gpg', ssh: 'ssh-keygen', x509: 'gpgsm' }[format] ??
       'gpg';
     const found = path.isAbsolute(program)
@@ -307,7 +300,7 @@ export async function collectDiagnostics({ cwd, env }) {
     );
   }
 
-  const identity = await getIdentityProblem(repo);
+  const identity = await repo.commits.identityProblem();
   add(
     identity ? 'fail' : 'ok',
     'Commit identity',

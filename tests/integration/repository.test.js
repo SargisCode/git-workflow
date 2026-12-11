@@ -1,8 +1,8 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createGit, findAllOnPath, resolveGitBinary } from '../../src/git/executor.js';
-import { openRepository } from '../../src/git/repository.js';
+import { findAllOnPath, GitClient, resolveGitBinary } from '../../src/git/git-client.js';
+import { Repository } from '../../src/git/repository.js';
 import {
   cleanupTemp,
   createRemote,
@@ -19,7 +19,7 @@ describe('repository detection', () => {
     const repo = createRepo();
     mkdirSync(path.join(repo.dir, 'backend/src/deep'), { recursive: true });
 
-    const found = await openRepository(createGit({ cwd: path.join(repo.dir, 'backend/src/deep') }));
+    const found = await Repository.open(new GitClient({ cwd: path.join(repo.dir, 'backend/src/deep') }));
 
     expect(found.root).toBe(repo.dir);
     expect(found.root).toContain(' ');
@@ -39,7 +39,7 @@ describe('repository detection', () => {
 
     expect(result.code).toBe(0);
     expect(repo.staged()).toEqual([]);
-    const opened = await openRepository(createGit({ cwd: worktree }));
+    const opened = await Repository.open(new GitClient({ cwd: worktree }));
     expect(opened.root).toBe(worktree);
     expect(opened.gitDir).not.toBe(opened.commonDir);
   });
@@ -50,7 +50,7 @@ describe('repository detection', () => {
     mkdirSync(inner);
     await createGitRepoAt(inner);
 
-    const opened = await openRepository(createGit({ cwd: inner }));
+    const opened = await Repository.open(new GitClient({ cwd: inner }));
 
     expect(opened.root).toBe(inner);
   });
@@ -93,5 +93,5 @@ describe('Git executable resolution', () => {
 });
 
 function createGitRepoAt(dir) {
-  return createGit({ cwd: dir }).run(['init', '-q']);
+  return new GitClient({ cwd: dir }).run(['init', '-q']);
 }

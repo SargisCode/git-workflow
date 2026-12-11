@@ -1,4 +1,3 @@
-import { getHeadCommit } from '../git/repository.js';
 import { UsageError } from '../utils/errors.js';
 import { areaPathspecGroups } from '../utils/paths.js';
 import { pathMatches } from '../workflow/selection.js';
@@ -16,7 +15,7 @@ const literal = (file) => (file === '' ? ':(top)' : `:(top,literal)${file}`);
 
 /** Changed files (worktree differs from HEAD, or untracked) under the given pathspecs. */
 export async function changedPaths(repo, pathspecs) {
-  const head = await getHeadCommit(repo);
+  const head = await repo.headCommit();
   const list = async (args) =>
     (await repo.git.output(args, { trim: false })).split('\0').filter(Boolean);
   const tracked = head
