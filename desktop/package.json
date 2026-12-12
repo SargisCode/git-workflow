@@ -1,0 +1,16 @@
+{
+  "name": "git-workflow-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "git-workflow desktop application",
+  "type": "module",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke=.."
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

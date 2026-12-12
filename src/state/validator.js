@@ -6,7 +6,7 @@ export function validateState(loaded, { repositoryId, branch, head, config, now 
   const invalid = (reason, message) => ({ valid: false, reason, message });
 
   if (loaded.status === 'missing')
-    return invalid('missing', 'No project area was selected with "git add .".');
+    return invalid('missing', 'No project area was selected when staging.');
   if (loaded.status === 'corrupt')
     return invalid('corrupt', 'The saved area selection could not be read.');
 

@@ -26,7 +26,7 @@ describe('git add . — area selection', () => {
     const repo = createRepo();
     touchEverything(repo);
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea(area) });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea(area) });
 
     expect(result.code).toBe(0);
     expect(repo.staged()).toEqual(expected);
@@ -40,7 +40,7 @@ describe('git add . — area selection', () => {
     touchEverything(repo);
     const ui = stageArea('backend');
 
-    await run(['add', '.'], { cwd: repo.dir, ui });
+    await run('add', {}, { cwd: repo.dir, ui });
 
     const [{ options }] = ui.called('selectArea');
     expect(options.areaCounts.map((s) => [s.area.name, s.count])).toEqual([
@@ -57,7 +57,7 @@ describe('git add . — area selection', () => {
     touchEverything(repo);
     repo.write('new-root-file.txt', 'x\n');
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('all') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('all') });
 
     expect(result.code).toBe(0);
     expect(repo.staged()).toHaveLength(7);
@@ -69,7 +69,7 @@ describe('git add . — area selection', () => {
     repo.write('frontend/package.json', '{ "name": "frontend" }\n');
     repo.write('package.json', '{ "name": "demo", "private": true }\n');
 
-    await run(['add', '.'], { cwd: repo.dir, ui: stageArea('package') });
+    await run('add', {}, { cwd: repo.dir, ui: stageArea('package') });
 
     expect(repo.staged()).toEqual(['M\tpackage.json']);
   });
@@ -89,7 +89,7 @@ describe('git add . — configuration', () => {
     repo.write('services/api/index.js', '2\n');
     repo.write('apps/web/index.js', '2\n');
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('api') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('api') });
 
     expect(result.code).toBe(0);
     expect(repo.staged()).toEqual(['M\tservices/api/index.js']);
@@ -126,7 +126,7 @@ describe('git add . — configuration', () => {
     ])
       repo.write(file, '2\n');
 
-    await run(['add', '.'], { cwd: repo.dir, ui: stageArea('tooling') });
+    await run('add', {}, { cwd: repo.dir, ui: stageArea('tooling') });
 
     expect(repo.staged()).toEqual([
       'M\t.github/ci.yml',
@@ -141,7 +141,7 @@ describe('git add . — configuration', () => {
     touchEverything(repo);
     const before = repo.index();
 
-    const result = await run(['add', '.', '--area', 'mobile', '--yes'], { cwd: repo.dir });
+    const result = await run('add', { areas: ['mobile'], yes: true }, { cwd: repo.dir });
 
     expect(result.code).toBe(2);
     expect(result.output).toContain('Unknown project area "mobile"');
@@ -157,7 +157,7 @@ describe('git add . — configuration', () => {
     });
     repo.write('frontend/app.js', 'changed\n');
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('web') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('web') });
 
     expect(result.code).toBe(2);
     expect(result.output).toMatch(/Invalid ~\/\.git-workflow\/config\/repositories\/.*\.conf \(3 problems\)/);
@@ -172,7 +172,7 @@ describe('git add . — configuration', () => {
     repo.write('frontend/app.js', 'changed\n');
     repo.writeConfigText(`[repository]\n\tmatch = "path:${repo.dir}"\n[area "web\n`);
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('frontend') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
 
     expect(result.code).toBe(2);
     expect(result.output).toMatch(/Could not read .*\.conf/);
@@ -184,11 +184,11 @@ describe('git add . — configuration', () => {
     const repo = createRepo({ config: null });
     repo.write('backend/server.js', 'changed\n');
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: scriptedUi() });
+    const result = await run('add', {}, { cwd: repo.dir, ui: scriptedUi() });
 
     expect(result.code).toBe(2);
     expect(result.output).toContain('This repository is not registered');
-    expect(result.output).toContain('git-workflow repo register');
+    expect(result.output).toContain('Register it (the configuration is stored in');
     expect(repo.staged()).toEqual([]);
   });
 
@@ -197,7 +197,7 @@ describe('git add . — configuration', () => {
     repo.write('backend/server.js', 'changed\n');
     const ui = stageArea('backend');
 
-    const result = await run(['add', '.'], {
+    const result = await run('add', {}, {
       cwd: repo.dir,
       ui,
       env: { ...process.env, GIT_WORKFLOW_MODE: 'on' },
@@ -220,7 +220,7 @@ describe('git add . — configuration', () => {
     repo.write('backend/src/deep/file.js', '1\n');
     const ui = stageArea('backend');
 
-    const result = await run(['add', '.'], { cwd: path.join(repo.dir, 'backend/src/deep'), ui });
+    const result = await run('add', {}, { cwd: path.join(repo.dir, 'backend/src/deep'), ui });
 
     expect(result.code).toBe(0);
     expect(ui.called('selectArea')[0].options.defaultValue).toBe('backend');
@@ -241,7 +241,7 @@ describe('git add . — kinds of changes', () => {
     repo.rename('frontend/old-name.js', 'frontend/new-name.js');
 
     const ui = stageArea('frontend');
-    const result = await run(['add', '.'], { cwd: repo.dir, ui });
+    const result = await run('add', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(repo.staged()).toEqual([
@@ -279,7 +279,7 @@ describe('git add . — kinds of changes', () => {
     repo.write('frontend/weird-not-matched.js', 'must also be staged as its own file\n');
     repo.write('backend/my file (1).js', 'unrelated\n');
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('frontend') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
 
     expect(result.code).toBe(0);
     const staged = repo
@@ -302,7 +302,7 @@ describe('git add . — kinds of changes', () => {
     repo.write('frontend/debug.log', 'noise\n');
     repo.write('frontend/app.js', 'changed\n');
 
-    await run(['add', '.'], { cwd: repo.dir, ui: stageArea('frontend') });
+    await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
 
     expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
   });
@@ -317,7 +317,7 @@ describe('git add . — preserving existing work', () => {
     const backendIndexBefore = repo.git(['ls-files', '--stage', 'backend/server.js']);
     repo.write('frontend/app.js', 'changed\n');
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('frontend') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
 
     expect(result.code).toBe(0);
     expect(repo.git(['ls-files', '--stage', 'backend/server.js'])).toBe(backendIndexBefore);
@@ -334,7 +334,7 @@ describe('git add . — preserving existing work', () => {
     repo.write('backend/untracked.js', 'x\n');
     repo.write('scratch.txt', 'x\n');
 
-    await run(['add', '.'], { cwd: repo.dir, ui: stageArea('docs') });
+    await run('add', {}, { cwd: repo.dir, ui: stageArea('docs') });
 
     expect(repo.staged()).toEqual(['M\tdocs/guide.md']);
     const status = repo.git(['status', '--porcelain', '--untracked-files=all']);
@@ -353,33 +353,13 @@ describe('git add . — preserving existing work', () => {
     repo.git(['add', 'README.md']);
     const before = repo.index();
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: scriptedUi(answers) });
+    const result = await run('add', {}, { cwd: repo.dir, ui: scriptedUi(answers) });
 
     expect(result.code).toBe(3);
     expect(result.output).toContain('Cancelled. Nothing was staged.');
     expect(repo.index()).toBe(before);
     expect(repo.readState()).toBeNull();
   });
-
-  it('treats Ctrl+C in a prompt as cancellation (exit 130) without changes', async () => {
-    const repo = createRepo();
-    touchEverything(repo);
-    const before = repo.index();
-    const ctrlC = () => {
-      const error = new Error('User force closed the prompt with SIGINT');
-      error.name = 'ExitPromptError';
-      throw error;
-    };
-
-    const result = await run(['add', '.'], {
-      cwd: repo.dir,
-      ui: scriptedUi({ selectArea: ctrlC }),
-    });
-
-    expect(result.code).toBe(130);
-    expect(repo.index()).toBe(before);
-  });
-
   it('shows a preview with the file count before asking', async () => {
     const repo = createRepo();
     repo.write('frontend/a.js', '1\n');
@@ -392,7 +372,7 @@ describe('git add . — preserving existing work', () => {
       },
     });
 
-    await run(['add', '.'], { cwd: repo.dir, ui });
+    await run('add', {}, { cwd: repo.dir, ui });
 
     const order = ui.calls.map((call) => call.name);
     expect(order).toEqual([
@@ -410,7 +390,7 @@ describe('git add . — edge cases', () => {
     const repo = createRepo();
     const ui = scriptedUi();
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui });
+    const result = await run('add', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(result.output).toContain('Nothing to stage');
@@ -421,7 +401,7 @@ describe('git add . — edge cases', () => {
     const repo = createRepo();
     repo.write('backend/server.js', 'changed\n');
 
-    const result = await run(['add', '.'], {
+    const result = await run('add', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectArea: 'docs' }),
     });
@@ -434,7 +414,7 @@ describe('git add . — edge cases', () => {
   it('works before the first commit', async () => {
     const repo = createRepo({ commit: false });
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('backend') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('backend') });
 
     expect(result.code).toBe(0);
     expect(repo.staged()).toEqual(['A\tbackend/auth.js', 'A\tbackend/server.js']);
@@ -452,27 +432,27 @@ describe('git add . — edge cases', () => {
     expect(() => repo.git(['merge', 'other'])).toThrow();
     const before = repo.index();
 
-    const blocked = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('frontend') });
+    const blocked = await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
     expect(blocked.code).toBe(1);
     expect(blocked.output).toContain('still contain merge conflict markers');
     expect(repo.index()).toBe(before);
 
     repo.write('frontend/app.js', 'resolved\n');
-    const resolved = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('frontend') });
+    const resolved = await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
     expect(resolved.code).toBe(0);
     expect(repo.git(['diff', '--name-only', '--diff-filter=U'])).toBe('');
   });
 
   it('fails with exit code 128 outside a repository', async () => {
     const { tempDir } = await import('../helpers/repo.js');
-    const result = await run(['add', '.'], { cwd: tempDir() });
+    const result = await run('add', {}, { cwd: tempDir() });
     expect(result.code).toBe(128);
     expect(result.output).toContain('Not a Git repository');
   });
 
   it('fails clearly when Git is not installed', async () => {
     const repo = createRepo();
-    const result = await run(['add', '.'], {
+    const result = await run('add', {}, {
       cwd: repo.dir,
       env: { ...process.env, GIT_WORKFLOW_GIT_BINARY: '/nonexistent/git' },
     });
@@ -492,7 +472,7 @@ describe('git add . — summary, partial staging and nested repositories', () =>
     repo.git(['add', 'README.md']);
     const ui = stageArea('frontend');
 
-    await run(['add', '.'], { cwd: repo.dir, ui });
+    await run('add', {}, { cwd: repo.dir, ui });
 
     const summary = ui.called('showChangeSummary')[0].options;
     expect(summary.totals).toMatchObject({
@@ -520,7 +500,7 @@ describe('git add . — summary, partial staging and nested repositories', () =>
     const indexBefore = repo.git(['ls-files', '--stage', 'frontend/app.js']);
     const ui = stageArea('frontend', { choosePartialHandling: false });
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui });
+    const result = await run('add', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(repo.git(['ls-files', '--stage', 'frontend/app.js'])).toBe(indexBefore);
@@ -537,7 +517,7 @@ describe('git add . — summary, partial staging and nested repositories', () =>
     repo.git(['add', 'frontend/app.js']);
     repo.write('frontend/app.js', 'v2\n');
 
-    await run(['add', '.'], {
+    await run('add', {}, {
       cwd: repo.dir,
       ui: stageArea('frontend', { choosePartialHandling: true }),
     });
@@ -552,10 +532,10 @@ describe('git add . — summary, partial staging and nested repositories', () =>
     repo.git(['add', 'frontend/app.js']);
     repo.write('frontend/app.js', 'v2\n');
 
-    await run(['add', '.', '--area', 'frontend', '--yes'], { cwd: repo.dir });
+    await run('add', { areas: ['frontend'], yes: true }, { cwd: repo.dir });
     expect(repo.git(['show', ':frontend/app.js'])).toBe('v1');
 
-    await run(['add', '.', '--area', 'frontend', '--yes', '--include-partial'], { cwd: repo.dir });
+    await run('add', { areas: ['frontend'], yes: true, includePartial: true }, { cwd: repo.dir });
     expect(repo.git(['show', ':frontend/app.js'])).toBe('v2');
   });
 
@@ -565,7 +545,7 @@ describe('git add . — summary, partial staging and nested repositories', () =>
     repo.git(['init', '-q', 'frontend/vendor-lib']);
     repo.write('frontend/app.js', 'changed\n');
 
-    const result = await run(['add', '.'], { cwd: repo.dir, ui: stageArea('frontend') });
+    const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
 
     expect(result.code).toBe(0);
     expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
@@ -583,7 +563,7 @@ describe('git add . — summary, partial staging and nested repositories', () =>
     ];
     for (const name of names) repo.write(name, 'x\n');
 
-    await run(['add', '.'], { cwd: repo.dir, ui: stageArea('backend') });
+    await run('add', {}, { cwd: repo.dir, ui: stageArea('backend') });
 
     const staged = repo
       .git(['diff', '--cached', '--name-only', '-z'])

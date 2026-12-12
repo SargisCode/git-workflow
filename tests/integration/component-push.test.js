@@ -49,7 +49,7 @@ describe('git push — one component at a time', () => {
     const e = commit(repo, ['infra/main.tf'], 'feat(infra): e');
 
     const ui = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true });
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     expect(names(ui)).toEqual([['front', 1], ['back', 1], ['infra', 2]]);
@@ -71,7 +71,7 @@ describe('git push — one component at a time', () => {
     const d = commit(repo, ['infra/main.tf'], 'feat(infra): d');
 
     const ui = scriptedUi({ selectPushComponent: 'infra', confirmComponentPush: true });
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     const menu = ui.called('selectPushComponent')[0].options.components;
@@ -109,11 +109,11 @@ describe('git push — one component at a time', () => {
       status: repo.git(['status', '--porcelain']),
     });
 
-    const atMenu = await run(['push'], { cwd: repo.dir, ui: scriptedUi({ selectPushComponent: 'cancel' }) });
+    const atMenu = await run('push', {}, { cwd: repo.dir, ui: scriptedUi({ selectPushComponent: 'cancel' }) });
     expect(atMenu.code).toBe(3);
     expect(snapshot()).toEqual(before);
 
-    const atConfirm = await run(['push'], {
+    const atConfirm = await run('push', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectPushComponent: 'back', confirmComponentPush: false }),
     });
@@ -131,22 +131,22 @@ describe('git push — one component at a time', () => {
     const history = repo.git(['rev-list', 'HEAD']);
 
     const first = scriptedUi({ selectPushComponent: 'back', confirmComponentPush: true });
-    await run(['push'], { cwd: repo.dir, ui: first });
+    await run('push', {}, { cwd: repo.dir, ui: first });
     expect(names(first)).toEqual([['front', 2], ['back', 1], ['docks', 1]]);
     expect(git(remote, ['log', '--format=%s', 'main', '-2'])).toBe('feat(back): c\nfeat(front): b');
 
     const second = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true });
-    const pushed = await run(['push'], { cwd: repo.dir, ui: second });
+    const pushed = await run('push', {}, { cwd: repo.dir, ui: second });
     expect(names(second)).toEqual([['front', 1], ['docks', 1]]);
     expect(pushed.output).toContain('Still unpushed: docks (1)');
 
     const third = scriptedUi({ confirmPush: true });
-    await run(['push'], { cwd: repo.dir, ui: third });
+    await run('push', {}, { cwd: repo.dir, ui: third });
     expect(third.called('selectPushComponent')).toEqual([]);
 
     expect(git(remote, ['rev-list', 'main'])).toBe(history);
     expect(repo.git(['rev-list', 'HEAD'])).toBe(history);
-    expect((await run(['push'], { cwd: repo.dir, ui: scriptedUi() })).output).toContain('Nothing to push');
+    expect((await run('push', {}, { cwd: repo.dir, ui: scriptedUi() })).output).toContain('Nothing to push');
   });
 
   it('commits shared by several components and commits outside every component are shown as such', async () => {
@@ -156,7 +156,7 @@ describe('git push — one component at a time', () => {
     commit(repo, ['back/api.ts'], 'fix(back): x');
 
     const ui = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true });
-    await run(['push'], { cwd: repo.dir, ui });
+    await run('push', {}, { cwd: repo.dir, ui });
 
     expect(names(ui)).toEqual([['front', 1], ['back', 2], [':other', 1]]);
     expect(ui.called('selectPushComponent')[0].options.components[2].label).toBe('(other commits)');
@@ -165,31 +165,31 @@ describe('git push — one component at a time', () => {
     expect(remoteHead(remote)).toBe(shared);
 
     const other = scriptedUi({ selectPushComponent: ':other', confirmComponentPush: true });
-    await run(['push'], { cwd: repo.dir, ui: other });
+    await run('push', {}, { cwd: repo.dir, ui: other });
     expect(git(remote, ['log', '-1', '--format=%s', 'main'])).toBe('docs: readme');
   });
 });
 
 describe('git push — components without a terminal', () => {
-  it('never pushes everything implicitly: --yes needs --area or --all', async () => {
+  it('never pushes everything implicitly: yes needs a component or all', async () => {
     const { repo, remote } = setup();
     const before = remoteHead(remote);
     commit(repo, ['front/app.ts'], 'feat(front): b');
     const c = commit(repo, ['back/api.ts'], 'feat(back): c');
 
-    const refused = await run(['push', '--yes'], { cwd: repo.dir });
+    const refused = await run('push', { yes: true }, { cwd: repo.dir });
     expect(refused.code).toBe(2);
     expect(refused.output).toContain('belong to 2 components (front, back)');
-    expect(refused.output).toContain('--area <component>');
+    expect(refused.output).toContain('Choose one component to push');
     expect(remoteHead(remote)).toBe(before);
 
-    const unknown = await run(['push', '--yes', '--area', 'nope'], { cwd: repo.dir });
+    const unknown = await run('push', { areas: ['nope'], yes: true }, { cwd: repo.dir });
     expect(unknown.output).toContain('Unknown component "nope"');
-    const empty = await run(['push', '--yes', '--area', 'docks'], { cwd: repo.dir });
+    const empty = await run('push', { areas: ['docks'], yes: true }, { cwd: repo.dir });
     expect(empty.output).toContain('"docks" has no unpushed commits');
     expect(remoteHead(remote)).toBe(before);
 
-    const back = await run(['push', '--yes', '--area', 'back'], { cwd: repo.dir });
+    const back = await run('push', { areas: ['back'], yes: true }, { cwd: repo.dir });
     expect(back.code, back.output).toBe(0);
     expect(back.output).toContain('Also publishing 1 dependent commit(s): front (1)');
     expect(remoteHead(remote)).toBe(c);
@@ -199,7 +199,7 @@ describe('git push — components without a terminal', () => {
     const { repo, remote } = setup();
     commit(repo, ['front/app.ts'], 'feat(front): b');
     commit(repo, ['back/api.ts'], 'feat(back): c');
-    expect((await run(['push', '--yes', '--all'], { cwd: repo.dir })).code).toBe(0);
+    expect((await run('push', { yes: true, all: true }, { cwd: repo.dir })).code).toBe(0);
     expect(remoteHead(remote)).toBe(repo.head());
   });
 });
@@ -217,7 +217,7 @@ describe('git push — component push failures', () => {
     commit(repo, ['back/api.ts'], 'feat(back): c');
     const head = repo.head();
 
-    const result = await run(['push'], {
+    const result = await run('push', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true }),
     });
@@ -241,7 +241,7 @@ describe('git push — component push failures', () => {
     repo.git(['fetch', '-q']);
     const ui = scriptedUi();
 
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.output).toContain('have diverged');
     expect(ui.called('selectPushComponent')).toEqual([]);
@@ -254,7 +254,7 @@ describe('git push — component push failures', () => {
     commit(repo, ['back/api.ts'], 'feat(back): c');
     writeFileSync(path.join(repo.dir, '.git/hooks/pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 
-    const result = await run(['push'], {
+    const result = await run('push', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true }),
     });
@@ -271,9 +271,9 @@ describe('git push — component push failures', () => {
     commit(repo, ['front/app.ts'], 'feat(front): b');
     commit(repo, ['back/api.ts'], 'feat(back): c');
 
-    for (const args of [['push', '--yes', '--area', 'front'], ['push']]) {
+    for (const options of [{ yes: true, areas: ['front'] }, {}]) {
       const ui = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true });
-      const result = await run(args, { cwd: repo.dir, ui });
+      const result = await run('push', options, { cwd: repo.dir, ui });
       expect(result.code, result.output).not.toBe(0);
       expect(result.output).toContain('push.default');
       expect(ui.called('selectPushComponent')).toHaveLength(0);
@@ -289,7 +289,7 @@ describe('git push — component push failures', () => {
     const b = commit(repo, ['front/app.ts'], 'feat(front): b');
     commit(repo, ['back/api.ts'], 'feat(back): c');
 
-    const result = await run(['push', '--yes', '--area', 'front'], { cwd: repo.dir });
+    const result = await run('push', { areas: ['front'], yes: true }, { cwd: repo.dir });
     expect(result.code, result.output).toBe(0);
     expect(remoteHead(remote)).toBe(b);
   });
@@ -305,7 +305,7 @@ describe('git push — component push failures', () => {
 
     for (const [component, tip, pushed] of [['front', b, [b]], ['infra', d, [c, d]]]) {
       const ui = scriptedUi({ selectPushComponent: component, confirmComponentPush: false });
-      const result = await run(['push'], { cwd: repo.dir, ui });
+      const result = await run('push', {}, { cwd: repo.dir, ui });
       expect(result.code).not.toBe(0);
       const { plan } = ui.called('showComponentPushPlan')[0].options;
       expect(plan.tip.sha).toBe(tip);
@@ -313,7 +313,7 @@ describe('git push — component push failures', () => {
     }
 
     const ui = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true });
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
     expect(result.code, result.output).toBe(0);
     expect(remoteHead(remote)).toBe(b);
     expect(result.output).not.toContain('depends on');
@@ -327,7 +327,7 @@ describe('git push — component push failures', () => {
     commit(repo, ['back/api.ts'], 'feat(back): c');
 
     const ui = scriptedUi({ selectPushComponent: 'front', confirmComponentPush: true, confirmSetUpstream: true });
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     expect(names(ui)).toEqual([['front', 1], ['back', 1]]);

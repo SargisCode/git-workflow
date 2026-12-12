@@ -2,9 +2,15 @@ import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { GitError, NotARepositoryError, WorkflowError } from '../utils/errors.js';
+import { BranchLineage } from './branch-lineage.js';
+import { BranchService } from './branches.js';
 import { CommitService } from './commits.js';
+import { ConflictResolver } from './conflicts.js';
 import { GitIndex } from './git-index.js';
+import { HistoryService } from './history.js';
 import { RemoteService } from './remote.js';
+import { StashService } from './stashes.js';
+import { SyncService } from './sync.js';
 
 export const MIN_GIT_VERSION = [2, 31, 0];
 
@@ -39,6 +45,12 @@ export class Repository {
   #index;
   #commits;
   #remotes;
+  #branches;
+  #lineage;
+  #history;
+  #stashes;
+  #sync;
+  #conflicts;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -109,6 +121,30 @@ export class Repository {
 
   get remotes() {
     return (this.#remotes ??= new RemoteService(this));
+  }
+
+  get lineage() {
+    return (this.#lineage ??= new BranchLineage(this));
+  }
+
+  get branches() {
+    return (this.#branches ??= new BranchService(this));
+  }
+
+  get history() {
+    return (this.#history ??= new HistoryService(this));
+  }
+
+  get stashes() {
+    return (this.#stashes ??= new StashService(this));
+  }
+
+  get sync() {
+    return (this.#sync ??= new SyncService(this));
+  }
+
+  get conflicts() {
+    return (this.#conflicts ??= new ConflictResolver(this));
   }
 
   async currentBranch() {

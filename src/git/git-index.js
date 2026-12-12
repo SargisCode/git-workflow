@@ -28,7 +28,7 @@ export class GitIndex {
     if (/index\.lock/.test(stderr)) {
       hint = 'Another Git process is using this repository. Wait for it to finish; remove .git/index.lock only if no Git process is running.';
     } else if (/did not match any files/.test(stderr)) {
-      hint = 'Files changed while the preview was shown. Run "git add ." again to refresh the list.';
+      hint = 'Files changed while the preview was shown. Stage again to refresh the list.';
     }
     throw new GitError(`Staging failed; the index was not changed. ${stderr}`, { args, code: result.code, stderr, hint });
   }

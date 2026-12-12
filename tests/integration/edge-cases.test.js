@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanupTemp, createRemote, createRepo, git, run, scriptedUi, tempDir } from '../helpers/repo.js';
+import { cleanupTemp, createRemote, createRepo, git, run, scriptedUi, stagingAreas, tempDir } from '../helpers/repo.js';
 import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
@@ -17,10 +17,9 @@ const FILES = {
 const AREAS = { front: { paths: ['front/'] }, back: { paths: ['back/'] }, infra: { paths: ['infra/'] } };
 const isolated = (extra = {}) => createRepo({ files: FILES, config: { areas: AREAS, staging: { mode: 'isolated' }, ...extra } });
 const shared = () => createRepo({ files: FILES, config: { areas: AREAS } });
-const SHELL = { ...process.env, GIT_WORKFLOW_SHELL: 'zsh' };
-const add = (repo, ...args) => run(['add', ...args], { cwd: repo.dir, env: SHELL });
-const commit = (repo, area, extra = []) =>
-  run(['commit', '--area', area, '-t', 'fix', '-m', 'x', '--yes', ...extra], { cwd: repo.dir });
+const add = (repo, ...paths) => run('stage', { paths }, { cwd: repo.dir });
+const commit = (repo, area, extra = {}) =>
+  run('commit', { areas: [area], type: 'fix', message: 'x', yes: true, ...extra }, { cwd: repo.dir });
 const committed = (repo) => repo.git(['show', '--name-only', '--format=', 'HEAD']).split('\n').filter(Boolean).sort();
 
 function hook(repo, name, script) {
@@ -36,7 +35,7 @@ describe('sparse checkout', () => {
     expect(existsSync(path.join(repo.dir, 'back/a.txt'))).toBe(false);
     repo.write('front/a.txt', '2\n');
 
-    expect((await run(['stage', 'back/'], { cwd: repo.dir })).output).toContain('No changes in back/');
+    expect((await run('stage', { paths: ['back/'] }, { cwd: repo.dir })).output).toContain('No changes in back/');
     expect((await add(repo, 'front/')).code).toBe(0);
     expect((await commit(repo, 'front')).code).toBe(0);
 
@@ -104,7 +103,7 @@ describe('hooks', () => {
     const locked = await commit(repo, 'back');
     expect(locked.code).toBe(0);
     expect(locked.output).toContain('could not be updated (another Git process holds .git/index.lock)');
-    const printed = /command git (-C .+ --literal-pathspecs reset -q -- back\/b\.txt)/.exec(locked.output);
+    const printed = /align them with: git (-C .+ --literal-pathspecs reset -q -- back\/b\.txt)/.exec(locked.output);
     expect(printed, locked.output).not.toBeNull();
     rmSync(path.join(repo.dir, '.git/index.lock'));
     const repaired = spawnSync('sh', ['-c', `git ${printed[1]}`], { cwd: path.join(repo.dir, 'front'), encoding: 'utf8' });
@@ -122,18 +121,18 @@ describe('moved repository', () => {
     const moved = path.join(path.dirname(repo.dir), 'moved here');
     renameSync(repo.dir, moved);
 
-    const before = await run(['staged'], { cwd: moved });
+    const before = await run('unstage', { areas: ['back'] }, { cwd: moved });
     expect(before.code).toBe(2);
-    expect(before.output).toContain(`--from ${name}`);
+    expect(before.output).toContain(`Register it from "${name}"`);
 
-    const result = await run(['repo', 'register', '--from', name, '--yes'], { cwd: moved });
+    const result = await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('Staged changes kept for: back');
     expect(readFileSync(repo.configFile(), 'utf8')).toContain(`path:${moved}`);
-    const staged = JSON.parse((await run(['staged', '--json'], { cwd: moved })).output);
-    expect(staged.areas.find((area) => area.name === 'back').files.map((file) => file.path)).toEqual(['back/a.txt']);
+    const staged = { areas: await stagingAreas(moved) };
+    expect(staged.areas.find((area) => area.name === 'back').files).toEqual(['back/a.txt']);
 
-    const again = await run(['repo', 'register', '--from', name, '--yes'], { cwd: moved });
+    const again = await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved });
     expect(again.code).not.toBe(0);
   });
 
@@ -147,7 +146,7 @@ describe('moved repository', () => {
     const moved = path.join(path.dirname(repo.dir), 'moved old');
     renameSync(repo.dir, moved);
 
-    const result = await run(['repo', 'register', '--from', name, '--yes'], { cwd: moved });
+    const result = await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('Staged changes kept for: back');
   });
@@ -158,7 +157,7 @@ describe('moved repository', () => {
     const moved = path.join(path.dirname(repo.dir), 'moved ask');
     renameSync(repo.dir, moved);
     const ui = scriptedUi({ confirmMoveRegistration: false });
-    const result = await run(['repo', 'register', '--from', name], { cwd: moved, ui });
+    const result = await run('repo', { subcommand: 'register', from: name }, { cwd: moved, ui });
     expect(result.code).not.toBe(0);
     expect(ui.called('confirmMoveRegistration')).toHaveLength(1);
     expect(readFileSync(repo.configFile(), 'utf8')).not.toContain(`path:${moved}`);
@@ -170,18 +169,18 @@ describe('moved repository', () => {
     const worktree = path.join(tempDir(), 'wt');
     repo.git(['worktree', 'add', '-q', '-b', 'wt', worktree]);
     writeFileSync(path.join(worktree, 'back/a.txt'), 'worktree\n');
-    expect((await run(['stage', 'back/'], { cwd: worktree })).code).toBe(0);
+    expect((await run('stage', { paths: ['back/'] }, { cwd: worktree })).code).toBe(0);
     const moved = path.join(path.dirname(repo.dir), 'moved wt');
     renameSync(repo.dir, moved);
 
-    const result = await run(['repo', 'register', '--from', name, '--yes'], { cwd: moved });
+    const result = await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('back (worktree ');
     expect(result.output).toContain('worktree repair');
 
     git(moved, ['worktree', 'repair']);
-    const staged = JSON.parse((await run(['staged', '--json'], { cwd: worktree })).output);
-    expect(staged.areas.find((area) => area.name === 'back').files.map((file) => file.path)).toEqual(['back/a.txt']);
+    const staged = { areas: await stagingAreas(worktree) };
+    expect(staged.areas.find((area) => area.name === 'back').files).toEqual(['back/a.txt']);
   });
 
   it('a linked worktree inside the moved directory moves with it', async () => {
@@ -189,28 +188,28 @@ describe('moved repository', () => {
     const name = path.basename(repo.configFile(), '.conf');
     repo.git(['worktree', 'add', '-q', '-b', 'inner', '.inner']);
     writeFileSync(path.join(repo.dir, '.inner/back/a.txt'), 'inner\n');
-    expect((await run(['stage', 'back/'], { cwd: path.join(repo.dir, '.inner') })).code).toBe(0);
+    expect((await run('stage', { paths: ['back/'] }, { cwd: path.join(repo.dir, '.inner') })).code).toBe(0);
     const moved = path.join(path.dirname(repo.dir), 'moved inner');
     renameSync(repo.dir, moved);
 
-    const result = await run(['repo', 'register', '--from', name, '--yes'], { cwd: moved });
+    const result = await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain(`back (worktree ${path.join(moved, '.inner')})`);
     expect(result.output).toContain(`worktree repair '${path.join(moved, '.inner')}'`);
 
     git(moved, ['worktree', 'repair', path.join(moved, '.inner')]);
-    const staged = JSON.parse((await run(['staged', '--json'], { cwd: path.join(moved, '.inner') })).output);
-    expect(staged.areas.find((area) => area.name === 'back').files.map((file) => file.path)).toEqual(['back/a.txt']);
+    const staged = { areas: await stagingAreas(path.join(moved, '.inner')) };
+    expect(staged.areas.find((area) => area.name === 'back').files).toEqual(['back/a.txt']);
   });
 
-  it('refuses settings options together with --from', async () => {
+  it('refuses settings together with registering from an old registration', async () => {
     const repo = isolated();
     const name = path.basename(repo.configFile(), '.conf');
     const moved = path.join(path.dirname(repo.dir), 'moved opts');
     renameSync(repo.dir, moved);
-    const result = await run(['repo', 'register', '--from', name, '--area', 'web=web/'], { cwd: moved });
+    const result = await run('repo', { subcommand: 'register', from: name, areas: ['web=web/'] }, { cwd: moved });
     expect(result.code).not.toBe(0);
-    expect(result.output).toContain('cannot be combined with --area');
+    expect(result.output).toContain('cannot be combined with areas');
     expect(readFileSync(repo.configFile(), 'utf8')).not.toContain(`path:${moved}`);
   });
 });
@@ -219,7 +218,7 @@ describe('component paths', () => {
   it('warns about an area path that matches nothing, e.g. a case difference', async () => {
     const repo = createRepo({ files: FILES, config: null });
     const result = await run(
-      ['repo', 'register', '--yes', '--no-detect', '--area', 'Front=Front/', '--area', 'back=back/', '--area', 'later=later/'],
+      'repo', { subcommand: 'register', areas: ['Front=Front/', 'back=back/', 'later=later/'], noDetect: true, yes: true },
       { cwd: repo.dir },
     );
     expect(result.code, result.output).toBe(0);
@@ -235,7 +234,7 @@ describe('component paths', () => {
     });
     repo.write('cfg/a1.txt', '2\n');
     repo.git(['add', 'cfg/a1.txt']);
-    expect((await run(['commit', '-t', 'fix', '-m', 'x', '--yes'], { cwd: repo.dir })).code).toBe(0);
+    expect((await run('commit', { yes: true, type: 'fix', message: 'x' }, { cwd: repo.dir })).code).toBe(0);
     expect(repo.lastMessage()).toBe('fix(cfg): x');
   });
 
@@ -257,7 +256,7 @@ describe('component paths', () => {
     expect(committed(repo)).toEqual(['front/a.txt']);
 
     const ui = scriptedUi({ selectPushComponent: 'shared', confirmComponentPush: true });
-    await run(['push'], { cwd: repo.dir, ui });
+    await run('push', {}, { cwd: repo.dir, ui });
     expect(ui.called('selectPushComponent')[0].options.components.map((c) => [c.name, c.count])).toEqual([
       ['front', 1],
       ['shared', 1],
@@ -276,7 +275,7 @@ describe('submodules', () => {
     repo.write('back/a.txt', '2\n');
 
     await add(repo, 'front/', 'back/');
-    const result = await run(['commit', '--area', 'front', '-t', 'chore', '-m', 'bump', '--yes'], { cwd: repo.dir });
+    const result = await run('commit', { areas: ['front'], yes: true, type: 'chore', message: 'bump' }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     expect(committed(repo)).toEqual(['front/lib']);
@@ -308,7 +307,7 @@ describe('push', () => {
     repo.git(['pull', '-q', '--no-rebase', '--no-edit']);
     change(repo, 'back/a.txt', 'feat(back): c');
 
-    const result = await run(['push', '--yes', '--area', 'back'], { cwd: repo.dir });
+    const result = await run('push', { areas: ['back'], yes: true }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('merge commit (1)');
@@ -322,17 +321,9 @@ describe('push', () => {
     change(repo, 'back/a.txt', 'feat(back): c');
     repo.git(['tag', '-a', 'v2', '-m', 'v2']);
 
-    expect((await run(['push', '--yes', '--area', 'front'], { cwd: repo.dir })).code).toBe(0);
+    expect((await run('push', { areas: ['front'], yes: true }, { cwd: repo.dir })).code).toBe(0);
 
     expect(git(remote, ['tag'])).toBe('v1');
-  });
-});
-
-describe('doctor', () => {
-  it('warns about exported GIT_INDEX_FILE / GIT_DIR', async () => {
-    const repo = shared();
-    const result = await run(['doctor'], { cwd: repo.dir, env: { ...process.env, GIT_INDEX_FILE: '/tmp/other-index' } });
-    expect(result.output).toMatch(/Git environment\s+GIT_INDEX_FILE=\/tmp\/other-index/);
   });
 });
 
@@ -348,8 +339,8 @@ describe('review fixes', () => {
     const moved = path.join(path.dirname(repo.dir), 'moved');
     renameSync(repo.dir, moved);
 
-    expect((await run(['repo', 'register', '--from', name, '--yes'], { cwd: moved })).code).toBe(0);
-    const result = await run(['commit', '--area', 'repository', '-t', 'fix', '-m', 'x', '--yes'], { cwd: moved });
+    expect((await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved })).code).toBe(0);
+    const result = await run('commit', { areas: ['repository'], yes: true, type: 'fix', message: 'x' }, { cwd: moved });
 
     expect(result.code, result.output).toBe(0);
     expect(git(moved, ['show', '--name-only', '--format=', 'HEAD'])).toBe('repository/x.txt');
@@ -364,7 +355,7 @@ describe('review fixes', () => {
     const moved = path.join(path.dirname(repo.dir), 'moved');
     renameSync(repo.dir, moved);
 
-    const result = await run(['repo', 'register', '--from', name, '--yes'], { cwd: moved });
+    const result = await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved });
 
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('Staged changes kept for: back');
@@ -383,8 +374,8 @@ describe('review fixes', () => {
     repo.write('front/a.txt', '2\n');
 
     expect((await add(repo, 'front/')).code).toBe(0);
-    const staged = JSON.parse((await run(['staged', '--json'], { cwd: repo.dir })).output);
-    const files = (name) => staged.areas.find((area) => area.name === name).files.map((file) => file.path).sort();
+    const staged = { areas: await stagingAreas(repo.dir) };
+    const files = (name) => staged.areas.find((area) => area.name === name).files.sort();
     expect(files('front')).toEqual(['front/a.txt', 'front/shared/special.js']);
     expect(files('shared')).toEqual(['front/shared/u.js']);
   });
@@ -398,15 +389,9 @@ describe('review fixes', () => {
     repo.write('front/shared/u.js', '2\n');
     const ui = scriptedUi({ selectArea: 'front', confirmStaging: false });
 
-    await run(['add', '.'], { cwd: repo.dir, ui });
+    await run('add', {}, { cwd: repo.dir, ui });
 
     expect(ui.called('showStagingPreview')[0].options.paths).toEqual(['front/a.txt']);
-  });
-
-  it('doctor also warns about GIT_COMMON_DIR', async () => {
-    const repo = shared();
-    const result = await run(['doctor'], { cwd: repo.dir, env: { ...process.env, GIT_COMMON_DIR: '/tmp/elsewhere' } });
-    expect(result.output).toMatch(/Git environment\s+GIT_COMMON_DIR=\/tmp\/elsewhere/);
   });
 });
 
@@ -418,7 +403,7 @@ describe('commit questions for chosen files', () => {
     repo.git(['add', 'index.js', 'main.js']);
     const ui = scriptedUi({ selectCommitType: 'feat', selectScope: null, inputDescription: 'entry points', confirmCommit: 'yes' });
 
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    const result = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     const order = ui.calls.map((call) => call.name).filter((name) => ['selectCommitType', 'selectScope'].includes(name));

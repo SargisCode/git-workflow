@@ -90,7 +90,7 @@ const AUTH = {
 const NETWORK = {
   kind: 'network',
   message: 'Push failed: the remote could not be reached.',
-  hint: 'Check your network connection, VPN or proxy settings, then run "git push" again. No local data was changed.',
+  hint: 'Check your network connection, VPN or proxy settings, then push again. No local data was changed.',
 };
 
 const FAILURE_PATTERNS = [

@@ -1,12 +1,11 @@
-import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatRepositoryConfig } from '../../src/config/format.js';
 import {
-  PACKAGE_ROOT,
   cleanupTemp,
   createRemote,
+  effectiveConfig,
   git,
   run,
   tempDir,
@@ -30,11 +29,7 @@ function writeGlobal(text) {
   writeFileSync(file, text);
 }
 
-async function shown(dir) {
-  const result = await run(['config', '--json'], { cwd: dir });
-  if (result.code !== 0) throw new Error(result.output);
-  return JSON.parse(result.output);
-}
+const shown = (dir, env) => effectiveConfig(dir, env);
 
 function namedRepo(name, files = BASIC_FILES) {
   const dir = path.join(tempDir('gw-named-'), name);
@@ -121,7 +116,7 @@ describe('repository identification', () => {
     writeRepoFile('two', [`path:${dir}/`]);
     writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
 
-    const result = await run(['add', '.', '--area', 'all', '--yes'], { cwd: dir });
+    const result = await run('add', { areas: ['all'], yes: true }, { cwd: dir });
 
     expect(result.code).toBe(2);
     expect(result.output).toContain('More than one repository configuration matches');
@@ -139,9 +134,9 @@ describe('repository identification', () => {
     expect((await shown(worktree)).matchedBy).toBe(`path:${dir}`);
 
     writeFileSync(path.join(worktree, 'web/a.js'), 'in worktree\n');
-    expect((await run(['add', '.', '--area', 'web', '--yes'], { cwd: worktree })).code).toBe(0);
+    expect((await run('add', { areas: ['web'], yes: true }, { cwd: worktree })).code).toBe(0);
     writeFileSync(path.join(dir, 'web/a.js'), 'in main\n');
-    expect((await run(['add', '.', '--area', 'web', '--yes'], { cwd: dir })).code).toBe(0);
+    expect((await run('add', { areas: ['web'], yes: true }, { cwd: dir })).code).toBe(0);
     const states = readdirSync(path.join(process.env.HOME, '.git-workflow', 'state'));
     expect(states).toHaveLength(2);
     expect(workflowArtifacts(worktree)).toEqual([]);
@@ -173,9 +168,9 @@ describe('global and repository settings', () => {
 
   it('reports a broken global file with every problem', async () => {
     writeGlobal('[area "web"]\n\tpath = web/\n[push]\n\tconfirm = sometimes\n');
-    const result = await run(['config'], { cwd: namedRepo('x') });
-    expect(result.code).toBe(2);
-    expect(result.output).toContain('areas belong in a repository file');
+    const error = await shown(namedRepo('x')).catch((caught) => caught);
+    expect(error.message).toMatch(/^Invalid /);
+    expect(error.problems.join('\n')).toContain('areas belong in a repository file');
   });
 
   it('resolves the mode: environment > repository > global > "configured"', async () => {
@@ -185,70 +180,7 @@ describe('global and repository settings', () => {
     expect((await shown(dir)).mode).toBe('on');
     writeRepoFile('x', [`path:${dir}`], { workflow: { mode: 'off' } });
     expect((await shown(dir)).mode).toBe('off');
-    const forced = await run(['config', '--json'], {
-      cwd: dir,
-      env: { ...process.env, GIT_WORKFLOW_MODE: 'on' },
-    });
-    expect(JSON.parse(forced.output).mode).toBe('on');
-  });
-});
-
-describe('global command integration (real CLI through the shell function)', () => {
-  const SHELLS = ['bash', 'zsh'].filter((s) => spawnSync(s, ['-c', 'exit 0']).status === 0);
-
-  function viaShell(shell, cwd, command, env = {}) {
-    const file = path.join(PACKAGE_ROOT, 'shell', `git-workflow.${shell}`);
-    const args = shell === 'bash' ? ['--noprofile', '--norc', '-c'] : ['-f', '-c'];
-    return spawnSync(shell, [...args, `. "${file}"\n${command}`], {
-      cwd,
-      encoding: 'utf8',
-      env: { ...process.env, GIT_WORKFLOW_REQUIRE_TTY: '0', GIT_WORKFLOW_NODE: process.execPath, ...env },
-    });
-  }
-
-  it.each(SHELLS)('%s: a repository with mode = off runs the native command', (shell) => {
-    const dir = namedRepo('x');
-    writeRepoFile('x', [`path:${dir}`], { workflow: { mode: 'off' } });
-    writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
-    writeFileSync(path.join(dir, 'docs/new.md'), 'new\n');
-
-    const result = viaShell(shell, dir, 'git add .; echo "code=$?"');
-
-    expect(result.stdout).toContain('code=0');
-    expect(git(dir, ['diff', '--cached', '--name-only']).split('\n')).toEqual(['docs/new.md', 'web/a.js']);
-  });
-
-  it.each(SHELLS)('%s: with global mode = configured, only configured repositories start the workflow', (shell) => {
-    writeGlobal('[workflow]\n\tmode = configured\n');
-    const plain = namedRepo('plain');
-    const configured = namedRepo('configured');
-    writeRepoFile('configured', [`path:${configured}`], { areas: { web: { paths: ['web/'] } } });
-    for (const dir of [plain, configured]) writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
-
-    expect(viaShell(shell, plain, 'git add .; echo "code=$?"').stdout).toContain('code=0');
-    expect(git(plain, ['diff', '--cached', '--name-only'])).toBe('web/a.js');
-
-    const workflow = viaShell(shell, configured, 'git add . 2>&1; echo "code=$?"');
-    expect(workflow.stdout).toMatch(/--area/);
-    expect(workflow.stdout).toContain('code=2');
-    expect(git(configured, ['diff', '--cached', '--name-only'])).toBe('');
-  });
-
-  it.each(SHELLS)('%s: by default (no global file), only registered repositories start the workflow', (shell) => {
-    expect(existsSync(new WorkflowHome(process.env).globalConfigFile)).toBe(false);
-    const plain = namedRepo('plain');
-    const registered = namedRepo('registered');
-    writeRepoFile('registered', [`path:${registered}`], { areas: { web: { paths: ['web/'] } } });
-    for (const dir of [plain, registered]) writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
-
-    const native = viaShell(shell, plain, 'git add . 2>&1; echo "code=$?"');
-    expect(native.stdout).toContain('code=0');
-    expect(native.stdout).not.toMatch(/git-workflow|area/i);
-    expect(git(plain, ['diff', '--cached', '--name-only'])).toBe('web/a.js');
-
-    const workflow = viaShell(shell, registered, 'git add . 2>&1; echo "code=$?"');
-    expect(workflow.stdout).toMatch(/--area/);
-    expect(git(registered, ['diff', '--cached', '--name-only'])).toBe('');
+    expect((await shown(dir, { ...process.env, GIT_WORKFLOW_MODE: 'on' })).mode).toBe('on');
   });
 });
 
@@ -257,13 +189,13 @@ describe('repositories stay untouched', () => {
     const dir = namedRepo('clean');
     const remote = createRemote();
     git(dir, ['remote', 'add', 'origin', remote]);
-    expect((await run(['init', '--yes'], { cwd: dir })).code).toBe(0);
+    expect((await run('repo', { subcommand: 'register', yes: true }, { cwd: dir })).code).toBe(0);
     writeFileSync(path.join(dir, 'web/a.js'), 'feature\n');
 
-    expect((await run(['add', '.', '--area', 'web', '--yes'], { cwd: dir })).code).toBe(0);
-    const commit = await run(['commit', '--type', 'feat', '--message', 'add page', '--yes'], { cwd: dir });
+    expect((await run('add', { areas: ['web'], yes: true }, { cwd: dir })).code).toBe(0);
+    const commit = await run('commit', { yes: true, type: 'feat', message: 'add page' }, { cwd: dir });
     expect(commit.code).toBe(0);
-    expect((await run(['push', '--yes', '--all', '--set-upstream'], { cwd: dir })).code).toBe(0);
+    expect((await run('push', { yes: true, setUpstream: true, all: true }, { cwd: dir })).code).toBe(0);
 
     expect(git(dir, ['log', '-1', '--format=%s'])).toBe('feat(web): add page');
     expect(git(remote, ['rev-parse', 'main'])).toBe(git(dir, ['rev-parse', 'HEAD']));
@@ -290,8 +222,8 @@ describe('repositories stay untouched', () => {
     writeRepoFile('hooked', [`path:${dir}`]);
     writeFileSync(path.join(dir, 'api/b.js'), 'changed\n');
 
-    await run(['add', '.', '--area', 'api', '--yes'], { cwd: dir });
-    const result = await run(['commit', '--type', 'fix', '--message', 'x', '--yes'], { cwd: dir });
+    await run('add', { areas: ['api'], yes: true }, { cwd: dir });
+    const result = await run('commit', { yes: true, type: 'fix', message: 'x' }, { cwd: dir });
 
     expect(result.code).toBe(0);
     expect(readFileSync(log, 'utf8')).toBe('pre-commit\ncommit-msg\n');
@@ -305,9 +237,9 @@ describe('repositories stay untouched', () => {
     chmodSync(path.join(dir, '.git/hooks/pre-commit'), 0o755);
     const head = git(dir, ['rev-parse', 'HEAD']);
     writeFileSync(path.join(dir, 'api/b.js'), 'changed\n');
-    await run(['add', '.', '--area', 'api', '--yes'], { cwd: dir });
+    await run('add', { areas: ['api'], yes: true }, { cwd: dir });
 
-    const result = await run(['commit', '--type', 'fix', '--message', 'x', '--yes'], { cwd: dir });
+    const result = await run('commit', { yes: true, type: 'fix', message: 'x' }, { cwd: dir });
 
     expect(result.code).not.toBe(0);
     expect(git(dir, ['rev-parse', 'HEAD'])).toBe(head);

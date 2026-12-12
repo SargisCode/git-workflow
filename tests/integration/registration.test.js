@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanupTemp, git, run, scriptedUi, tempDir } from '../helpers/repo.js';
+import { Registrations } from '../../src/actions/repo/index.js';
+import { WorkflowServices } from '../../src/config/services.js';
+import { cleanupTemp, effectiveConfig, git, run, scriptedUi, tempDir } from '../helpers/repo.js';
 import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
@@ -42,15 +44,11 @@ const registrations = () => {
 const confFiles = () => registrations().filter((name) => name.endsWith('.conf'));
 const confPath = (name) => path.join(new WorkflowHome(process.env).repositoriesDir, name);
 
-async function register(target, extra = [], cwd = tempDir()) {
-  return run(['repo', 'register', ...(target === undefined ? [] : [target]), '--yes', ...extra], { cwd });
+async function register(target, extra = {}, cwd = tempDir()) {
+  return run('repo', { subcommand: 'register', target, yes: true, ...extra }, { cwd });
 }
 
-async function effective(dir) {
-  const result = await run(['config', '--json'], { cwd: dir });
-  if (result.code !== 0) throw new Error(result.output);
-  return JSON.parse(result.output);
-}
+const effective = (dir) => effectiveConfig(dir);
 
 const areaNames = (config) => config.areas.map((area) => area.name);
 
@@ -79,7 +77,7 @@ describe('repo register', () => {
 
   it('resolves a subdirectory (and the current directory by default) to the repository root', async () => {
     const dir = makeRepo();
-    const result = await register(undefined, [], path.join(dir, 'web'));
+    const result = await register(undefined, {}, path.join(dir, 'web'));
 
     expect(result.code).toBe(0);
     expect(readFileSync(confPath(confFiles()[0]), 'utf8')).toContain(`path:${dir}`);
@@ -87,16 +85,7 @@ describe('repo register', () => {
 
   it('accepts explicit areas and settings in the existing configuration format', async () => {
     const dir = makeRepo();
-    const result = await register(dir, [
-      '--area', 'frontend=web/,docs/',
-      '--area', 'backend=api/',
-      '--scope', 'backend=server',
-      '--description', 'frontend=Web client',
-      '--type', 'feat',
-      '--type', 'deploy: Deployment changes',
-      '--set', 'commit.confirm=false',
-      '--set', 'workflow.mode=configured',
-    ]);
+    const result = await register(dir, { areas: ['frontend=web/,docs/', 'backend=api/'], scopes: ['backend=server'], descriptions: ['frontend=Web client'], types: ['feat', 'deploy: Deployment changes'], set: ['commit.confirm=false', 'workflow.mode=configured'] });
 
     expect(result.code).toBe(0);
     const config = await effective(dir);
@@ -112,7 +101,7 @@ describe('repo register', () => {
   it('asks before writing and writes nothing when declined', async () => {
     const dir = makeRepo();
     const ui = scriptedUi({ confirmWriteConfig: false });
-    const result = await run(['repo', 'register', dir], { cwd: tempDir(), ui });
+    const result = await run('repo', { subcommand: 'register', target: dir }, { cwd: tempDir(), ui });
 
     expect(result.code).toBe(3);
     expect(ui.called('showConfigProposal')).toHaveLength(1);
@@ -143,11 +132,11 @@ describe('repo register', () => {
 
   it('refuses a duplicate registration and leaves the existing one unchanged', async () => {
     const dir = makeRepo();
-    expect((await register(dir, ['--area', 'one=web/'])).code).toBe(0);
+    expect((await register(dir, { areas: ['one=web/'] })).code).toBe(0);
     const [file] = confFiles();
     const before = readFileSync(confPath(file), 'utf8');
 
-    const again = await register(dir, ['--area', 'two=api/']);
+    const again = await register(dir, { areas: ['two=api/'] });
     const fromSubdir = await register(path.join(dir, 'api'));
 
     for (const result of [again, fromSubdir]) {
@@ -160,9 +149,9 @@ describe('repo register', () => {
 
   it('validates before writing: an invalid setting or area leaves no file behind', async () => {
     const dir = makeRepo();
-    const badValue = await register(dir, ['--set', 'workflow.mode=sometimes']);
-    const badKey = await register(dir, ['--set', 'repository.match=path:/tmp']);
-    const badArea = await register(dir, ['--area', 'all=web/']);
+    const badValue = await register(dir, { set: ['workflow.mode=sometimes'] });
+    const badKey = await register(dir, { set: ['repository.match=path:/tmp'] });
+    const badArea = await register(dir, { areas: ['all=web/'] });
 
     expect(badValue.code).not.toBe(0);
     expect(badKey.code).toBe(2);
@@ -172,21 +161,18 @@ describe('repo register', () => {
 });
 
 describe('repository detection', () => {
-  it('explains that an unregistered repository needs registration, with the exact command', async () => {
+  it('explains that an unregistered repository needs registration', async () => {
     const dir = makeRepo();
     writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
 
-    const config = await run(['config'], { cwd: dir });
-    const optedIn = await run(['add', '.', '--area', 'web', '--yes'], {
+    const optedIn = await run('add', { areas: ['web'], yes: true }, {
       cwd: dir,
       env: { ...process.env, GIT_WORKFLOW_MODE: 'on' },
     });
 
-    expect(config.output).toContain('it is not registered');
-    expect(config.output).toContain('git-workflow repo register');
     expect(optedIn.code).toBe(0);
     expect(optedIn.output).toContain('it is not registered');
-    expect(optedIn.output).toContain(`git-workflow repo register ${dir}`);
+    expect(optedIn.output).toContain('Register it to configure its components');
   });
 
   it('by default, refuses to run the workflow until the repository is registered', async () => {
@@ -194,19 +180,19 @@ describe('repository detection', () => {
     expect(existsSync(new WorkflowHome(process.env).globalConfigFile)).toBe(false);
     writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
 
-    for (const args of [['commit', '--type', 'feat', '--message', 'x', '--yes'], ['push', '--yes']]) {
-      const result = await run(args, { cwd: dir });
+    for (const [action, options] of [['commit', { type: 'feat', message: 'x', yes: true }], ['push', { yes: true }]]) {
+      const result = await run(action, options, { cwd: dir });
       expect(result.code).toBe(2);
       expect(result.output).toContain('This repository is not registered');
     }
-    const refused = await run(['add', '.', '--area', 'web', '--yes'], { cwd: dir });
+    const refused = await run('add', { areas: ['web'], yes: true }, { cwd: dir });
     expect(refused.code).toBe(2);
     expect(refused.output).toContain('This repository is not registered');
-    expect(refused.output).toContain('git-workflow repo register');
+    expect(refused.output).toContain('Register it (the configuration is stored in');
     expect(git(dir, ['diff', '--cached', '--name-only'])).toBe('');
 
-    expect((await register(dir, ['--area', 'web=web/'])).code).toBe(0);
-    const accepted = await run(['add', '.', '--area', 'web', '--yes'], { cwd: dir });
+    expect((await register(dir, { areas: ['web=web/'] })).code).toBe(0);
+    const accepted = await run('add', { areas: ['web'], yes: true }, { cwd: dir });
     expect(accepted.code).toBe(0);
     expect(git(dir, ['diff', '--cached', '--name-only'])).toBe('web/a.js');
   });
@@ -215,8 +201,8 @@ describe('repository detection', () => {
     const first = makeRepo('first');
     const second = makeRepo('second');
     const third = makeRepo('third');
-    await register(first, ['--area', 'only-first=web/']);
-    await register(second, ['--area', 'only-second=api/']);
+    await register(first, { areas: ['only-first=web/'] });
+    await register(second, { areas: ['only-second=api/'] });
 
     expect(areaNames(await effective(first))).toEqual(['only-first']);
     expect(areaNames(await effective(second))).toEqual(['only-second']);
@@ -229,8 +215,8 @@ describe('repository detection', () => {
     const two = makeRepo('shop');
     expect(path.basename(one)).toBe(path.basename(two));
 
-    await register(one, ['--area', 'one=web/']);
-    await register(two, ['--area', 'two=api/']);
+    await register(one, { areas: ['one=web/'] });
+    await register(two, { areas: ['two=api/'] });
 
     const files = confFiles();
     expect(files).toHaveLength(2);
@@ -238,7 +224,7 @@ describe('repository detection', () => {
     expect(areaNames(await effective(one))).toEqual(['one']);
     expect(areaNames(await effective(two))).toEqual(['two']);
 
-    expect((await run(['repo', 'unregister', one, '--yes'], { cwd: tempDir() })).code).toBe(0);
+    expect((await run('repo', { subcommand: 'unregister', target: one, yes: true }, { cwd: tempDir() })).code).toBe(0);
     expect((await effective(one)).file).toBeNull();
     expect(areaNames(await effective(two))).toEqual(['two']);
   });
@@ -248,7 +234,7 @@ describe('repository detection', () => {
     const worktree = path.join(tempDir('gw-wt-'), 'linked tree');
     git(dir, ['worktree', 'add', '-q', '-b', 'feature/x', worktree]);
 
-    const result = await register(worktree, ['--area', 'web=web/']);
+    const result = await register(worktree, { areas: ['web=web/'] });
     expect(result.code).toBe(0);
     expect(result.output).toContain('linked worktree');
     expect(readFileSync(confPath(confFiles()[0]), 'utf8')).toContain(`path:${dir}`);
@@ -256,70 +242,41 @@ describe('repository detection', () => {
     expect(areaNames(await effective(worktree))).toEqual(['web']);
     expect(areaNames(await effective(dir))).toEqual(['web']);
     expect((await register(dir)).output).toContain('already registered');
-    expect((await run(['repo', 'show'], { cwd: worktree })).output).toContain(`Repository:     ${dir}`);
+    expect((await effective(worktree)).file).toBe(confPath(confFiles()[0]));
   });
 });
 
-describe('repo list / show', () => {
-  it('lists registrations, marks the current repository and reports missing directories', async () => {
+describe('registration listing', () => {
+  it('lists registrations with their paths and areas, and reports missing directories', async () => {
     const first = makeRepo('first');
     const second = makeRepo('second');
     await register(first);
-    await register(second, ['--area', 'web=web/']);
+    await register(second, { areas: ['web=web/'], noDetect: true });
     rmSync(second, { recursive: true, force: true });
 
-    const result = await run(['repo', 'list'], { cwd: first });
-    expect(result.code).toBe(0);
-    expect(result.output).toContain('Registered repositories (2)');
-    expect(result.output).toMatch(/\* first-[0-9a-f]{8} /);
-    expect(result.output).toContain('directory not found');
-
-    const json = JSON.parse((await run(['repo', 'list', '--json'], { cwd: tempDir() })).output);
-    expect(json.map((entry) => entry.paths[0]).sort()).toEqual([first, second].sort());
+    const entries = await new Registrations(new WorkflowServices(process.env)).describe();
+    const byPath = Object.fromEntries(entries.map((entry) => [entry.paths[0], entry]));
+    expect(Object.keys(byPath).sort()).toEqual([first, second].sort());
+    expect(byPath[first]).toMatchObject({ exists: true });
+    expect(byPath[first].name).toMatch(/^first-[0-9a-f]{8}$/);
+    expect(byPath[second]).toMatchObject({ exists: false, areas: ['web'] });
   });
 
-  it('says so when nothing is registered', async () => {
-    const result = await run(['repo', 'list'], { cwd: tempDir() });
-    expect(result.code).toBe(0);
-    expect(result.output).toContain('No repositories are registered');
-  });
-
-  it('shows a registration by path or by name, and explains an unregistered path', async () => {
-    const dir = makeRepo();
-    await register(dir, ['--area', 'web=web/', '--scope', 'web=client']);
-    const name = confFiles()[0].replace(/\.conf$/, '');
-
-    const byPath = await run(['repo', 'show', dir], { cwd: tempDir() });
-    const byName = await run(['repo', 'show', name], { cwd: tempDir() });
-    const json = JSON.parse((await run(['repo', 'show', '--json'], { cwd: dir })).output);
-    const unregistered = await run(['repo', 'show', makeRepo('other')], { cwd: tempDir() });
-
-    for (const result of [byPath, byName]) {
-      expect(result.code).toBe(0);
-      expect(result.output).toContain(`Registration:   ${name}`);
-      expect(result.output).toContain('scope: client');
-    }
-    expect(json.areas).toEqual([{ name: 'web', paths: ['web/'], scope: 'client' }]);
-    expect(unregistered.code).toBe(2);
-    expect(unregistered.output).toContain('not registered');
-    expect(unregistered.output).toContain('git-workflow repo register');
+  it('is empty when nothing is registered', async () => {
+    expect(await new Registrations(new WorkflowServices(process.env)).describe()).toEqual([]);
   });
 });
 
 describe('repo update', () => {
   it('changes areas and settings, keeping the rest of the file', async () => {
     const dir = makeRepo();
-    await register(dir, ['--area', 'web=web/', '--area', 'api=api/']);
+    await register(dir, { areas: ['web=web/', 'api=api/'] });
     const file = confPath(confFiles()[0]);
     const before = snapshot(dir);
 
     const result = await run(
-      [
-        'repo', 'update', dir,
-        '--area', 'docs=docs/',
-        '--area', 'web=web/,package.json',
-        '--scope', 'api=server',
-      ],
+      'repo',
+      { subcommand: 'update', target: dir, areas: ['docs=docs/', 'web=web/,package.json'], scopes: ['api=server'] },
       { cwd: tempDir() },
     );
     expect(result.code).toBe(0);
@@ -331,7 +288,7 @@ describe('repo update', () => {
     ]);
 
     const second = await run(
-      ['repo', 'update', '--remove-area', 'api', '--remove-area', 'docs', '--set', 'push.confirm=false', '--set', 'state.ttlHours=6', '--type', 'feat', '--type', 'fix'],
+      'repo', { subcommand: 'update', removeAreas: ['api', 'docs'], types: ['feat', 'fix'], set: ['push.confirm=false', 'state.ttlHours=6'] },
       { cwd: dir },
     );
     expect(second.code).toBe(0);
@@ -342,7 +299,7 @@ describe('repo update', () => {
     expect(updated.commit.types.map((entry) => entry.type)).toEqual(['feat', 'fix']);
     expect(readFileSync(file, 'utf8')).toContain(`path:${dir}`);
 
-    const third = await run(['repo', 'update', '--unset', 'commit.type', '--unset', 'push.confirm'], { cwd: dir });
+    const third = await run('repo', { subcommand: 'update', unset: ['commit.type', 'push.confirm'] }, { cwd: dir });
     expect(third.code).toBe(0);
     const reset = await effective(dir);
     expect(reset.commit.types.length).toBe(11);
@@ -354,30 +311,30 @@ describe('repo update', () => {
 
   it('rejects invalid updates and leaves the file byte-for-byte unchanged', async () => {
     const dir = makeRepo();
-    await register(dir, ['--area', 'web=web/']);
+    await register(dir, { areas: ['web=web/'] });
     const file = confPath(confFiles()[0]);
     const before = readFileSync(file, 'utf8');
 
     const attempts = [
-      ['--set', 'workflow.mode=sometimes'],
-      ['--set', 'state.ttlHours=-1'],
-      ['--set', 'unknown.key=1'],
-      ['--remove-area', 'nope'],
-      ['--scope', 'nope=x'],
-      ['--area', 'web'],
-      ['--area', 'x=docs/', '--remove-area', 'x'],
-      [],
+      { set: ['workflow.mode=sometimes'] },
+      { set: ['state.ttlHours=-1'] },
+      { set: ['unknown.key=1'] },
+      { removeAreas: ['nope'] },
+      { scopes: ['nope=x'] },
+      { areas: ['web'] },
+      { areas: ['x=docs/'], removeAreas: ['x'] },
+      {},
     ];
-    for (const args of attempts) {
-      const result = await run(['repo', 'update', dir, ...args], { cwd: tempDir() });
-      expect(result.code, args.join(' ')).not.toBe(0);
+    for (const options of attempts) {
+      const result = await run('repo', { subcommand: 'update', target: dir, ...options }, { cwd: tempDir() });
+      expect(result.code, JSON.stringify(options)).not.toBe(0);
     }
     expect(readFileSync(file, 'utf8')).toBe(before);
     expect(registrations()).toEqual([path.basename(file)]);
   });
 
   it('refuses to update an unregistered repository', async () => {
-    const result = await run(['repo', 'update', makeRepo(), '--area', 'web=web/'], { cwd: tempDir() });
+    const result = await run('repo', { subcommand: 'update', target: makeRepo(), areas: ['web=web/'] }, { cwd: tempDir() });
     expect(result.code).toBe(2);
     expect(result.output).toContain('not registered');
     expect(registrations()).toEqual([]);
@@ -390,11 +347,11 @@ describe('repo unregister', () => {
     await register(dir);
     const before = snapshot(dir);
 
-    const declined = await run(['repo', 'unregister', dir], { cwd: tempDir(), ui: scriptedUi({ confirmUnregister: false }) });
+    const declined = await run('repo', { subcommand: 'unregister', target: dir }, { cwd: tempDir(), ui: scriptedUi({ confirmUnregister: false }) });
     expect(declined.code).toBe(3);
     expect(confFiles()).toHaveLength(1);
 
-    const result = await run(['repo', 'unregister'], { cwd: dir, ui: scriptedUi({ confirmUnregister: true }) });
+    const result = await run('repo', { subcommand: 'unregister' }, { cwd: dir, ui: scriptedUi({ confirmUnregister: true }) });
     expect(result.code).toBe(0);
     expect(result.output).toContain('repository and its Git files were not changed');
     expect(confFiles()).toEqual([]);
@@ -410,30 +367,29 @@ describe('repo unregister', () => {
     const keptName = confFiles().find((name) => name.startsWith('kept-')).replace(/\.conf$/, '');
     rmSync(gone, { recursive: true, force: true });
 
-    expect((await run(['repo', 'unregister', gone, '--yes'], { cwd: tempDir() })).code).toBe(0);
-    expect((await run(['repo', 'unregister', keptName, '--yes'], { cwd: tempDir() })).code).toBe(0);
+    expect((await run('repo', { subcommand: 'unregister', target: gone, yes: true }, { cwd: tempDir() })).code).toBe(0);
+    expect((await run('repo', { subcommand: 'unregister', target: keptName, yes: true }, { cwd: tempDir() })).code).toBe(0);
     expect(confFiles()).toEqual([]);
     expect(existsSync(kept)).toBe(true);
   });
 
   it('reports an unknown target', async () => {
-    const result = await run(['repo', 'unregister', path.join(tempDir(), 'nowhere'), '--yes'], { cwd: tempDir() });
+    const result = await run('repo', { subcommand: 'unregister', target: path.join(tempDir(), 'nowhere'), yes: true }, { cwd: tempDir() });
     expect(result.code).toBe(2);
-    expect(result.output).toContain('repo list');
+    expect(result.output).toContain('See the registered repositories');
   });
 });
 
 describe('repositories stay clean', () => {
   it('a full register → update → add → commit → show → unregister cycle creates no files in the repository', async () => {
     const dir = makeRepo();
-    await register(dir, ['--area', 'web=web/']);
-    await run(['repo', 'update', '--area', 'api=api/'], { cwd: dir });
+    await register(dir, { areas: ['web=web/'] });
+    await run('repo', { subcommand: 'update', areas: ['api=api/'] }, { cwd: dir });
     writeFileSync(path.join(dir, 'web/a.js'), 'changed\n');
-    expect((await run(['add', '.', '--area', 'web', '--yes'], { cwd: dir })).code).toBe(0);
-    expect((await run(['commit', '--type', 'feat', '--message', 'change web', '--yes'], { cwd: dir })).code).toBe(0);
+    expect((await run('add', { areas: ['web'], yes: true }, { cwd: dir })).code).toBe(0);
+    expect((await run('commit', { yes: true, type: 'feat', message: 'change web' }, { cwd: dir })).code).toBe(0);
     expect(git(dir, ['log', '-1', '--format=%s'])).toBe('feat(web): change web');
-    await run(['repo', 'show'], { cwd: dir });
-    await run(['repo', 'unregister', '--yes'], { cwd: dir });
+    await run('repo', { subcommand: 'unregister', yes: true }, { cwd: dir });
 
     const tracked = git(dir, ['status', '--porcelain', '--ignored', '--untracked-files=all']);
     expect(tracked).toBe('');
@@ -443,15 +399,12 @@ describe('repositories stay clean', () => {
   });
 });
 
-describe('repo arguments', () => {
+describe('repository actions', () => {
   it.each([
-    [['repo'], 'Missing repo command'],
-    [['repo', 'frobnicate'], 'Unknown repo command'],
-    [['repo', 'list', 'extra'], 'Unexpected argument'],
-    [['repo', 'list', '--area', 'x=y'], 'does not accept --area'],
-    [['repo', 'unregister', '--set', 'push.confirm=false'], 'does not accept --set'],
-  ])('%j is a usage error', async (args, message) => {
-    const result = await run(args, { cwd: tempDir() });
+    [{}, 'Missing repository action'],
+    [{ subcommand: 'frobnicate' }, 'Unknown repository action'],
+  ])('%j is a usage error', async (options, message) => {
+    const result = await run('repo', options, { cwd: tempDir() });
     expect(result.code).toBe(2);
     expect(result.output).toContain(message);
   });

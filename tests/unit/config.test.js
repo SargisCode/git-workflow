@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { validateConfig } from '../../src/config/schema.js';
-import { inspectStartupFile } from '../../src/commands/doctor.js';
 import { prefixIsInside, toPathspec, validateRepoPath } from '../../src/utils/paths.js';
 import { parseNameStatus, parseStatusV2 } from '../../src/git/status.js';
 
@@ -144,19 +143,5 @@ describe('NUL-delimited Git output parsing', () => {
       ['R', 87, 'old.js', 'new.js'],
       ['D', undefined, undefined, 'gone.js'],
     ]);
-  });
-});
-
-describe('doctor: startup file inspection', () => {
-  it('finds the integration block and conflicting git aliases/functions outside it', () => {
-    const block = '# >>> git-workflow >>>\nfunction git { :; }\n# <<< git-workflow <<<\n';
-    expect(inspectStartupFile(block)).toEqual({ installed: true, alias: false, func: false });
-    expect(inspectStartupFile(`alias git=hub\n${block}`)).toMatchObject({ alias: true });
-    expect(inspectStartupFile('git() { echo; }\n')).toMatchObject({ installed: false, func: true });
-    expect(inspectStartupFile('alias gs="git status"\n')).toEqual({
-      installed: false,
-      alias: false,
-      func: false,
-    });
   });
 });

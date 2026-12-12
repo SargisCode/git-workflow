@@ -3,7 +3,10 @@ set -eu
 
 usage() {
   cat <<'EOF'
-git-workflow — remove the shell integration (and optionally the program files).
+git-workflow — remove the shell integration of earlier versions.
+
+The command-line version wrapped git add / commit / push through a block in your shell
+startup files. The desktop app does not use it.
 
 Removes only the block between "# >>> git-workflow >>>" and "# <<< git-workflow <<<"
 from your startup files; everything else in them is kept byte for byte. A timestamped
@@ -13,8 +16,6 @@ Usage: ~/.git-workflow/uninstall.sh [options]
 
   --shell NAME     Only clean the startup files of bash or zsh
   --rc-file PATH   Only clean this file
-  --remove-files   Also delete the program files (bin/, src/, node_modules/, ...).
-                   Your configuration (config/) and state (state/) are always kept.
   --yes            Do not ask for confirmation
   --help           Show this help
 
@@ -24,13 +25,9 @@ EOF
 
 MARKER_BEGIN='# >>> git-workflow >>>'
 MARKER_END='# <<< git-workflow <<<'
-PROGRAM_DIRS='bin src shell templates tests node_modules'
-PROGRAM_FILES='package.json package-lock.json README.md vitest.config.js install.sh uninstall.sh'
 
-home_dir=$(cd "$(dirname "$0")" && pwd -P)
 rc_files=''
 assume_yes=0
-remove_files=0
 
 die() { printf 'uninstall: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
@@ -49,7 +46,6 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --rc-file) [ $# -ge 2 ] || die '--rc-file needs a path'; add_rc "$2"; shift 2 ;;
     --rc-file=*) add_rc "${1#*=}"; shift ;;
-    --remove-files) remove_files=1; shift ;;
     -y | --yes) assume_yes=1; shift ;;
     -h | --help) usage; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
@@ -121,17 +117,5 @@ IFS=$old_ifs
 if [ "$found" -eq 0 ]; then
   info 'git-workflow is not installed in any startup file; no startup file was changed.'
 else
-  info 'Open a new terminal (or run "unset -f git git-workflow") to stop using the workflow.'
-fi
-
-if [ "$remove_files" -eq 1 ]; then
-  [ -f "$home_dir/bin/git-workflow.js" ] && grep -q '"name": "git-workflow"' "$home_dir/package.json" 2>/dev/null ||
-    die "$home_dir does not look like a git-workflow installation; no files were removed."
-  info "Will delete the program files in $home_dir ($PROGRAM_DIRS $PROGRAM_FILES)."
-  info "Kept: $home_dir/config and $home_dir/state"
-  confirm 'Delete the program files?' || { info 'Program files kept.'; exit 0; }
-  for name in $PROGRAM_DIRS $PROGRAM_FILES; do
-    rm -rf "${home_dir:?}/$name"
-  done
-  info "Program files removed. Delete $home_dir yourself if you no longer need your configuration."
+  info 'Open a new terminal (or run "unset -f git git-workflow") so git runs natively again.'
 fi

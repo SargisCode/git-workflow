@@ -1,0 +1,453 @@
+import path from 'node:path';
+import { WorkflowRunner } from '../actions/runner.js';
+import { componentGroups } from '../actions/commit.js';
+import { mainDirectory } from '../config/repositories.js';
+import { describeChange, isStaged } from '../git/status.js';
+import { StagingStore } from '../staging/isolated.js';
+import { UsageError } from '../utils/errors.js';
+import { createMemoryLogger } from '../utils/logger.js';
+import { analyzeStaged, analyzeWorkingTree, isNestedRepository } from '../workflow/area-detector.js';
+import { suggestCommitType } from '../workflow/commit-suggester.js';
+import { listUnpushedCommits, groupsOf, planPush, pushChoices } from '../workflow/push-plan.js';
+import { resolveScope } from '../workflow/scope-resolver.js';
+
+const DIFF_LIMIT = 512 * 1024;
+
+const STAGED_LABELS = { M: 'modified', A: 'added', D: 'deleted', R: 'renamed', C: 'copied', T: 'type changed' };
+
+const hasWorktreeChange = (entry) =>
+  entry.kind === 'untracked' || ((entry.kind === 'changed' || entry.kind === 'renamed' || entry.kind === 'unmerged') && entry.y !== '.');
+
+function truncate(text) {
+  if (text.length <= DIFF_LIMIT) return { text, truncated: false };
+  return { text: text.slice(0, DIFF_LIMIT), truncated: true };
+}
+
+function requirePaths(paths) {
+  if (!Array.isArray(paths) || paths.length === 0 || paths.some((entry) => typeof entry !== 'string' || entry === '')) {
+    throw new UsageError('Pass at least one file path.');
+  }
+  if (paths.some((entry) => entry.includes('\0') || path.isAbsolute(entry))) {
+    throw new UsageError('File paths must be relative to the repository root.');
+  }
+  return paths;
+}
+
+const done = (text, extra = {}) => ({ ok: true, code: 0, lines: [{ level: 'success', text }], ...extra });
+
+const optionalText = (value, name) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') throw new UsageError(`"${name}" must be text.`);
+  return value;
+};
+
+export class AppWorkspace {
+  #repo;
+  #services;
+  #env;
+
+  constructor({ repo, services, env }) {
+    this.#repo = repo;
+    this.#services = services;
+    this.#env = env;
+  }
+
+  get repo() {
+    return this.#repo;
+  }
+
+  async state() {
+    const repo = this.#repo;
+    const loaded = await this.#services.loader.load(repo);
+    const { config } = loaded;
+    const branch = await repo.currentBranch();
+    const upstream = branch ? await repo.remotes.upstream() : null;
+    const counts = upstream ? await repo.remotes.aheadBehind() : null;
+    const isolated = config.staging?.mode === 'isolated';
+    const tree = await analyzeWorkingTree(repo, config.areas);
+
+    return {
+      repository: {
+        name: path.basename(repo.root),
+        root: repo.root,
+        mainDirectory: mainDirectory(repo),
+        branch,
+        head: await repo.headCommit(),
+        upstream,
+        ahead: counts?.ahead ?? null,
+        behind: counts?.behind ?? null,
+        operation: repo.operationInProgress() ?? null,
+        lastFetched: repo.sync.lastFetched(),
+        mode: loaded.mode,
+        registered: Boolean(loaded.configured),
+        configFile: loaded.file ? this.#services.home.display(loaded.file) : null,
+        configSource: loaded.source,
+        stagingMode: isolated ? 'isolated' : 'shared',
+        warnings: config.warnings ?? [],
+      },
+      areas: config.areas.map((area) => ({ name: area.name, scope: area.scope, paths: area.paths })),
+      files: tree.files.filter((entry) => entry.kind !== 'ignored').map((entry) => this.#file(entry)),
+      staging: isolated ? await this.#isolatedStaging(config, branch) : await this.#sharedStaging(config, branch),
+      commit: {
+        types: config.commit.types,
+        allowCustomType: config.commit.allowCustomType,
+        maxHeaderLength: config.commit.maxHeaderLength,
+      },
+      push: await this.#pushPreview(config, branch, upstream),
+    };
+  }
+
+  async diff({ path: file, kind, area }) {
+    const repo = this.#repo;
+    if (kind === 'area') {
+      if (typeof area !== 'string' || !area) throw new UsageError('Pass the component of the staging area.');
+      const store = new StagingStore(repo);
+      return truncate(await store.diff(area, await store.head()));
+    }
+    const [checked] = requirePaths([file]);
+    if (kind === 'staged') {
+      return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '--cached', '-M', '--', checked], { trim: false }));
+    }
+    const [entry] = await repo.index.status([`:(top,literal)${checked}`]);
+    if (entry?.kind === 'untracked' && entry.path.text === checked && !isNestedRepository(entry)) {
+      const result = await repo.git.run(['diff', '--no-index', '--', '/dev/null', checked]);
+      return truncate(result.stdout);
+    }
+    return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '-M', '--', checked], { trim: false }));
+  }
+
+  async stage({ paths, to }) {
+    const files = requirePaths(paths);
+    if (this.#isolated(await this.#services.loader.load(this.#repo))) {
+      return this.#run('stage', { paths: files, ...(to ? { to } : {}) });
+    }
+    return this.#run('add', { yes: true, includePartial: true, paths: files });
+  }
+
+  async unstage({ paths, area }) {
+    const loaded = await this.#services.loader.load(this.#repo);
+    if (this.#isolated(loaded)) {
+      if (typeof area !== 'string' || !area) throw new UsageError('Pass the component to unstage from.');
+      return this.#run('unstage', { areas: [area], paths: paths?.length ? requirePaths(paths) : [] });
+    }
+    const files = requirePaths(paths);
+    const repo = this.#repo;
+    const args = (await repo.headCommit())
+      ? ['--literal-pathspecs', 'reset', '-q', '--', ...files]
+      : ['--literal-pathspecs', 'rm', '--cached', '-q', '-r', '--', ...files];
+    const result = await repo.git.run(args);
+    const lines = result.code === 0
+      ? [{ level: 'success', text: `Unstaged ${files.length} file(s); the working tree was not changed.` }]
+      : [{ level: 'error', text: result.stderr.trim() || `git exited with code ${result.code}` }];
+    return { ok: result.code === 0, code: result.code, lines };
+  }
+
+  async commit(request) {
+    const type = optionalText(request.type, 'type');
+    const message = optionalText(request.description, 'description');
+    if (!type) throw new UsageError('Choose a commit type.');
+    if (!message) throw new UsageError('Write a commit description.');
+    const options = { yes: true, type, message };
+    if (request.noScope) options.noScope = true;
+    else if (optionalText(request.scope, 'scope') !== undefined) options.scope = request.scope;
+    const area = optionalText(request.area, 'area');
+    if (area) options.areas = [area];
+    else if (request.paths !== undefined) options.paths = requirePaths(request.paths);
+    for (const key of ['body', 'footer', 'breakingDescription']) {
+      const value = optionalText(request[key], key);
+      if (value !== undefined) options[key] = value;
+    }
+    if (request.breaking) options.breaking = true;
+    return this.#run('commit', options);
+  }
+
+  async push(request) {
+    const options = { yes: true };
+    const area = optionalText(request.area, 'area');
+    if (area) options.areas = [area];
+    else if (request.all) options.all = true;
+    const remote = optionalText(request.remote, 'remote');
+    if (request.setUpstream) options.setUpstream = true;
+    if (remote) options.remote = remote;
+    return this.#run('push', options);
+  }
+
+  async branches() {
+    return this.#repo.branches.list();
+  }
+
+  async branchTree() {
+    return { ...(await this.#repo.lineage.describe()), lastFetched: this.#repo.sync.lastFetched(), remotes: await this.#repo.remotes.list() };
+  }
+
+  async branchDetails({ name }) {
+    if (typeof name !== 'string' || !name) throw new UsageError('Choose a branch.');
+    return this.#repo.lineage.details(name);
+  }
+
+  async createBranch({ name, from = null, checkout = true, track = false }) {
+    const start = optionalText(from, 'from') ?? null;
+    await this.#repo.branches.create(name, { from: start, checkout: Boolean(checkout), track: Boolean(track) });
+    const base = start ? ` from "${start}"` : '';
+    return done(checkout ? `Created "${name}"${base} and switched to it.` : `Created "${name}"${base}.`);
+  }
+
+  async switchBranch({ name }) {
+    await this.#repo.branches.switch(name);
+    return done(`Switched to "${await this.#repo.currentBranch()}".`);
+  }
+
+  async renameBranch({ from, to }) {
+    await this.#repo.branches.rename(from, to);
+    return done(`Renamed "${from}" to "${to}".`);
+  }
+
+  async deleteBranch({ name, force = false }) {
+    await this.#repo.branches.delete(name, { force: Boolean(force) });
+    return done(`Deleted "${name}".`);
+  }
+
+  async fetch({ remote = null, background = false } = {}) {
+    const before = new Set((await this.#repo.branches.list()).remote.map((branch) => branch.name));
+    const result = await this.#repo.sync.fetch({ remote: optionalText(remote, 'remote') ?? null, background: background === true });
+    const after = (await this.#repo.branches.list()).remote.map((branch) => branch.name);
+    const added = after.filter((name) => !before.has(name));
+    const removed = [...before].filter((name) => !after.includes(name));
+    const changes = [added.length ? `${added.length} new remote branch${added.length === 1 ? '' : 'es'}` : null, removed.length ? `${removed.length} removed` : null].filter(Boolean).join(', ');
+    return done(changes ? `Fetched: ${changes}.` : 'Fetched from the remote.', { details: result.stderr.trim(), added, removed, lastFetched: this.#repo.sync.lastFetched() });
+  }
+
+  async pull({ mode = 'ff-only' } = {}) {
+    let result;
+    try {
+      result = await this.#repo.sync.pull({ mode });
+    } catch (error) {
+      const conflicts = await this.#repo.conflicts.summary();
+      if (conflicts.files.length) {
+        return { ok: false, code: 1, conflicts, lines: [{ level: 'warn', text: `Pull stopped: ${conflicts.files.length === 1 ? '1 file has' : `${conflicts.files.length} files have`} conflicts to resolve.` }] };
+      }
+      throw error;
+    }
+    const output = `${result.stdout}\n${result.stderr}`.trim();
+    return done(/Already up to date/i.test(output) ? 'Already up to date.' : 'Pulled the latest changes.', { details: output });
+  }
+
+  async log({ ref = 'HEAD', skip = 0, limit = 100, path: file = null } = {}) {
+    return this.#repo.history.log({ ref, skip, limit, path: optionalText(file, 'path') ?? null });
+  }
+
+  async commitDetails({ sha }) {
+    return this.#repo.history.show(sha);
+  }
+
+  async commitDiff({ sha, path: file = null }) {
+    return this.#repo.history.diff(sha, optionalText(file, 'path') ?? null);
+  }
+
+  async stashes() {
+    return this.#repo.stashes.list();
+  }
+
+  async stashSave({ message = '', includeUntracked = false } = {}) {
+    await this.#repo.stashes.save({ message: optionalText(message, 'message') ?? '', includeUntracked: Boolean(includeUntracked) });
+    return done('Stashed your changes; the working tree is clean.');
+  }
+
+  async stashApply({ ref }) {
+    await this.#repo.stashes.apply(ref);
+    return done(`Applied ${ref}; it is kept in the list.`);
+  }
+
+  async stashPop({ ref }) {
+    await this.#repo.stashes.pop(ref);
+    return done(`Applied and removed ${ref}.`);
+  }
+
+  async stashDrop({ ref }) {
+    await this.#repo.stashes.drop(ref);
+    return done(`Dropped ${ref}.`);
+  }
+
+  async stashDiff({ ref }) {
+    return this.#repo.stashes.diff(ref);
+  }
+
+  async conflicts() {
+    return this.#repo.conflicts.summary();
+  }
+
+  async conflictFile({ path: file }) {
+    return this.#repo.conflicts.file(file);
+  }
+
+  async resolveConflict({ path: file, content, take } = {}) {
+    if (take !== undefined && !['current', 'incoming', 'delete'].includes(take)) throw new UsageError('Choose "current", "incoming" or "delete".');
+    if (content !== undefined && typeof content !== 'string') throw new UsageError('The resolved content must be text.');
+    const result = await this.#repo.conflicts.resolve({ path: file, content, take });
+    const left = (await this.#repo.conflicts.summary()).files.length;
+    return done(result.resolution === 'deleted' ? `Resolved ${result.path} by deleting it.` : `Resolved ${result.path}.`, { left });
+  }
+
+  async continueOperation() {
+    const result = await this.#repo.conflicts.continue();
+    if (result.stoppedAgain) return done(`The next step stopped with conflicts in ${result.files.length === 1 ? '1 file' : `${result.files.length} files`}.`, { summary: result });
+    return done(result.finished ? 'Finished. The conflicts are resolved and committed.' : 'Continued.', { summary: result });
+  }
+
+  async abortOperation() {
+    const operation = this.#repo.operationInProgress();
+    const summary = await this.#repo.conflicts.abort();
+    return done(`Aborted the ${operation}. Everything is back as it was before.`, { summary });
+  }
+
+  #isolated(loaded) {
+    return loaded.config.staging?.mode === 'isolated';
+  }
+
+  #file(entry) {
+    return {
+      path: entry.path.text,
+      original: entry.originalPath?.text ?? null,
+      kind: entry.kind,
+      areas: entry.areas,
+      staged: isStaged(entry),
+      stagedChange: isStaged(entry) ? STAGED_LABELS[entry.x] ?? 'changed' : null,
+      unstaged: hasWorktreeChange(entry),
+      change: hasWorktreeChange(entry) ? describeChange(entry) : null,
+      conflicted: entry.kind === 'unmerged',
+      nested: isNestedRepository(entry),
+    };
+  }
+
+  async #sharedStaging(config, branch) {
+    const repo = this.#repo;
+    const analysis = await analyzeStaged(repo, config.areas);
+    if (analysis.files.length === 0) return { mode: 'shared', files: [], components: [], suggestion: null };
+    const scope = resolveScope(analysis);
+    const groups = componentGroups(analysis, config);
+    return {
+      mode: 'shared',
+      files: analysis.files.map((file) => ({ path: file.path.text, status: file.status, areas: file.areas })),
+      components: groups.length > 1
+        ? groups.map((group) => ({
+            name: group.name.startsWith(':') ? null : group.name,
+            label: group.label,
+            count: group.files.length,
+            paths: group.files.map((file) => file.path.text),
+          }))
+        : [],
+      suggestion: {
+        type: config.commit.suggestType
+          ? suggestCommitType({
+              files: analysis.files,
+              branch,
+              whitespaceOnly: await repo.index.stagedChangesAreWhitespaceOnly(),
+              types: config.commit.types.map((entry) => entry.type),
+            })
+          : null,
+        scope: scope.kind === 'detected' ? scope.scope : null,
+        scopeCandidates: scope.kind === 'multiple' ? scope.candidates.map((area) => area.scope) : [],
+      },
+    };
+  }
+
+  async #isolatedStaging(config, branch) {
+    const { areas } = await new StagingStore(this.#repo).list(config);
+    const types = config.commit.types.map((entry) => entry.type);
+    return {
+      mode: 'isolated',
+      areas: areas.map((entry) => ({
+        name: entry.name,
+        configured: Boolean(entry.area),
+        scope: entry.area?.scope ?? entry.name,
+        files: entry.files.map((file) => ({ path: file.path.text, status: file.status })),
+        conflicts: entry.conflicts.map((conflict) => conflict.path),
+        error: entry.error,
+        suggestion: entry.files.length && config.commit.suggestType
+          ? suggestCommitType({ files: entry.files, branch, types })
+          : null,
+      })),
+    };
+  }
+
+  async #pushPreview(config, branch, upstream) {
+    const repo = this.#repo;
+    const unavailable = (reason) => ({ available: false, reason });
+    if (!branch) return unavailable('HEAD is detached: there is no branch to push.');
+    if (!(await repo.headCommit())) return unavailable(`Branch "${branch}" has no commits yet.`);
+    const remotes = await repo.remotes.list();
+    if (remotes.length === 0) return unavailable('No Git remote is configured (git remote add origin <url>).');
+
+    let destination;
+    let exclude;
+    let remote;
+    let ahead = null;
+    let behind = null;
+    if (upstream) {
+      const target = await repo.remotes.pushTarget(branch);
+      if (!target) return unavailable(`Git cannot tell where "git push" would send "${branch}" (upstream ${upstream}); check push.default.`);
+      remote = target.remote;
+      destination = (await repo.remotes.pushDestination()) ?? upstream;
+      const counts = destination === upstream ? await repo.remotes.aheadBehind() : await repo.remotes.aheadBehind('@{push}');
+      ahead = counts?.ahead ?? null;
+      behind = counts?.behind ?? null;
+      exclude = [target.tracking];
+    } else {
+      const resolved = await repo.remotes.defaultRemote(branch, remotes);
+      remote = resolved.remote ?? remotes[0];
+      destination = `${remote}/${branch}`;
+      ahead = await repo.remotes.countUnpushedCommits(remote);
+      exclude = [`--remotes=${remote}`];
+    }
+
+    const commits = ahead === 0 ? [] : await listUnpushedCommits(repo, config, exclude);
+    const choices = pushChoices(commits, config).map((choice) => {
+      const plan = planPush(commits, choice.name);
+      return {
+        name: choice.name,
+        label: choice.label,
+        count: choice.count,
+        dependencies: plan.dependencies.map((commit) => commit.short),
+        dependencyGroups: choice.dependencyGroups,
+        tip: plan.tip.short,
+      };
+    });
+    return {
+      available: true,
+      branch,
+      remote,
+      remotes,
+      upstream,
+      destination,
+      ahead,
+      behind,
+      diverged: Boolean(ahead && behind),
+      componentPush: config.areas.length > 0 && new Set(choices.map((choice) => choice.tip)).size > 1,
+      commits: commits.map((commit) => ({ short: commit.short, subject: commit.subject, groups: groupsOf(commit) })),
+      choices,
+    };
+  }
+
+  async #run(id, options) {
+    const logger = createMemoryLogger();
+    const sink = {
+      chunks: [],
+      write(chunk) {
+        this.chunks.push(String(chunk));
+        return true;
+      },
+    };
+    const runner = new WorkflowRunner({
+      cwd: this.#repo.root,
+      env: { ...this.#env, GIT_TERMINAL_PROMPT: '0' },
+      logger,
+      services: this.#services,
+      terminal: { stdin: 'ignore', stdout: sink, stderr: sink },
+    });
+    const code = await runner.run(id, options);
+    const lines = logger.lines.filter((line) => line.level !== 'raw');
+    const git = sink.chunks.join('').trim();
+    if (git) lines.push({ level: 'git', text: git });
+    return { ok: code === 0, code, lines };
+  }
+}
