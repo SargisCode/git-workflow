@@ -41,7 +41,7 @@ describe('git push — with an upstream', () => {
     commitChange(repo);
     const ui = scriptedUi({ confirmPush: true });
 
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(ui.called('showPushSummary')[0].options).toMatchObject({
@@ -61,7 +61,7 @@ describe('git push — with an upstream', () => {
     const remoteHead = git(remote, ['rev-parse', 'main']);
     commitChange(repo);
 
-    const result = await run(['push'], { cwd: repo.dir, ui: scriptedUi({ confirmPush: false }) });
+    const result = await run('push', {}, { cwd: repo.dir, ui: scriptedUi({ confirmPush: false }) });
 
     expect(result.code).toBe(3);
     expect(result.output).toContain('Push cancelled. Nothing was pushed.');
@@ -77,7 +77,7 @@ describe('git push — with an upstream', () => {
     repo.git(['push', '-q', '-u', 'origin', 'main']);
     commitChange(repo);
 
-    const result = await run(['push'], { cwd: repo.dir, ui: scriptedUi() });
+    const result = await run('push', {}, { cwd: repo.dir, ui: scriptedUi() });
 
     expect(result.code).toBe(0);
     expect(git(remote, ['rev-parse', 'main'])).toBe(repo.head());
@@ -87,7 +87,7 @@ describe('git push — with an upstream', () => {
     const { repo } = repoWithUpstream();
     const ui = scriptedUi();
 
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(result.output).toContain('Nothing to push');
@@ -108,7 +108,7 @@ describe('git push — with an upstream', () => {
     commitChange(repo, 'frontend/app.js', 'feat(frontend): second');
     const ui = scriptedUi({ confirmPush: true });
 
-    await run(['push', '--all'], { cwd: repo.dir, ui });
+    await run('push', { all: true }, { cwd: repo.dir, ui });
 
     expect(ui.called('showPushSummary')[0].options).toMatchObject({ ahead: 2, behind: 0 });
     expect(git(remote, ['rev-parse', 'main'])).toBe(repo.head());
@@ -121,7 +121,7 @@ describe('git push — with an upstream', () => {
     const head = repo.head();
     const ui = scriptedUi();
 
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(result.output).toContain('1 commit(s) behind origin/main');
@@ -139,7 +139,7 @@ describe('git push — with an upstream', () => {
     const head = repo.head();
     const ui = scriptedUi();
 
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(1);
     expect(result.output).toContain('have diverged: 1 local and 1 remote commit(s)');
@@ -157,7 +157,7 @@ describe('git push — with an upstream', () => {
     const remoteHead = git(remote, ['rev-parse', 'main']);
     commitChange(repo);
 
-    const result = await run(['push'], { cwd: repo.dir, ui: scriptedUi({ confirmPush: true }) });
+    const result = await run('push', {}, { cwd: repo.dir, ui: scriptedUi({ confirmPush: true }) });
 
     expect(result.code).not.toBe(0);
     expect(result.output).toContain('Push rejected');
@@ -178,7 +178,7 @@ describe('git push — without an upstream', () => {
       },
     });
 
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(git(remote, ['rev-parse', 'feature/authentication'])).toBe(repo.head());
@@ -197,7 +197,7 @@ describe('git push — without an upstream', () => {
     repo.git(['switch', '-q', '-c', 'feature/x']);
     commitChange(repo);
 
-    const result = await run(['push'], {
+    const result = await run('push', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ confirmSetUpstream: false }),
     });
@@ -215,7 +215,7 @@ describe('git push — without an upstream', () => {
     repo.git(['remote', 'add', 'fork', b]);
     const ui = scriptedUi({ selectRemote: 'fork', confirmSetUpstream: true });
 
-    const result = await run(['push'], { cwd: repo.dir, ui });
+    const result = await run('push', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(ui.called('selectRemote')[0].options.remotes).toEqual(['fork', 'upstream']);
@@ -226,11 +226,11 @@ describe('git push — without an upstream', () => {
     const repo = createRepo();
     repo.git(['remote', 'add', 'origin', createRemote()]);
 
-    const refused = await run(['push', '--yes'], { cwd: repo.dir });
+    const refused = await run('push', { yes: true }, { cwd: repo.dir });
     expect(refused.code).toBe(2);
     expect(refused.output).toContain('has no upstream');
 
-    const accepted = await run(['push', '--yes', '--set-upstream'], { cwd: repo.dir });
+    const accepted = await run('push', { yes: true, setUpstream: true }, { cwd: repo.dir });
     expect(accepted.code).toBe(0);
   });
 });
@@ -239,7 +239,7 @@ describe('git push — errors', () => {
   it('explains a missing remote', async () => {
     const repo = createRepo();
 
-    const result = await run(['push'], { cwd: repo.dir, ui: scriptedUi() });
+    const result = await run('push', {}, { cwd: repo.dir, ui: scriptedUi() });
 
     expect(result.code).toBe(1);
     expect(result.output).toContain('No Git remote is configured');
@@ -250,7 +250,7 @@ describe('git push — errors', () => {
     const { repo } = repoWithUpstream();
     repo.git(['switch', '-q', '--detach']);
 
-    const result = await run(['push'], { cwd: repo.dir, ui: scriptedUi() });
+    const result = await run('push', {}, { cwd: repo.dir, ui: scriptedUi() });
 
     expect(result.code).toBe(1);
     expect(result.output).toContain('HEAD is detached');
@@ -266,7 +266,7 @@ describe('git push — errors', () => {
       failingRemote("fatal: Authentication failed for 'https://example.invalid/repo.git/'"),
     ]);
 
-    const result = await run(['push'], {
+    const result = await run('push', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ confirmSetUpstream: true }),
     });
@@ -288,7 +288,7 @@ describe('git push — errors', () => {
       ),
     ]);
 
-    const result = await run(['push'], {
+    const result = await run('push', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ confirmSetUpstream: true }),
     });
@@ -300,7 +300,7 @@ describe('git push — errors', () => {
   it('classifies a real "connection refused"', async () => {
     const repo = createRepo();
     repo.git(['remote', 'add', 'origin', 'http://127.0.0.1:9/repo.git']);
-    const result = await run(['push'], {
+    const result = await run('push', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ confirmSetUpstream: true }),
     });

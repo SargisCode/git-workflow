@@ -3,13 +3,10 @@ import { chmodSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  FIXTURES,
-  PACKAGE_ROOT,
   cleanupTemp,
   createRepo,
   run,
   scriptedUi,
-  tempDir,
 } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
@@ -42,7 +39,7 @@ function makeRepo() {
   return createRepo({ files: FILES, config: AREAS });
 }
 
-const COMMIT = ['commit', '--type', 'feat', '--message', 'change', '--yes'];
+const COMMIT = { type: 'feat', message: 'change', yes: true };
 
 function lastCommitFiles(repo) {
   return repo.git(['diff', '--name-only', 'HEAD^', 'HEAD']).split('\n').filter(Boolean).sort();
@@ -63,7 +60,7 @@ describe('independent commits from a shared index', () => {
     repo.write('infrastructure/main.tf', 'resource 2\n');
     repo.git(['add', 'frontend', 'backend', 'infrastructure']);
 
-    const result = await run([...COMMIT, '--area', 'backend'], { cwd: repo.dir });
+    const result = await run('commit', { ...COMMIT, areas: ['backend'] }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('Committing 1 of 3 staged files; the other 2 stay staged');
@@ -77,9 +74,9 @@ describe('independent commits from a shared index', () => {
     const repo = makeRepo();
     repo.write('frontend/app.js', 'app 2\n');
     repo.write('infrastructure/main.tf', 'resource 2\n');
-    expect((await run(['add', '.', '--area', 'frontend', '--yes'], { cwd: repo.dir })).code).toBe(0);
-    const later = await run(['add', '.', '--area', 'infrastructure', '--yes'], { cwd: repo.dir });
-    expect(later.output).toContain('"git commit" will ask which component to commit; the others stay staged');
+    expect((await run('add', { areas: ['frontend'], yes: true }, { cwd: repo.dir })).code).toBe(0);
+    const later = await run('add', { areas: ['infrastructure'], yes: true }, { cwd: repo.dir });
+    expect(later.output).toContain('Choose which component to commit; the others stay staged');
 
     const ui = scriptedUi({
       selectComponent: 'infrastructure',
@@ -87,7 +84,7 @@ describe('independent commits from a shared index', () => {
       inputDescription: 'add bucket',
       confirmCommit: 'yes',
     });
-    const first = await run(['commit'], { cwd: repo.dir, ui });
+    const first = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(first.code, first.output).toBe(0);
     const offered = ui.called('selectComponent')[0].options.components.map((component) => component.name);
@@ -96,7 +93,7 @@ describe('independent commits from a shared index', () => {
     expect(repo.lastMessage()).toBe('feat(infra): add bucket');
     expect(repo.staged()).toEqual(['M\tfrontend/app.js']);
 
-    const second = await run(COMMIT, { cwd: repo.dir });
+    const second = await run('commit', COMMIT, { cwd: repo.dir });
     expect(second.code).toBe(0);
     expect(lastCommitFiles(repo)).toEqual(['frontend/app.js']);
     expect(repo.lastMessage()).toBe('feat(frontend): change');
@@ -109,7 +106,7 @@ describe('independent commits from a shared index', () => {
     repo.write('docs/my notes.md', 'notes 2\n');
     repo.git(['add', 'docs']);
 
-    const result = await run([...COMMIT, '--path', 'docs/my notes.md'], { cwd: repo.dir });
+    const result = await run('commit', { ...COMMIT, paths: ['docs/my notes.md'] }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     expect(lastCommitFiles(repo)).toEqual(['docs/my notes.md']);
@@ -126,7 +123,7 @@ describe('independent commits from a shared index', () => {
     repo.write('config.yaml', 'a: 2\n');
     repo.git(['add', 'config.yaml']);
 
-    const result = await run([...COMMIT, '--no-scope', '--path', 'big.txt'], { cwd: repo.dir });
+    const result = await run('commit', { ...COMMIT, noScope: true, paths: ['big.txt'] }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     const committed = repo.git(['diff', 'HEAD^', 'HEAD']);
@@ -145,7 +142,7 @@ describe('independent commits from a shared index', () => {
     repo.git(['add', '-A']);
 
     const result = await run(
-      ['commit', '--type', 'build', '--scope', 'release', '--message', 'pipeline', '--yes', '--area', 'docker', '--path', '.github', '--path', 'config.yaml'],
+      'commit', { areas: ['docker'], paths: ['.github', 'config.yaml'], yes: true, type: 'build', message: 'pipeline', scope: 'release' },
       { cwd: repo.dir },
     );
 
@@ -168,7 +165,7 @@ describe('independent commits from a shared index', () => {
     const indexBefore = repo.git(['ls-files', '--stage']);
     const before = workState(repo);
 
-    const result = await run([...COMMIT, '--area', 'backend'], { cwd: repo.dir });
+    const result = await run('commit', { ...COMMIT, areas: ['backend'] }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     expect(lastCommitFiles(repo)).toEqual(['backend/server.js']);
@@ -184,7 +181,7 @@ describe('independent commits from a shared index', () => {
     repo.write('docker/Dockerfile', 'FROM node:26\n');
     repo.git(['add', 'infrastructure', 'docker']);
 
-    await run([...COMMIT, '--path', 'infrastructure/main.tf'], { cwd: repo.dir });
+    await run('commit', { ...COMMIT, paths: ['infrastructure/main.tf'] }, { cwd: repo.dir });
 
     expect(repo.git(['show', '--stat', '--format=%s', 'HEAD'])).toBe(
       'feat(infra): change\n\n infrastructure/main.tf | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)',
@@ -202,7 +199,7 @@ describe('selective commit edge cases', () => {
     repo.write('backend/server.js', 'server 2\n');
     repo.git(['add', 'backend']);
 
-    const result = await run([...COMMIT, '--path', 'docs/manual.md'], { cwd: repo.dir });
+    const result = await run('commit', { ...COMMIT, paths: ['docs/manual.md'] }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     expect(repo.git(['show', '--name-status', '-M', '--format=', 'HEAD'])).toBe('R100\tdocs/guide.md\tdocs/manual.md');
@@ -213,7 +210,7 @@ describe('selective commit edge cases', () => {
     const repo = createRepo({ files: FILES, config: AREAS, commit: false });
     repo.git(['add', 'frontend', 'backend']);
 
-    const first = await run([...COMMIT, '--area', 'frontend'], { cwd: repo.dir });
+    const first = await run('commit', { ...COMMIT, areas: ['frontend'] }, { cwd: repo.dir });
     expect(first.code, first.output).toBe(0);
     expect(repo.git(['show', '--name-only', '--format=', 'HEAD']).split('\n').sort()).toEqual([
       'frontend/app.js',
@@ -222,7 +219,7 @@ describe('selective commit edge cases', () => {
     expect(repo.staged()).toEqual(['A\tbackend/server.js']);
 
     repo.git(['rm', '-q', '--cached', 'frontend/styles.css']);
-    const second = await run([...COMMIT, '--path', 'frontend'], { cwd: repo.dir });
+    const second = await run('commit', { ...COMMIT, paths: ['frontend'] }, { cwd: repo.dir });
     expect(second.code, second.output).toBe(0);
     expect(repo.git(['show', '--name-status', '--format=', 'HEAD'])).toBe('D\tfrontend/styles.css');
     expect(repo.staged()).toEqual(['A\tbackend/server.js']);
@@ -237,7 +234,7 @@ describe('selective commit edge cases', () => {
     repo.write('frontend/app.js', 'app 2\n');
     repo.git(['add', 'backend', 'frontend']);
 
-    const result = await run([...COMMIT, '--area', 'backend'], { cwd: repo.dir });
+    const result = await run('commit', { ...COMMIT, areas: ['backend'] }, { cwd: repo.dir });
 
     expect(result.code, result.output).toBe(0);
     expect(repo.git(['show', 'HEAD:backend/server.js'])).toBe('server formatted');
@@ -256,33 +253,33 @@ describe('selective commit edge cases', () => {
     const head = repo.head();
     const index = repo.index();
 
-    const result = await run([...COMMIT, '--area', 'backend'], { cwd: repo.dir });
+    const result = await run('commit', { ...COMMIT, areas: ['backend'] }, { cwd: repo.dir });
 
     expect(result.code).not.toBe(0);
     expect(repo.head()).toBe(head);
     expect(repo.index()).toBe(index);
   });
 
-  it('asks instead of guessing without a terminal, and rejects selections that match nothing', async () => {
+  it('asks instead of guessing when no component is given, and rejects selections that match nothing', async () => {
     const repo = makeRepo();
     repo.write('frontend/app.js', 'app 2\n');
     repo.write('backend/server.js', 'server 2\n');
     repo.git(['add', 'frontend', 'backend']);
     const index = repo.index();
 
-    const { NonInteractiveUi } = await import('../../src/prompts/ui.js');
+    const { NonInteractiveUi } = await import('../../src/actions/ui.js');
     const { createMemoryLogger } = await import('../../src/utils/logger.js');
     const logger = createMemoryLogger();
-    const noTerminal = await run(['commit', '--type', 'feat', '--message', 'x'], {
+    const noTerminal = await run('commit', { type: 'feat', message: 'x' }, {
       cwd: repo.dir,
       ui: new NonInteractiveUi(logger),
     });
-    const nothing = await run([...COMMIT, '--path', 'docs'], { cwd: repo.dir });
-    const unknown = await run([...COMMIT, '--area', 'nope'], { cwd: repo.dir });
-    const outside = await run([...COMMIT, '--path', '/etc'], { cwd: repo.dir });
+    const nothing = await run('commit', { ...COMMIT, paths: ['docs'] }, { cwd: repo.dir });
+    const unknown = await run('commit', { ...COMMIT, areas: ['nope'] }, { cwd: repo.dir });
+    const outside = await run('commit', { ...COMMIT, paths: ['/etc'] }, { cwd: repo.dir });
 
     expect(noTerminal.code).toBe(2);
-    expect(noTerminal.output).toContain('--area <component>');
+    expect(noTerminal.output).toContain('Missing input: component to commit');
     expect(nothing.output).toContain('No staged changes match');
     expect(unknown.output).toContain('Unknown project area "nope"');
     expect(outside.output).toContain('outside the repository');
@@ -296,7 +293,7 @@ describe('selective commit edge cases', () => {
     repo.write('frontend/styles.css', 'body { x }\n');
     repo.git(['add', 'frontend']);
 
-    const result = await run([...COMMIT, '--path', 'app.js'], { cwd: path.join(repo.dir, 'frontend') });
+    const result = await run('commit', { ...COMMIT, paths: ['app.js'] }, { cwd: path.join(repo.dir, 'frontend') });
 
     expect(result.code, result.output).toBe(0);
     expect(lastCommitFiles(repo)).toEqual(['frontend/app.js']);
@@ -309,7 +306,7 @@ describe('selective commit edge cases', () => {
     repo.git(['add', 'frontend', 'backend']);
     const gitFiles = new Set(readdirSync(path.join(repo.dir, '.git')));
 
-    await run([...COMMIT, '--area', 'frontend'], { cwd: repo.dir });
+    await run('commit', { ...COMMIT, areas: ['frontend'] }, { cwd: repo.dir });
 
     const added = readdirSync(path.join(repo.dir, '.git')).filter((name) => !gitFiles.has(name));
     expect(added.filter((name) => !['COMMIT_EDITMSG', 'ORIG_HEAD', 'logs'].includes(name))).toEqual([]);
@@ -325,11 +322,11 @@ describe('independent staging of any directory, file or area combination', () =>
     }
     repo.write('infrastructure/new.tf', 'new\n');
 
-    const areas = await run(['add', '.', '--area', 'docker', '--area', 'infrastructure', '--yes'], { cwd: repo.dir });
+    const areas = await run('add', { areas: ['docker', 'infrastructure'], yes: true }, { cwd: repo.dir });
     expect(areas.code, areas.output).toBe(0);
     expect(repo.staged()).toEqual(['A\tinfrastructure/new.tf', 'M\tdocker/Dockerfile']);
 
-    const paths = await run(['add', '.', '--path', 'docs/my notes.md', '--path', 'config.yaml', '--yes'], { cwd: repo.dir });
+    const paths = await run('add', { paths: ['docs/my notes.md', 'config.yaml'], yes: true }, { cwd: repo.dir });
     expect(paths.code, paths.output).toBe(0);
     expect(repo.staged()).toEqual([
       'A\tinfrastructure/new.tf',
@@ -340,7 +337,7 @@ describe('independent staging of any directory, file or area combination', () =>
     expect(repo.git(['diff', '--name-only']).split('\n').sort()).toEqual(['backend/server.js', 'frontend/app.js']);
 
     const ui = scriptedUi({ selectComponent: 'docs', selectCommitType: 'docs', inputDescription: 'x', confirmCommit: 'yes' });
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
     expect(ui.called('selectComponent')[0].options.components.map((c) => c.name)).toEqual([
       'infrastructure',
       'docker',
@@ -359,7 +356,7 @@ describe('independent staging of any directory, file or area combination', () =>
     repo.write('docker/Dockerfile', 'FROM node:26\n');
 
     const ui = scriptedUi({ selectArea: 'files', selectFiles: () => ['backend/server.js'], confirmStaging: true });
-    const result = await run(['add', '.'], { cwd: repo.dir, ui });
+    const result = await run('add', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     expect(repo.staged()).toEqual(['M\tbackend/server.js', 'M\tfrontend/app.js']);
@@ -372,48 +369,9 @@ describe('independent staging of any directory, file or area combination', () =>
     for (const file of ['frontend/app.js', 'backend/server.js', 'docker/Dockerfile']) repo.write(file, 'changed\n');
 
     const ui = scriptedUi({ selectArea: 'several', selectAreas: () => ['frontend', 'docker'], confirmStaging: true });
-    const result = await run(['add', '.'], { cwd: repo.dir, ui });
+    const result = await run('add', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     expect(repo.staged()).toEqual(['M\tdocker/Dockerfile', 'M\tfrontend/app.js']);
-  });
-});
-
-const python =
-  spawnSync('python3', ['-c', 'import pty'], { encoding: 'utf8' }).status === 0 ? 'python3' : null;
-
-describe.skipIf(!python)('hunk staging from the menu, typed into a real terminal', () => {
-  it('"Choose changes (hunks)…" runs git add --patch on the chosen file only', () => {
-    const repo = makeRepo();
-    const lines = FILES['big.txt'].split('\n');
-    lines[1] = 'line 2 CHANGED';
-    lines[27] = 'line 28 CHANGED';
-    repo.write('big.txt', lines.join('\n'));
-    repo.write('backend/server.js', 'server 2\n');
-
-    const stepsFile = path.join(tempDir('gw-pty-'), 'steps.json');
-    const DOWN = '\u001b[B';
-    writeFileSync(
-      stepsFile,
-      JSON.stringify([
-        ['Select project area', DOWN.repeat(9) + '\r'],
-        ['Files to choose hunks from', DOWN + ' \r'],
-        ['Stage this hunk', 'y\r'],
-        ['Stage this hunk', 'n\r'],
-      ]),
-    );
-    const cli = path.join(PACKAGE_ROOT, 'bin', 'git-workflow.js');
-    const result = spawnSync(python, [path.join(FIXTURES, 'pty-driver.py'), stepsFile, '--', process.execPath, cli, 'add', '.'], {
-      cwd: repo.dir,
-      encoding: 'utf8',
-      env: { ...process.env, TERM: 'xterm-256color', COLUMNS: '100', LINES: '40' },
-      timeout: 60_000,
-    });
-
-    expect(result.status, result.stdout).toBe(0);
-    expect(result.stdout).toContain('Staged the chosen hunks of 1 file(s).');
-    expect(repo.git(['diff', '--cached'])).toContain('+line 2 CHANGED');
-    expect(repo.git(['diff', '--cached'])).not.toContain('line 28');
-    expect(repo.git(['diff', '--name-only']).split('\n').sort()).toEqual(['backend/server.js', 'big.txt']);
   });
 });

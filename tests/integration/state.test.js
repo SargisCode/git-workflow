@@ -74,9 +74,9 @@ describe('state persistence', () => {
 
   it('stores no sensitive data, only the documented fields', async () => {
     const repo = createRepo();
-    await run(['add', '.', '--area', 'all', '--yes'], { cwd: repo.dir });
+    await run('add', { areas: ['all'], yes: true }, { cwd: repo.dir });
     repo.write('backend/server.js', 'x\n');
-    await run(['add', '.', '--area', 'backend', '--yes'], { cwd: repo.dir });
+    await run('add', { areas: ['backend'], yes: true }, { cwd: repo.dir });
 
     expect(Object.keys(repo.readState()).sort()).toEqual(
       [
@@ -118,18 +118,18 @@ describe('state persistence', () => {
   it('is cleared by a successful commit and kept by a cancelled one', async () => {
     const repo = createRepo();
     repo.write('backend/server.js', 'x\n');
-    await run(['add', '.'], {
+    await run('add', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectArea: 'backend', confirmStaging: true }),
     });
 
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectCommitType: 'fix', inputDescription: 'x', confirmCommit: 'no' }),
     });
     expect(repo.readState()).not.toBeNull();
 
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectCommitType: 'fix', inputDescription: 'x', confirmCommit: 'yes' }),
     });
@@ -250,23 +250,13 @@ describe('state validation', () => {
   it('ignores corrupt state: the scope still comes from the index', async () => {
     const repo = createRepo();
     repo.write('backend/server.js', 'x\n');
-    await run(['add', '.', '--area', 'backend', '--yes'], { cwd: repo.dir });
+    await run('add', { areas: ['backend'], yes: true }, { cwd: repo.dir });
     writeFileSync(repo.statePath(), 'garbage');
     const ui = scriptedUi({ selectCommitType: 'fix', inputDescription: 'x', confirmCommit: 'yes' });
 
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    const result = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(repo.lastMessage()).toBe('fix(backend): x');
-  });
-
-  it('is shown by "git-workflow status"', async () => {
-    const repo = createRepo();
-    repo.write('backend/server.js', 'x\n');
-    await run(['add', '.', '--area', 'backend', '--yes'], { cwd: repo.dir });
-
-    const status = await run(['status'], { cwd: repo.dir });
-
-    expect(status.output).toContain('Last "git add ." selection: backend');
   });
 });

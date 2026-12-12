@@ -72,8 +72,8 @@ export class ComponentRouter {
         `${lines.length} file(s) cannot be assigned to exactly one component; nothing was staged:\n${lines.slice(0, 15).join('\n')}`,
         {
           hint:
-            'Stage them into a component explicitly with "--to <component>", or give them a component of their own, e.g.:\n' +
-            '    git-workflow repo update --area shared=package.json,.github/',
+            'Stage them into a component explicitly, or give them a component of their own, e.g.:\n' +
+            '    for example a component "shared" with package.json and .github/',
         },
       );
     }

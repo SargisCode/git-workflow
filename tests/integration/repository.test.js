@@ -32,7 +32,7 @@ describe('repository detection', () => {
     repo.git(['worktree', 'add', '-q', '-b', 'feature/wt', worktree]);
     writeFileSync(path.join(worktree, 'backend/server.js'), 'in worktree\n');
 
-    const result = await run(['add', '.'], {
+    const result = await run('add', {}, {
       cwd: worktree,
       ui: scriptedUi({ selectArea: 'backend', confirmStaging: true }),
     });
@@ -56,20 +56,20 @@ describe('repository detection', () => {
   });
 
   it('fails clearly outside a repository, inside .git and in a bare repository', async () => {
-    expect((await run(['add', '.'], { cwd: tempDir() })).code).toBe(128);
+    expect((await run('add', {}, { cwd: tempDir() })).code).toBe(128);
 
     const repo = createRepo();
-    const insideGitDir = await run(['commit'], { cwd: path.join(repo.dir, '.git') });
+    const insideGitDir = await run('commit', {}, { cwd: path.join(repo.dir, '.git') });
     expect(insideGitDir.code).toBe(1);
     expect(insideGitDir.output).toMatch(/working tree/);
 
-    const bare = await run(['push'], { cwd: createRemote() });
+    const bare = await run('push', {}, { cwd: createRemote() });
     expect(bare.code).not.toBe(0);
   });
 
   it('fails clearly when Git is missing', async () => {
     const repo = createRepo();
-    const result = await run(['status'], {
+    const result = await run('commit', {}, {
       cwd: repo.dir,
       env: { ...process.env, PATH: tempDir('gw-empty-path-') },
     });

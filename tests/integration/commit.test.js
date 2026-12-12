@@ -9,7 +9,7 @@ afterEach(cleanupTemp);
 async function stagedBackend(options) {
   const repo = createRepo(options);
   repo.write('backend/server.js', 'export const server = 2;\n');
-  const added = await run(['add', '.'], {
+  const added = await run('add', {}, {
     cwd: repo.dir,
     ui: scriptedUi({ selectArea: 'backend', confirmStaging: true }),
   });
@@ -35,7 +35,7 @@ describe('git commit — definition of done', () => {
       },
     });
 
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    const result = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(repo.lastMessage()).toBe('fix(backend): authentication endpoint path');
@@ -55,7 +55,7 @@ describe('git commit — definition of done', () => {
     const repo = await stagedBackend();
     const ui = commitUi({ selectCommitType: 'feat', inputDescription: 'x' });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(ui.calls.map((call) => call.name)).toEqual([
       'showStagedAnalysis',
@@ -73,7 +73,7 @@ describe('git commit — scope from the index', () => {
     repo.write('docs/guide.md', 'v2\n');
     repo.git(['add', 'docs/guide.md']);
 
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({ selectCommitType: 'docs', inputDescription: 'update installation guide' }),
     });
@@ -93,7 +93,7 @@ describe('git commit — scope from the index', () => {
       inputDescription: 'add user authentication',
     });
 
-    const result = await run(['commit', '--area', 'frontend', '--area', 'backend'], { cwd: repo.dir, ui });
+    const result = await run('commit', { areas: ['frontend', 'backend'] }, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     const { options } = ui.called('selectScope')[0];
@@ -114,7 +114,7 @@ describe('git commit — scope from the index', () => {
       inputDescription: 'x',
     });
 
-    await run(['commit', '--path', 'backend/server.js', '--path', 'README.md'], { cwd: repo.dir, ui });
+    await run('commit', { paths: ['backend/server.js', 'README.md'] }, { cwd: repo.dir, ui });
 
     expect(ui.called('selectScope')[0].options).toMatchObject({
       kind: 'multiple',
@@ -132,7 +132,7 @@ describe('git commit — scope from the index', () => {
       inputDescription: 'resolve validation error',
     });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(ui.called('selectScope')[0].options.kind).toBe('unassigned');
     expect(repo.lastMessage()).toBe('fix: resolve validation error');
@@ -143,7 +143,7 @@ describe('git commit — scope from the index', () => {
     repo.write('README.md', 'changed\n');
     repo.git(['add', 'README.md']);
 
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({
         selectScope: 'readme',
@@ -162,7 +162,7 @@ describe('git commit — scope from the index', () => {
     repo.write('backend/server.js', '2\n');
     repo.git(['add', 'backend']);
 
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({
         selectCommitType: 'refactor',
@@ -185,7 +185,7 @@ describe('git commit — scope from the index', () => {
     same.write('backend/auth.js', '2\n');
     same.git(['add', 'backend']);
     const sameUi = commitUi({ selectCommitType: 'fix', inputDescription: 'x' });
-    await run(['commit'], { cwd: same.dir, ui: sameUi });
+    await run('commit', {}, { cwd: same.dir, ui: sameUi });
     expect(same.lastMessage()).toBe('fix(api): x');
 
     const different = createRepo({
@@ -194,21 +194,21 @@ describe('git commit — scope from the index', () => {
     different.write('backend/auth.js', '2\n');
     different.git(['add', 'backend']);
     const ui = commitUi({ selectCommitType: 'fix', inputDescription: 'x' });
-    await run(['commit'], { cwd: different.dir, ui });
+    await run('commit', {}, { cwd: different.dir, ui });
     expect(ui.called('selectScope')).toEqual([]);
     expect(different.lastMessage()).toBe('fix(b): x');
   });
 
   it('supports --scope and --no-scope overrides', async () => {
     const repo = await stagedBackend();
-    await run(['commit', '--type', 'fix', '--message', 'x', '--no-scope', '--yes'], {
+    await run('commit', { yes: true, type: 'fix', message: 'x', noScope: true }, {
       cwd: repo.dir,
     });
     expect(repo.lastMessage()).toBe('fix: x');
 
     repo.write('backend/auth.js', '3\n');
     repo.git(['add', 'backend']);
-    await run(['commit', '--type', 'fix', '--message', 'y', '--scope', 'auth', '--yes'], {
+    await run('commit', { yes: true, type: 'fix', message: 'y', scope: 'auth' }, {
       cwd: repo.dir,
     });
     expect(repo.lastMessage()).toBe('fix(auth): y');
@@ -219,7 +219,7 @@ describe('git commit — types and suggestions', () => {
   it.each(DEFAULT_COMMIT_TYPES)('supports the "%s" type', async (type) => {
     const repo = await stagedBackend();
 
-    const result = await run(['commit'], {
+    const result = await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({ selectCommitType: type, inputDescription: 'do the thing' }),
     });
@@ -234,7 +234,7 @@ describe('git commit — types and suggestions', () => {
     repo.git(['add', 'docs']);
     const ui = commitUi({ selectCommitType: 'chore', inputDescription: 'x' });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(ui.called('selectCommitType')[0].options.suggestion).toEqual({
       type: 'docs',
@@ -249,14 +249,14 @@ describe('git commit — types and suggestions', () => {
     repo.write('backend/auth.js', '2\n');
     repo.git(['add', 'backend']);
     const ui = commitUi({ selectCommitType: 'fix', inputDescription: 'x' });
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
     expect(ui.called('selectCommitType')[0].options.suggestion?.type).toBe('fix');
 
     repo.git(['switch', '-q', '-c', 'work']);
     repo.write('backend/auth.js', '3\n');
     repo.git(['add', 'backend']);
     const plain = commitUi({ selectCommitType: 'fix', inputDescription: 'y' });
-    await run(['commit'], { cwd: repo.dir, ui: plain });
+    await run('commit', {}, { cwd: repo.dir, ui: plain });
     expect(plain.called('selectCommitType')[0].options.suggestion).toBeNull();
   });
 
@@ -268,7 +268,7 @@ describe('git commit — types and suggestions', () => {
     repo.git(['add', 'docs']);
     const ui = commitUi({ selectCommitType: 'docs', inputDescription: 'x' });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(ui.called('selectCommitType')[0].options.suggestion).toBeNull();
   });
@@ -285,7 +285,7 @@ describe('git commit — types and suggestions', () => {
       repo.git(['add', 'backend']);
       const ui = commitUi({ selectCommitType: 'wip', inputDescription: 'checkpoint' });
 
-      await run(['commit'], { cwd: repo.dir, ui });
+      await run('commit', {}, { cwd: repo.dir, ui });
 
       expect(ui.called('selectCommitType')[0].options.types).toEqual([
         { type: 'wip', description: 'Work in progress' },
@@ -297,7 +297,7 @@ describe('git commit — types and suggestions', () => {
 
   it('accepts a custom type from the menu but rejects malformed and (when disabled) unlisted types', async () => {
     const repo = await stagedBackend();
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({ selectCommitType: 'release', inputDescription: 'x' }),
     });
@@ -306,7 +306,7 @@ describe('git commit — types and suggestions', () => {
     repo.write('backend/auth.js', '3\n');
     repo.git(['add', 'backend']);
     const head = repo.head();
-    const malformed = await run(['commit', '--type', 'Fix!', '--message', 'x', '--yes'], {
+    const malformed = await run('commit', { yes: true, type: 'Fix!', message: 'x' }, {
       cwd: repo.dir,
     });
     expect(malformed.code).toBe(2);
@@ -315,7 +315,7 @@ describe('git commit — types and suggestions', () => {
     const strict = await stagedBackend({
       config: { areas: { backend: { paths: ['backend/'] } }, commit: { allowCustomType: false } },
     });
-    const unlisted = await run(['commit', '--type', 'feature', '--message', 'x', '--yes'], {
+    const unlisted = await run('commit', { yes: true, type: 'feature', message: 'x' }, {
       cwd: strict.dir,
     });
     expect(unlisted.code).toBe(2);
@@ -339,7 +339,7 @@ describe('git commit — message', () => {
       },
     });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(repo.lastMessage()).toBe('fix(backend): valid text');
   });
@@ -347,7 +347,7 @@ describe('git commit — message', () => {
   it('refuses empty and multi-line --message values', async () => {
     const repo = await stagedBackend();
     for (const message of ['  ', 'one\ntwo']) {
-      const result = await run(['commit', '--type', 'fix', '--message', message, '--yes'], {
+      const result = await run('commit', { type: 'fix', message, yes: true }, {
         cwd: repo.dir,
       });
       expect(result.code).toBe(2);
@@ -363,7 +363,7 @@ describe('git commit — message', () => {
       editDraft: ({ draft }) => ({ ...draft, description: 'authentication endpoint path' }),
     });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(repo.lastMessage()).toBe('fix(backend): authentication endpoint path');
     expect(ui.called('showCommitPreview')).toHaveLength(2);
@@ -382,7 +382,7 @@ describe('git commit — message', () => {
       }),
     });
 
-    await run(['commit'], { cwd: repo.dir, ui });
+    await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(repo.lastMessage()).toBe(
       'feat(backend)!: drop the v1 login endpoint\n\nBREAKING CHANGE: clients must call /v2/login',
@@ -394,21 +394,7 @@ describe('git commit — message', () => {
     const body =
       'First paragraph line one\nline two\n\nSecond paragraph:\n  - indented item\n  - # not a comment';
 
-    await run(
-      [
-        'commit',
-        '--type',
-        'fix',
-        '--message',
-        'handle expired tokens',
-        '--body',
-        body,
-        '--footer',
-        'Closes #42\nRefs: #7',
-        '--yes',
-      ],
-      { cwd: repo.dir },
-    );
+    await run('commit', { type: 'fix', message: 'handle expired tokens', body, footer: 'Closes #42\nRefs: #7', yes: true }, { cwd: repo.dir });
 
     expect(repo.lastMessage()).toBe(
       `fix(backend): handle expired tokens\n\n${body}\n\nCloses #42\nRefs: #7`,
@@ -423,7 +409,7 @@ describe('git commit — message', () => {
     repo.git(['add', 'backend']);
     const ui = scriptedUi({ selectCommitType: 'fix', inputDescription: 'x' });
 
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    const result = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(0);
     expect(ui.called('showCommitPreview')).toHaveLength(1);
@@ -437,11 +423,11 @@ describe('git commit — staging inconsistencies', () => {
     repo.write('backend/server.js', '2\n');
     repo.write('docs/guide.md', '2\n');
     for (const area of ['backend', 'frontend', 'docs']) {
-      await run(['add', '.', '--area', area, '--yes'], { cwd: repo.dir });
+      await run('add', { areas: [area], yes: true }, { cwd: repo.dir });
     }
 
     const ui = commitUi({ selectComponent: 'frontend', selectCommitType: 'feat', inputDescription: 'x' });
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    const result = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     const offered = ui.called('selectComponent')[0].options;
@@ -457,13 +443,13 @@ describe('git commit — staging inconsistencies', () => {
     expect(repo.staged()).toEqual(['M\tbackend/server.js', 'M\tdocs/guide.md']);
 
     const next = commitUi({ selectComponent: 'docs', selectCommitType: 'docs', inputDescription: 'y' });
-    await run(['commit'], { cwd: repo.dir, ui: next });
+    await run('commit', {}, { cwd: repo.dir, ui: next });
     expect(next.called('selectComponent')[0].options.components.map((c) => c.name)).toEqual(['backend', 'docs']);
     expect(repo.git(['show', '--name-only', '--format=', 'HEAD'])).toBe('docs/guide.md');
     expect(repo.staged()).toEqual(['M\tbackend/server.js']);
 
     const last = commitUi({ selectCommitType: 'fix', inputDescription: 'z' });
-    await run(['commit'], { cwd: repo.dir, ui: last });
+    await run('commit', {}, { cwd: repo.dir, ui: last });
     expect(last.called('selectComponent')).toEqual([]);
     expect(repo.lastMessage()).toBe('fix(backend): z');
     expect(repo.staged()).toEqual([]);
@@ -480,7 +466,7 @@ describe('git commit — staging inconsistencies', () => {
     const index = repo.index();
     const status = repo.git(['status', '--porcelain', '--untracked-files=all']);
 
-    const result = await run(['commit'], { cwd: repo.dir, ui: scriptedUi({ selectComponent: 'cancel' }) });
+    const result = await run('commit', {}, { cwd: repo.dir, ui: scriptedUi({ selectComponent: 'cancel' }) });
 
     expect(result.code).toBe(3);
     expect(repo.head()).toBe(head);
@@ -488,19 +474,19 @@ describe('git commit — staging inconsistencies', () => {
     expect(repo.git(['status', '--porcelain', '--untracked-files=all'])).toBe(status);
   });
 
-  it('files outside every component are offered as "(no component)", and --yes never mixes components', async () => {
+  it('files outside every component are offered as "(no component)", and yes never mixes components', async () => {
     const repo = createRepo();
     repo.write('backend/server.js', '2\n');
     repo.write('README.md', '2\n');
     repo.git(['add', 'backend', 'README.md']);
 
-    const refused = await run(['commit', '-t', 'fix', '-m', 'x', '--yes'], { cwd: repo.dir });
+    const refused = await run('commit', { yes: true, type: 'fix', message: 'x' }, { cwd: repo.dir });
     expect(refused.code).toBe(2);
     expect(refused.output).toContain('belong to 2 components (backend, (no component))');
-    expect(refused.output).toContain('--area <name>');
+    expect(refused.output).toContain('Commit one component (or chosen files)');
 
     const ui = commitUi({ selectComponent: ':no-component', selectScope: null, selectCommitType: 'docs', inputDescription: 'readme' });
-    expect((await run(['commit'], { cwd: repo.dir, ui })).code).toBe(0);
+    expect((await run('commit', {}, { cwd: repo.dir, ui })).code).toBe(0);
     expect(ui.called('selectComponent')[0].options.components.map((c) => c.label)).toEqual(['backend', '(no component)']);
     expect(repo.git(['show', '--name-only', '--format=', 'HEAD'])).toBe('README.md');
     expect(repo.staged()).toEqual(['M\tbackend/server.js']);
@@ -512,7 +498,7 @@ describe('git commit — staging inconsistencies', () => {
     const index = repo.index();
     const head = repo.head();
 
-    const result = await run(['commit'], {
+    const result = await run('commit', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ reviewInconsistencies: 'cancel' }),
     });
@@ -528,7 +514,7 @@ describe('git commit — staging inconsistencies', () => {
     repo.write('backend/server.js', 'unstaged on top\n');
     const ui = scriptedUi();
 
-    const result = await run(['commit', '--type', 'fix', '--message', 'x', '--yes'], {
+    const result = await run('commit', { yes: true, type: 'fix', message: 'x' }, {
       cwd: repo.dir,
       ui,
     });
@@ -546,7 +532,7 @@ describe('git commit — safety', () => {
     const head = repo.head();
     const index = repo.index();
 
-    const result = await run(['commit'], {
+    const result = await run('commit', {}, {
       cwd: repo.dir,
       ui: scriptedUi({ selectCommitType: 'fix', inputDescription: 'x', confirmCommit: 'cancel' }),
     });
@@ -563,7 +549,7 @@ describe('git commit — safety', () => {
     repo.write('backend/server.js', 'unstaged\n');
     const head = repo.head();
 
-    const result = await run(['commit'], { cwd: repo.dir, ui: scriptedUi() });
+    const result = await run('commit', {}, { cwd: repo.dir, ui: scriptedUi() });
 
     expect(result.code).toBe(1);
     expect(result.output).toContain('Nothing to commit: there are no staged changes.');
@@ -575,7 +561,7 @@ describe('git commit — safety', () => {
     repo.write('frontend/app.js', 'unstaged change\n');
     repo.write('backend/auth.js', 'unstaged change in the same area\n');
 
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({ selectCommitType: 'fix', inputDescription: 'x' }),
     });
@@ -590,7 +576,7 @@ describe('git commit — safety', () => {
     const head = repo.head();
     const index = repo.index();
 
-    const result = await run(['commit'], {
+    const result = await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({ selectCommitType: 'fix', inputDescription: 'x' }),
     });
@@ -612,7 +598,7 @@ describe('git commit — safety', () => {
       `grep -Eq '^[a-z]+(\\([a-z-]+\\))?!?: .+' "$1" || { echo "bad message" >&2; exit 1; }\ncp "$1" "$(git rev-parse --git-dir)/seen-message"`,
     );
 
-    const result = await run(['commit'], {
+    const result = await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({ selectCommitType: 'perf', inputDescription: 'cache sessions' }),
     });
@@ -626,7 +612,7 @@ describe('git commit — safety', () => {
     const repo = await stagedBackend();
     expect(repo.readState()).not.toBeNull();
 
-    await run(['commit'], {
+    await run('commit', {}, {
       cwd: repo.dir,
       ui: commitUi({ selectCommitType: 'fix', inputDescription: 'x' }),
     });
@@ -641,7 +627,7 @@ describe('git commit — safety', () => {
     repo.git(['config', 'user.useConfigOnly', 'true']);
     const ui = scriptedUi();
 
-    const result = await run(['commit'], {
+    const result = await run('commit', {}, {
       cwd: repo.dir,
       ui,
       env: { ...process.env, GIT_CONFIG_GLOBAL: emptyGlobal },
@@ -673,7 +659,7 @@ describe('git commit — safety', () => {
       repo.git(['config', 'gpg.program', fakeGpg(true)]);
       const ui = commitUi({ selectCommitType: 'fix', inputDescription: 'signed change' });
 
-      const result = await run(['commit'], { cwd: repo.dir, ui });
+      const result = await run('commit', {}, { cwd: repo.dir, ui });
 
       expect(result.code).toBe(0);
       expect(ui.called('showCommitPreview')[0].options.signing).toBe('openpgp');
@@ -689,7 +675,7 @@ describe('git commit — safety', () => {
       const head = repo.head();
       const index = repo.index();
 
-      const result = await run(['commit'], {
+      const result = await run('commit', {}, {
         cwd: repo.dir,
         ui: commitUi({ selectCommitType: 'fix', inputDescription: 'x' }),
       });
@@ -711,7 +697,7 @@ describe('git commit — safety', () => {
     repo.git(['commit', '-qam', 'main']);
     expect(() => repo.git(['merge', 'other'])).toThrow();
 
-    const result = await run(['commit'], { cwd: repo.dir, ui: scriptedUi() });
+    const result = await run('commit', {}, { cwd: repo.dir, ui: scriptedUi() });
 
     expect(result.code).toBe(1);
     expect(result.output).toContain('unresolved merge conflicts');
@@ -727,7 +713,7 @@ describe('git commit — safety', () => {
     repo.git(['commit', '-qam', 'main']);
     repo.git(['merge', '--no-commit', '--no-ff', 'other']);
 
-    const result = await run(['commit'], { cwd: repo.dir, ui: scriptedUi() });
+    const result = await run('commit', {}, { cwd: repo.dir, ui: scriptedUi() });
 
     expect(result.code).toBe(0);
     expect(repo.lastMessage()).toMatch(/^Merge branch 'other'/);
@@ -740,7 +726,7 @@ describe('git commit — safety', () => {
     repo.write('backend/auth.js', '2\n');
     repo.git(['add', 'backend']);
 
-    const result = await run(['commit', '--type', 'fix', '--message', 'x', '--yes'], {
+    const result = await run('commit', { yes: true, type: 'fix', message: 'x' }, {
       cwd: repo.dir,
     });
 
@@ -762,7 +748,7 @@ describe('git commit — index changes during the questions', () => {
       },
     });
 
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    const result = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(result.code).toBe(1);
     expect(result.output).toContain(

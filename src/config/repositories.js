@@ -181,7 +181,3 @@ export function mainDirectory(repo) {
 export function shellQuote(value) {
   return /^[A-Za-z0-9._\-/+@%:=,][A-Za-z0-9._\-/~+@%:=,]*$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
-
-export function registerCommand(dir) {
-  return `git-workflow repo register ${shellQuote(dir)}`;
-}

@@ -21,6 +21,10 @@ export class WorkflowHome {
     return path.join(this.root, 'config', 'repositories');
   }
 
+  get groupsFile() {
+    return path.join(this.root, 'config', 'groups.json');
+  }
+
   get stateDir() {
     return path.join(this.root, 'state');
   }

@@ -3,11 +3,8 @@ import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
 import { GitError, GitNotFoundError } from '../utils/errors.js';
-import { childFinished, childStarted } from '../utils/signals.js';
 
 const STDERR_TAIL_LIMIT = 64 * 1024;
-
-export const ACTIVE_MARKER = 'GIT_WORKFLOW_ACTIVE';
 
 export function findAllOnPath(name, env = process.env) {
   const found = [];
@@ -79,7 +76,6 @@ export class GitClient {
           cwd: this.#cwd,
           env: {
             ...this.#env,
-            [ACTIVE_MARKER]: '1',
             GIT_TERMINAL_PROMPT: '0',
             GIT_OPTIONAL_LOCKS: '0',
             GIT_PAGER: 'cat',
@@ -145,7 +141,7 @@ export class GitClient {
       try {
         child = spawn(this.#binary, args, {
           cwd: this.#cwd,
-          env: { ...this.#env, [ACTIVE_MARKER]: '1' },
+          env: this.#env,
           stdio: [stdin, pipeStdout ? 'pipe' : 'inherit', 'pipe'],
           windowsHide: true,
         });
@@ -153,7 +149,6 @@ export class GitClient {
         reject(toSpawnError(this.#binary, error));
         return;
       }
-      childStarted();
       let tail = '';
       if (pipeStdout) child.stdout.on('data', (chunk) => stdout.write(chunk));
       child.stderr.on('data', (chunk) => {
@@ -167,7 +162,6 @@ export class GitClient {
         if (settled) return;
         settled = true;
         process.off('SIGTERM', forwardTerm);
-        childFinished();
         callback();
       };
       child.on('error', (error) => finish(() => reject(toSpawnError(this.#binary, error))));

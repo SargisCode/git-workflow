@@ -16,7 +16,7 @@ export class StagingConflictError extends WorkflowError {
         .map((conflict) => `    ${conflict.path}`)
         .join('\n')}`,
       {
-        hint: `Nothing was changed. Review the file(s), then re-stage them ("git-workflow stage <path>") or drop them from the area ("git-workflow unstage --area ${area} <path>").`,
+        hint: `Nothing was changed. Review the file(s), then stage them again or unstage them from "${area}".`,
       },
     );
     this.name = 'StagingConflictError';
@@ -224,25 +224,15 @@ export class StagingStore {
     });
   }
 
-  async stage(name, paths, { patch = false } = {}) {
+  async stage(name, paths) {
     return this.withLock(async () => {
       const head = await this.head();
       const area = this.#area(name);
       if (!area.exists) await this.#create(area, head);
       await this.#syncOrThrow(name, head);
-      if (patch) {
-        const result = await area.git().interactive(['--literal-pathspecs', 'add', '--patch', '--', ...paths]);
-        if (result.code !== 0) {
-          throw new WorkflowError(`"git add --patch" exited with code ${result.code}.`, {
-            hint: 'Hunks you already accepted stay staged in this area.',
-            exitCode: result.code,
-          });
-        }
-      } else {
-        await area
-          .git()
-          .check(['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulInput(paths) });
-      }
+      await area
+        .git()
+        .check(['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulInput(paths) });
       await this.#dropIfEmpty(area, head);
     });
   }
@@ -278,7 +268,7 @@ export class StagingStore {
       const operation = this.#repo.operationInProgress();
       if (operation) {
         throw new WorkflowError(`A ${operation} is in progress; component commits are refused until it is finished.`, {
-          hint: `Finish or abort it with native Git ("command git ${operation === 'am' ? 'am' : operation} --continue" / "--abort"). The staging areas are kept.`,
+          hint: `Finish or abort it with native Git ("git ${operation === 'am' ? 'am' : operation} --continue" / "--abort"). The staging areas are kept.`,
         });
       }
       const head = await this.head();
@@ -289,7 +279,7 @@ export class StagingStore {
       if (missing.length) {
         throw new WorkflowError(
           `The "${name}" staging area refers to ${missing.length} object(s) that no longer exist (pruned by "git gc"?).`,
-          { hint: `Re-stage the affected files with "git-workflow stage". Missing: ${missing.slice(0, 3).join(', ')}` },
+          { hint: `Stage the affected files again. Missing: ${missing.slice(0, 3).join(', ')}` },
         );
       }
       const changes = await area.changes(head.tree);
@@ -300,7 +290,7 @@ export class StagingStore {
       if (expected !== undefined && changesKey(changes) !== expected) {
         throw new WorkflowError(
           `The "${name}" staging area changed while the commit was being prepared (something was staged or unstaged there meanwhile). Nothing was committed.`,
-          { hint: `Review it with "git-workflow staged ${name}" and run "git commit" again.` },
+          { hint: `Review the "${name}" staging area and commit again.` },
         );
       }
 

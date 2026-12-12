@@ -14,12 +14,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { formatRepositoryConfig } from '../../src/config/format.js';
-import { main } from '../../src/index.js';
+import { WorkflowRunner } from '../../src/actions/runner.js';
+import { WorkflowServices } from '../../src/config/services.js';
+import { GitClient } from '../../src/git/git-client.js';
+import { Repository } from '../../src/git/repository.js';
+import { StagingStore } from '../../src/staging/isolated.js';
 import { createMemoryLogger } from '../../src/utils/logger.js';
 import { WorkflowHome } from '../../src/config/home.js';
 
-export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export const FIXTURES = path.join(PACKAGE_ROOT, 'tests/fixtures');
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const FIXTURES = path.join(PACKAGE_ROOT, 'tests/fixtures');
 export const DEFAULT_CONFIG = JSON.parse(
   readFileSync(path.join(FIXTURES, 'git-workflow.json'), 'utf8'),
 );
@@ -217,9 +221,39 @@ const quietTerminal = () => {
   return { stdin: 'ignore', stdout: sink, stderr: sink };
 };
 
-export async function run(args, { cwd, ui = scriptedUi(), env } = {}) {
+export async function run(action, options = {}, { cwd, ui = scriptedUi(), env } = {}) {
   const logger = createMemoryLogger();
   const terminal = quietTerminal();
-  const code = await main(args, { cwd, ui, logger, terminal, env });
+  const code = await new WorkflowRunner({ cwd, ui, logger, terminal, env }).run(action, options);
   return { code, output: logger.output(), logger, gitOutput: terminal.stdout.chunks.join('') };
+}
+
+async function openWithConfig(dir, env = process.env) {
+  const services = new WorkflowServices(env);
+  const repo = await Repository.open(new GitClient({ cwd: dir, env }));
+  return { repo, loaded: await services.loader.load(repo) };
+}
+
+export async function effectiveConfig(dir, env = process.env) {
+  const { loaded } = await openWithConfig(dir, env);
+  return JSON.parse(
+    JSON.stringify({ ...loaded.config, mode: loaded.mode, file: loaded.file, globalFile: loaded.globalFile, matchedBy: loaded.matchedBy }),
+  );
+}
+
+export async function stagingAreas(dir) {
+  const { repo, loaded } = await openWithConfig(dir);
+  const { areas } = await new StagingStore(repo).list(loaded.config);
+  return areas.map((entry) => ({
+    name: entry.name,
+    files: entry.files.map((file) => file.path.text),
+    entries: entry.files.map((file) => ({ status: file.status, path: file.path.text })),
+    conflicts: entry.conflicts.map((conflict) => conflict.path),
+  }));
+}
+
+export async function stagingDiff(dir, name) {
+  const { repo } = await openWithConfig(dir);
+  const store = new StagingStore(repo);
+  return store.diff(name, await store.head());
 }

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>git-workflow</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <div id="app" class="app" hidden>
+      <aside class="sidebar">
+        <div class="titlebar-space"></div>
+        <nav id="home-nav" class="nav" aria-label="Home">
+          <button class="nav-item" data-view="home" type="button"><span data-icon="home"></span><span>Home</span></button>
+        </nav>
+        <button id="repo-switcher" class="repo-switcher" type="button" title="Switch repository">
+          <span class="repo-icon" data-icon="repo"></span>
+          <span class="repo-text">
+            <span id="repo-name" class="repo-name"></span>
+            <span id="repo-path" class="repo-path"></span>
+          </span>
+          <span class="chevron" data-icon="chevron"></span>
+        </button>
+        <nav id="repo-nav" class="nav" aria-label="Views">
+          <button class="nav-item" data-view="changes" type="button"><span data-icon="changes"></span><span>Changes</span><span class="badge" id="badge-changes" hidden></span></button>
+          <button class="nav-item" data-view="history" type="button"><span data-icon="history"></span><span>History</span></button>
+          <button class="nav-item" data-view="branches" type="button"><span data-icon="branch"></span><span>Branches</span><span class="badge" id="badge-branches" hidden></span></button>
+          <button class="nav-item" data-view="stashes" type="button"><span data-icon="stash"></span><span>Stashes</span><span class="badge" id="badge-stashes" hidden></span></button>
+        </nav>
+        <div class="sidebar-section">
+          <span>Groups</span>
+          <button id="new-group" class="icon-button" type="button" title="New group (⌥⌘N)"><span data-icon="plus"></span></button>
+        </div>
+        <nav id="group-nav" class="nav" aria-label="Groups"></nav>
+        <div class="sidebar-fill"></div>
+        <div id="sidebar-status" class="sidebar-status"></div>
+        <button id="account-button" class="account-button" type="button" title="Account (⌘,)"></button>
+      </aside>
+      <main class="main">
+        <header class="toolbar">
+          <div class="toolbar-left">
+            <h1 id="view-title" class="view-title">Changes</h1>
+          </div>
+          <div class="toolbar-right">
+            <button id="branch-button" class="tool branch-tool repo-tool" type="button" title="Switch branch"><span data-icon="branch"></span><span id="branch-label">main</span><span data-icon="chevron"></span></button>
+            <button id="fetch-button" class="tool repo-tool" type="button" title="Fetch (⇧⌘F)"><span data-icon="fetch"></span><span>Fetch</span></button>
+            <div class="split repo-tool">
+              <button id="pull-button" class="tool" type="button" title="Pull (⇧⌘P)"><span data-icon="pull"></span><span>Pull</span><span id="pull-count" class="count" hidden></span></button>
+              <button id="pull-mode" class="tool tool-caret" type="button" title="Pull options"><span data-icon="chevron"></span></button>
+            </div>
+            <button id="push-button" class="tool primary-tool repo-tool" type="button" title="Push (⌘P)"><span data-icon="push"></span><span>Push</span><span id="push-count" class="count" hidden></span></button>
+            <button id="refresh-button" class="tool icon-only" type="button" title="Refresh (⌘R)"><span data-icon="refresh"></span></button>
+          </div>
+        </header>
+        <div id="banners" class="banners"></div>
+        <section id="view" class="view"></section>
+      </main>
+    </div>
+    <div id="auth" class="auth" hidden></div>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+    <div id="overlay-root"></div>
+  </body>
+</html>

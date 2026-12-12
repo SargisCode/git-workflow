@@ -1,7 +1,7 @@
 # git-workflow — example repository configuration.
 #
-# Copy to ~/.git-workflow/config/repositories/<any-name>.conf, or run "git-workflow init"
-# inside the repository to generate one. Nothing is stored inside the repository.
+# Copy to ~/.git-workflow/config/repositories/<any-name>.conf, or register the repository
+# in the app to generate one. Nothing is stored inside the repository.
 
 [repository]
 	# Which repositories this file is for (one or more lines; the most specific wins):

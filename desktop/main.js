@@ -1,0 +1,597 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, powerMonitor, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseCloneSource, RepositoryCloner, repositoryName } from '../src/app/clone.js';
+import { GITHUB } from '../src/app/github.js';
+import { AuthController } from './auth.js';
+import { prepareEnvironment } from './environment.js';
+import { DesktopSession } from './session.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const RENDERER = path.join(HERE, 'renderer');
+const ORIGIN = 'app://git-workflow';
+const DEV = process.argv.includes('--dev');
+const SMOKE = process.argv.find((arg) => arg.startsWith('--smoke='))?.slice('--smoke='.length) ?? null;
+const SHOTS = process.argv.find((arg) => arg.startsWith('--screenshots='))?.slice('--screenshots='.length) ?? null;
+const OPEN = process.argv.find((arg) => arg.startsWith('--repo='))?.slice('--repo='.length) ?? null;
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
+
+app.setName('git-workflow');
+if (SMOKE) app.setPath('userData', mkdtempSync(path.join(os.tmpdir(), 'git-workflow-smoke-')));
+prepareEnvironment(process.env);
+
+let window = null;
+let desktop = null;
+let auth = null;
+let cloner = null;
+
+function windowStateFile() {
+  return path.join(app.getPath('userData'), 'window.json');
+}
+
+function loadWindowState() {
+  try {
+    const state = JSON.parse(readFileSync(windowStateFile(), 'utf8'));
+    if (Number.isFinite(state.width) && Number.isFinite(state.height)) return state;
+  } catch {}
+  return { width: 1360, height: 860 };
+}
+
+function saveWindowState() {
+  if (!window || window.isDestroyed() || window.isMinimized()) return;
+  mkdirSync(app.getPath('userData'), { recursive: true });
+  writeFileSync(windowStateFile(), JSON.stringify({ ...window.getNormalBounds(), maximized: window.isMaximized() }));
+}
+
+function serveRenderer(request) {
+  const url = new URL(request.url);
+  if (url.host !== 'git-workflow') return new Response('Not found', { status: 404 });
+  const relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+  const file = path.normalize(path.join(RENDERER, relative));
+  if (!file.startsWith(`${RENDERER}${path.sep}`)) return new Response('Not found', { status: 404 });
+  return net.fetch(pathToFileURL(file).toString());
+}
+
+function toError(error) {
+  return {
+    message: error instanceof Error ? error.message : String(error),
+    hint: error?.hint ?? null,
+    problems: Array.isArray(error?.problems) ? error.problems : [],
+    code: error?.name === 'AuthError' ? 'auth' : null,
+    retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : 0,
+  };
+}
+
+async function chooseRepository() {
+  const result = await dialog.showOpenDialog(window, {
+    title: 'Open a Git repository',
+    buttonLabel: 'Open',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  return desktop.open(result.filePaths[0]);
+}
+
+async function chooseGroupRepositories(group) {
+  const result = await dialog.showOpenDialog(window, {
+    title: `Add repositories to “${group}”`,
+    buttonLabel: 'Add',
+    properties: ['openDirectory', 'multiSelections'],
+  });
+  if (result.canceled) return { added: [], failed: [] };
+  const added = [];
+  const failed = [];
+  for (const dir of result.filePaths) {
+    try {
+      added.push(await desktop.groups.addRepository(group, dir));
+    } catch (error) {
+      failed.push({ path: dir, ...toError(error) });
+    }
+  }
+  return { added, failed };
+}
+
+function revealGroupRepository(group, dir) {
+  if (!desktop.groups.get(group).repositories.includes(dir)) throw new Error('That folder is not in the group.');
+  shell.showItemInFolder(dir);
+  return true;
+}
+
+const APP_METHODS = {
+  'session.summary': () => desktop.summary(),
+  'session.open': (args) => desktop.open(args?.path),
+  'session.choose': () => chooseRepository(),
+  'session.close': () => {
+    desktop.close();
+    return desktop.summary();
+  },
+  'session.register': () => desktop.register(),
+  'home.overview': () => desktop.homeOverview(),
+  'repositories.usage': (args) => desktop.repositoryUsage(args?.path),
+  'repositories.remove': (args) => desktop.removeRepository({ path: args?.path, recent: args?.recent === true, registration: args?.registration === true, groups: args?.groups === true }),
+  'groups.list': () => desktop.groupsSummary(),
+  'groups.create': (args) => desktop.groups.create(args?.name),
+  'groups.rename': (args) => desktop.groups.rename(args?.from, args?.to),
+  'groups.delete': (args) => desktop.groups.remove(args?.name),
+  'groups.choose': (args) => chooseGroupRepositories(args?.group),
+  'groups.add': (args) => desktop.groups.addRepository(args?.group, args?.path),
+  'groups.removeRepository': (args) => desktop.groups.removeRepository(args?.group, args?.path),
+  'groups.overview': (args) => desktop.groupOverview(args?.name),
+  'groups.reveal': (args) => revealGroupRepository(args?.group, args?.path),
+  'shell.reveal': () => {
+    if (desktop.repository) shell.showItemInFolder(desktop.repository.root);
+    return true;
+  },
+};
+
+const PUBLIC_METHODS = {
+  'auth.status': () => auth.status(),
+  'auth.setup': (args) => auth.setup({ username: args?.username, password: args?.password }),
+  'auth.signIn': (args) => auth.signIn({ username: args?.username, password: args?.password }),
+  'auth.touchId': () => auth.touchId(),
+  'auth.reset': () => {
+    const status = auth.reset();
+    desktop.close();
+    return status;
+  },
+};
+
+function openGitHubVerification() {
+  const link = auth.pendingLink;
+  if (!link) throw new Error('Start linking GitHub first.');
+  clipboard.writeText(link.userCode);
+  shell.openExternal(GITHUB.verificationUrl);
+  return true;
+}
+
+function cloneSettingsFile() {
+  return path.join(app.getPath('userData'), 'clone.json');
+}
+
+function defaultCloneParent() {
+  if (SMOKE) return mkdtempSync(path.join(os.tmpdir(), 'git-workflow-smoke-clone-'));
+  try {
+    const saved = JSON.parse(readFileSync(cloneSettingsFile(), 'utf8')).parent;
+    if (typeof saved === 'string' && path.isAbsolute(saved) && existsSync(saved) && statSync(saved).isDirectory()) return saved;
+  } catch {}
+  const home = os.homedir();
+  return ['Developer', 'Projects', 'projects', 'src', 'code', 'Code'].map((name) => path.join(home, name)).find((dir) => existsSync(dir) && statSync(dir).isDirectory()) ?? home;
+}
+
+function rememberCloneParent(parent) {
+  mkdirSync(app.getPath('userData'), { recursive: true });
+  writeFileSync(cloneSettingsFile(), JSON.stringify({ parent }), { mode: 0o600 });
+}
+
+async function chooseCloneParent(current) {
+  const result = await dialog.showOpenDialog(window, {
+    title: 'Choose where to clone',
+    buttonLabel: 'Choose',
+    defaultPath: typeof current === 'string' && path.isAbsolute(current) ? current : defaultCloneParent(),
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  return result.canceled ? null : result.filePaths[0] ?? null;
+}
+
+function clonePreview(url) {
+  try {
+    const source = parseCloneSource(url);
+    return { ok: true, name: repositoryName(source), url: source.display, kind: source.kind, host: source.host };
+  } catch (error) {
+    return { ok: false, ...toError(error) };
+  }
+}
+
+async function cloneRepository(args) {
+  const result = await cloner.clone({ url: args?.url, parent: args?.parent, name: args?.name });
+  rememberCloneParent(path.dirname(result.path));
+  return { cloned: result, summary: await desktop.serialized(() => desktop.open(result.path)) };
+}
+
+const CLONE_METHODS = {
+  'clone.defaults': () => ({ parent: defaultCloneParent() }),
+  'clone.chooseFolder': (args) => chooseCloneParent(args?.current),
+  'clone.preview': (args) => clonePreview(args?.url),
+  'clone.start': (args) => cloneRepository(args),
+  'clone.status': () => cloner.status,
+  'clone.cancel': () => cloner.cancel(),
+  'github.repositories': () => auth.githubRepositories(),
+};
+
+const ACCOUNT_METHODS = {
+  'auth.lock': () => auth.lock('manual'),
+  'account.get': () => auth.account(),
+  'account.changePassword': (args) => auth.changePassword({ current: args?.current, next: args?.next }),
+  'account.setAutoLock': (args) => auth.setAutoLock({ minutes: args?.minutes }),
+  'account.setTouchId': (args) => auth.setTouchId({ enabled: args?.enabled, password: args?.password }),
+  'github.setClient': (args) => auth.setGitHubClient({ clientId: args?.clientId }),
+  'github.linkStart': () => auth.linkStart(),
+  'github.linkWait': () => auth.linkWait(),
+  'github.linkCancel': () => auth.linkCancel(),
+  'github.openVerification': () => openGitHubVerification(),
+  'github.unlink': () => auth.unlink(),
+};
+
+let authQueue = Promise.resolve();
+
+function serializedAuth(task) {
+  const run = authQueue.then(task, task);
+  authQueue = run.catch(() => {});
+  return run;
+}
+
+function dispatch(method, args) {
+  if (Object.hasOwn(PUBLIC_METHODS, method)) return serializedAuth(() => PUBLIC_METHODS[method](args));
+  if (!auth.unlocked) {
+    const error = new Error('git-workflow is locked. Sign in first.');
+    error.name = 'AuthError';
+    throw error;
+  }
+  if (Object.hasOwn(ACCOUNT_METHODS, method)) return ACCOUNT_METHODS[method](args);
+  if (Object.hasOwn(CLONE_METHODS, method)) return CLONE_METHODS[method](args);
+  const handler = Object.hasOwn(APP_METHODS, method) ? APP_METHODS[method] : null;
+  return desktop.serialized(() => (handler ? handler(args) : desktop.call(method, args)));
+}
+
+function registerIpc() {
+  ipcMain.handle('git-workflow:invoke', async (event, method, args) => {
+    if (event.sender !== window?.webContents || !event.senderFrame?.url?.startsWith(`${ORIGIN}/`)) {
+      return { ok: false, error: { message: 'Refused: unexpected sender.' } };
+    }
+    if (typeof method !== 'string') return { ok: false, error: { message: 'Refused: unknown action.' } };
+    try {
+      return { ok: true, value: await dispatch(method, args) };
+    } catch (error) {
+      return { ok: false, error: toError(error) };
+    }
+  });
+}
+
+function send(command) {
+  if (window && !window.isDestroyed()) window.webContents.send('git-workflow:command', command);
+}
+
+function buildMenu() {
+  const mac = process.platform === 'darwin';
+  const template = [
+    ...(mac ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Open Repository…', accelerator: 'CmdOrCtrl+O', click: () => send('open') },
+        { label: 'Clone Repository…', accelerator: 'CmdOrCtrl+Shift+O', click: () => send('clone') },
+        { label: 'Close Repository', accelerator: 'CmdOrCtrl+Shift+W', click: () => send('close') },
+        { type: 'separator' },
+        { label: 'Reveal in Finder', accelerator: 'CmdOrCtrl+Shift+R', click: () => send('reveal') },
+        { type: 'separator' },
+        { label: 'Account Settings…', accelerator: 'CmdOrCtrl+,', click: () => send('account') },
+        { label: 'Lock', accelerator: 'CmdOrCtrl+L', click: () => auth?.lock('manual') },
+        ...(mac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Home', accelerator: 'CmdOrCtrl+0', click: () => send('home') },
+        { label: 'Changes', accelerator: 'CmdOrCtrl+1', click: () => send('view:changes') },
+        { label: 'History', accelerator: 'CmdOrCtrl+2', click: () => send('view:history') },
+        { label: 'Branches', accelerator: 'CmdOrCtrl+3', click: () => send('view:branches') },
+        { label: 'Stashes', accelerator: 'CmdOrCtrl+4', click: () => send('view:stashes') },
+        { type: 'separator' },
+        { label: 'New Group…', accelerator: 'CmdOrCtrl+Alt+N', click: () => send('new-group') },
+        { type: 'separator' },
+        { label: 'Refresh', accelerator: 'CmdOrCtrl+R', click: () => send('refresh') },
+        ...(DEV ? [{ type: 'separator' }, { role: 'toggleDevTools' }] : []),
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Repository',
+      submenu: [
+        { label: 'Fetch', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('fetch') },
+        { label: 'Pull', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('pull') },
+        { label: 'Push…', accelerator: 'CmdOrCtrl+P', click: () => send('push') },
+        { type: 'separator' },
+        { label: 'New Branch…', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('new-branch') },
+        { label: 'Stash Changes…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('stash') },
+        { type: 'separator' },
+        { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
+      ],
+    },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function lockDown(contents) {
+  contents.on('will-navigate', (event, url) => {
+    if (!url.startsWith(`${ORIGIN}/`)) event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+}
+
+function createWindow() {
+  const state = loadWindowState();
+  window = new BrowserWindow({
+    width: state.width,
+    height: state.height,
+    x: state.x,
+    y: state.y,
+    minWidth: 980,
+    minHeight: 620,
+    show: false,
+    title: 'git-workflow',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    trafficLightPosition: { x: 16, y: 18 },
+    backgroundColor: '#14161b',
+    webPreferences: {
+      preload: path.join(HERE, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      spellcheck: false,
+      backgroundThrottling: !SMOKE,
+      devTools: DEV,
+    },
+  });
+  if (state.maximized) window.maximize();
+  lockDown(window.webContents);
+  window.once('ready-to-show', () => {
+    if (!SMOKE) window.show();
+  });
+  for (const event of ['resize', 'move', 'close']) window.on(event, saveWindowState);
+  window.on('closed', () => {
+    window = null;
+  });
+  window.loadURL(`${ORIGIN}/index.html`);
+}
+
+async function runSmoke() {
+  const errors = [];
+  window.webContents.on('console-message', (details) => {
+    if (details.level === 'error') errors.push(details.message);
+  });
+  const ready = new Promise((resolve) => ipcMain.once('git-workflow:ready', resolve));
+  const timeout = setTimeout(() => {
+    process.stdout.write('smoke: renderer did not become ready\n');
+    app.exit(1);
+  }, 60000);
+  await ready;
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const title = () => window.webContents.executeJavaScript("(document.getElementById('auth').hidden ? document.getElementById('view-title') : document.querySelector('#auth h1'))?.textContent ?? ''");
+  const shot = async (name) => {
+    process.stdout.write(`smoke: ${name} -> ${await title()}\n`);
+    if (SHOTS) writeFileSync(path.join(SHOTS, `${name}.png`), (await window.webContents.capturePage()).toPNG());
+  };
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  await wait(800);
+  await shot('auth-setup');
+  const password = randomBytes(18).toString('base64url');
+  await auth.setup({ username: 'smoke', password });
+  send('unlocked');
+  await wait(1500);
+  send('home');
+  await wait(2500);
+  await shot('home');
+  const remoteDir = (await desktop.repository?.git.run(['remote', 'get-url', 'origin']))?.stdout.trim();
+  const pushedByOthers = `feature/pushed-by-teammate-${Date.now().toString(36)}`;
+  if (remoteDir && path.isAbsolute(remoteDir)) await desktop.repository.git.at(remoteDir).run(['branch', pushedByOthers, 'main']);
+  const firstGroup = desktop.groupsSummary().groups[0]?.name;
+  for (const view of ['changes', 'history', 'branches', 'stashes', ...(firstGroup ? [`group:${firstGroup}`] : [])]) {
+    send(view.startsWith('group:') ? view : `view:${view}`);
+    await wait(1200);
+    await shot(view.startsWith('group:') ? 'group' : view);
+  }
+  send('view:changes');
+  await wait(1200);
+  await window.webContents.executeJavaScript("[...document.querySelectorAll('.changes-section .file-row')].find((row) => row.textContent.includes('.map'))?.click()");
+  await wait(1200);
+  await shot('changes-diff');
+  if (remoteDir && path.isAbsolute(remoteDir)) {
+    send('view:branches');
+    await wait(1500);
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.fetch-line button')].find((node) => node.textContent.includes('Fetch now'))?.click()");
+    await wait(3000);
+    await window.webContents.executeJavaScript("document.querySelectorAll('.graph-canvas')[1]?.scrollIntoView({ block: 'center' })");
+    await wait(300);
+    await shot('branches-new');
+    const seen = (await desktop.repository.branches.list()).remote.some((branch) => branch.name === `origin/${pushedByOthers}`);
+    console.log(`smoke: auto-fetch -> ${seen ? 'new remote branch appeared' : 'new remote branch NOT seen'}`);
+    await desktop.repository.git.at(remoteDir).run(['branch', '-D', pushedByOthers]);
+  }
+  if (desktop.repository) {
+    const repo = desktop.repository;
+    const note = path.join(repo.root, 'frontend', 'smoke-note.js');
+    send('view:changes');
+    await wait(1200);
+    await shot('commit-empty');
+    mkdirSync(path.dirname(note), { recursive: true });
+    writeFileSync(note, 'export const note = 1;\n');
+    await repo.git.run(['add', '--', 'frontend/smoke-note.js']);
+    send('refresh');
+    await wait(1500);
+    await window.webContents.executeJavaScript(`(() => { const input = document.querySelector('.summary-input'); input.value = 'Added the smoke note.'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.details-toggle')?.click(); })()`);
+    await wait(500);
+    await shot('commit-filled');
+    await window.webContents.executeJavaScript("document.querySelector('.type-picker')?.click()");
+    await wait(500);
+    await shot('commit-types');
+    await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await repo.git.run(['rm', '-q', '--cached', '--', 'frontend/smoke-note.js']);
+    rmSync(note, { force: true });
+    send('refresh');
+    await wait(800);
+  }
+  if (desktop.repository) {
+    const repo = desktop.repository;
+    const before = await repo.currentBranch();
+    send('view:branches');
+    await wait(1500);
+    await window.webContents.executeJavaScript("(() => { const node = document.querySelectorAll('.graph-canvas')[1]?.querySelector('[data-branch=\"origin/develop\"]'); node?.scrollIntoView({ block: 'center' }); node?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); })()");
+    await wait(500);
+    await shot('branch-menu');
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.graph-menu .popover-item')].find((node) => node.textContent.includes('New branch'))?.click()");
+    await wait(600);
+    await window.webContents.executeJavaScript("(() => { const input = document.querySelector('.dialog input[placeholder=\"feature/my-change\"]'); input.value = 'feature/from-develop'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    await wait(300);
+    await shot('branch-new-dialog');
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.dialog button')].find((node) => node.textContent.trim() === 'Create branch')?.click()");
+    await wait(1800);
+    await shot('branch-created');
+    const now = await repo.currentBranch();
+    console.log(`smoke: new branch -> ${now === 'feature/from-develop' ? 'created from origin/develop and switched' : `NOT switched (${now})`}`);
+    await repo.git.run(['switch', '-q', before]);
+    await repo.git.run(['branch', '-D', 'feature/from-develop']);
+    send('refresh');
+    await wait(800);
+  }
+  const lineage = desktop.repository ? await desktop.repository.lineage.describe() : null;
+  const branch = lineage?.nodes.toSorted((x, y) => y.aheadOfParent - x.aheadOfParent)[0]?.name;
+  if (branch) {
+    send(`branch:${branch}`);
+    await wait(1800);
+    await shot('branch-details');
+    await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+  }
+  const remoteBranch = lineage?.remoteNodes.toSorted((x, y) => y.aheadOfParent - x.aheadOfParent)[0]?.name;
+  if (remoteBranch) {
+    send(`branch:${remoteBranch}`);
+    await wait(1800);
+    await shot('remote-details');
+    await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+  }
+  await window.webContents.executeJavaScript("document.querySelectorAll('.graph-canvas')[1]?.scrollIntoView({ block: 'start' })");
+  await wait(300);
+  await shot('remote-tree');
+  const cloneSource = (await desktop.repository?.git.run(['remote', 'get-url', 'origin']))?.stdout.trim();
+  if (cloneSource) {
+    send('clone');
+    await wait(1500);
+    await window.webContents.executeJavaScript(`(() => { const input = document.querySelector('.dialog.clone input[type=text]'); input.value = ${JSON.stringify(cloneSource)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await wait(1200);
+    await shot('clone');
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.dialog.clone .dialog-foot button')].find((node) => node.textContent === 'Clone')?.click()");
+    await wait(4000);
+    await shot('cloned');
+    const opened = desktop.repository?.root ?? '';
+    console.log(`smoke: cloned -> ${opened.includes('git-workflow-smoke-clone-') ? 'opened the clone' : `NOT opened (${opened})`}`);
+  }
+  if (desktop.repository && desktop.repository.root.includes('git-workflow-smoke-clone-')) {
+    const repo = desktop.repository;
+    const id = ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid'];
+    const file = path.join(repo.root, 'frontend', 'theme.js');
+    mkdirSync(path.dirname(file), { recursive: true });
+    const base = ['export const theme = {', "  name: 'Shop',", '  spacing: 8,', '  radius: 4,', '  font: 14,', '  shadow: true,', '  density: 1,', '  motion: true,', "  color: 'blue',", '};', ''].join('\n');
+    writeFileSync(file, base);
+    await repo.git.run(['add', '--', 'frontend/theme.js']);
+    await repo.git.run([...id, 'commit', '-q', '-m', 'feat(frontend): add the theme']);
+    await repo.git.run(['switch', '-q', '-c', 'incoming-theme']);
+    writeFileSync(file, base.replace("name: 'Shop'", "name: 'Store'").replace("color: 'blue'", "color: 'green',\n  accent: 'teal'"));
+    await repo.git.run([...id, 'commit', '-q', '-am', 'feat(frontend): green store theme']);
+    await repo.git.run(['switch', '-q', 'main']);
+    writeFileSync(file, base.replace("name: 'Shop'", "name: 'Market'").replace('radius: 4', 'radius: 6').replace("color: 'blue'", "color: 'red'"));
+    await repo.git.run([...id, 'commit', '-q', '-am', 'feat(frontend): red market theme']);
+    await repo.git.run([...id, 'merge', '--no-edit', 'incoming-theme']);
+    send('refresh');
+    await wait(1500);
+    send('view:changes');
+    await wait(1200);
+    await shot('conflict-banner');
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.file-row')].find((row) => row.textContent.includes('theme.js'))?.click()");
+    await wait(1500);
+    await shot('conflict-dialog');
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.merge-pending-actions button')].find((node) => node.textContent === 'Both · yours first')?.click()");
+    await wait(600);
+    await shot('conflict-partial');
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.merge-pending-actions button')].find((node) => node.textContent === 'Incoming')?.click()");
+    await wait(400);
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.dialog-foot button')].find((node) => node.textContent === 'Mark as resolved')?.click()");
+    await wait(1500);
+    await shot('conflict-resolved');
+    const merged = readFileSync(file, 'utf8');
+    console.log(`smoke: conflict -> ${merged.includes("name: 'Market',\n  name: 'Store'") && merged.includes("accent: 'teal'") && merged.includes('radius: 6') ? 'resolved as chosen' : `unexpected result:\n${merged}`}`);
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.banner button')].find((node) => node.textContent.startsWith('Continue'))?.click()");
+    await wait(1500);
+    const parents = (await repo.git.run(['log', '-1', '--format=%p'])).stdout.trim().split(' ').length;
+    console.log(`smoke: continue -> ${parents === 2 && !repo.operationInProgress() ? 'merge committed' : `not finished (${repo.operationInProgress()})`}`);
+  }
+  send('view:changes');
+  await wait(1000);
+  send('remove-repository');
+  await wait(800);
+  await shot('remove');
+  await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+  await wait(300);
+  send('account');
+  await wait(800);
+  await shot('account');
+  auth.lock('manual');
+  await wait(800);
+  await shot('auth-locked');
+  const refused = await window.webContents.executeJavaScript("window.gitWorkflow.invoke('state')");
+  process.stdout.write(`smoke: locked state call -> ${refused.ok ? 'ALLOWED' : 'refused'}\n`);
+  if (refused.ok) errors.push('a repository call succeeded while locked');
+  clearTimeout(timeout);
+  process.stdout.write(`smoke: ok, ${errors.length} renderer error(s)\n${errors.join('\n')}\n`);
+  app.exit(errors.length ? 1 : 0);
+}
+
+app.whenReady().then(async () => {
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  protocol.handle('app', serveRenderer);
+  desktop = new DesktopSession({ env: process.env, dataDir: app.getPath('userData') });
+  cloner = new RepositoryCloner({ env: process.env });
+  auth = new AuthController({
+    dataDir: app.getPath('userData'),
+    env: process.env,
+    safeStorage,
+    systemPreferences,
+    powerMonitor,
+    fetch: (url, init) => net.fetch(url, init),
+    onLock: (reason) => {
+      cloner?.cancel();
+      send(`locked:${reason}`);
+    },
+  });
+  const initial = SMOKE ?? OPEN;
+  if (initial) await desktop.open(path.resolve(initial)).catch(() => null);
+  registerIpc();
+  buildMenu();
+  createWindow();
+  if (SMOKE) {
+    window.setSize(1360, 860);
+    window.showInactive();
+    runSmoke();
+  }
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('web-contents-created', (_event, contents) => lockDown(contents));
+
+app.on('before-quit', () => {
+  cloner?.cancel();
+  auth?.shutdown();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

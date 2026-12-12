@@ -80,7 +80,7 @@ export class ConfigLoader {
     } catch (error) {
       if (error.code === 'EEXIST') {
         throw new WorkflowError(`${proposal.file} already exists; it was left unchanged.`, {
-          hint: 'Edit it directly, then run "git-workflow config" to check it.',
+          hint: 'Edit it directly, then reopen the repository to check it.',
         });
       }
       throw error;

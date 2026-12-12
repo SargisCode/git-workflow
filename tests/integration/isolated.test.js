@@ -3,14 +3,13 @@ import { chmodSync, existsSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  FIXTURES,
-  PACKAGE_ROOT,
   cleanupTemp,
   createRepo,
   repositoryId,
   run,
   scriptedUi,
-  tempDir,
+  stagingAreas,
+  stagingDiff,
 } from '../helpers/repo.js';
 import { StagingDirectory } from '../../src/staging/directory.js';
 import { StagingLock } from '../../src/staging/lock.js';
@@ -43,21 +42,16 @@ const CONFIG = {
   staging: { mode: 'isolated' },
 };
 
-const SHELL = { ...process.env, GIT_WORKFLOW_SHELL: 'zsh' };
 
 function makeRepo(options = {}) {
   return createRepo({ files: FILES, config: CONFIG, ...options });
 }
 
-const gitAdd = (repo, ...args) => run(['add', ...args], { cwd: repo.dir, env: SHELL });
+const gitAdd = (repo, ...paths) => run('stage', { paths }, { cwd: repo.dir });
 
 async function areas(repo) {
-  const result = await run(['staged', '--json'], { cwd: repo.dir });
-  if (result.code !== 0) throw new Error(result.output);
-  const parsed = JSON.parse(result.output);
-  return Object.fromEntries(
-    parsed.areas.filter((area) => area.files.length).map((area) => [area.name, area.files.map((file) => file.path).sort()]),
-  );
+  const listed = await stagingAreas(repo.dir);
+  return Object.fromEntries(listed.filter((area) => area.files.length).map((area) => [area.name, area.files.sort()]));
 }
 
 const commitFiles = (repo, rev = 'HEAD') =>
@@ -66,7 +60,7 @@ const commitFiles = (repo, rev = 'HEAD') =>
 const areaIndex = (repo, name) => path.join(StagingDirectory.of({ id: repositoryId(repo.dir), git: { env: process.env } }).path, `${name}.index`);
 
 const commit = (repo, component, message = 'change') =>
-  run(['commit', '--area', component, '--type', 'feat', '--message', message, '--yes'], { cwd: repo.dir });
+  run('commit', { areas: [component], type: 'feat', message, yes: true }, { cwd: repo.dir });
 
 describe('Scenario A: several components staged, commit only one', () => {
   it('commits exactly "back"; front and infra stay staged in their own areas', async () => {
@@ -86,7 +80,7 @@ describe('Scenario A: several components staged, commit only one', () => {
     });
     const frontIndex = readFileSync(areaIndex(repo, 'front'));
     const infraIndex = readFileSync(areaIndex(repo, 'infra'));
-    const frontDiff = (await run(['staged', 'front', '--diff'], { cwd: repo.dir })).output;
+    const frontDiff = (await stagingDiff(repo.dir, 'front'));
 
     const ui = scriptedUi({
       selectComponent: 'back',
@@ -94,7 +88,7 @@ describe('Scenario A: several components staged, commit only one', () => {
       inputDescription: 'user endpoints',
       confirmCommit: 'yes',
     });
-    const result = await run(['commit'], { cwd: repo.dir, ui });
+    const result = await run('commit', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     const offered = ui.called('selectComponent')[0].options.components;
@@ -113,7 +107,7 @@ describe('Scenario A: several components staged, commit only one', () => {
       front: ['front/src/App.tsx', 'front/src/styles.css'],
       infra: ['infra/deploy.yml'],
     });
-    expect((await run(['staged', 'front', '--diff'], { cwd: repo.dir })).output).toBe(frontDiff);
+    expect((await stagingDiff(repo.dir, 'front'))).toBe(frontDiff);
     expect(repo.git(['status', '--porcelain']).split('\n').sort()).toEqual([
       ' M front/src/App.tsx',
       ' M front/src/styles.css',
@@ -173,35 +167,6 @@ describe('Scenario C: unstaged changes are never committed', () => {
   });
 });
 
-const python =
-  spawnSync('python3', ['-c', 'import pty'], { encoding: 'utf8' }).status === 0 ? 'python3' : null;
-
-describe.skipIf(!python)('Scenario D: partial staging (hunks), typed into a real terminal', () => {
-  it('"git-workflow stage -p" puts only the chosen hunk into the component area', async () => {
-    const repo = makeRepo();
-    const lines = BIG.split('\n');
-    lines[1] = 'line 2 CHANGED';
-    lines[27] = 'line 28 CHANGED';
-    repo.write('back/big.txt', lines.join('\n'));
-    const steps = path.join(tempDir('gw-pty-'), 'steps.json');
-    writeFileSync(steps, JSON.stringify([['Stage this hunk', 'y\r'], ['Stage this hunk', 'n\r']]));
-
-    const pty = spawnSync(
-      python,
-      [path.join(FIXTURES, 'pty-driver.py'), steps, '--', process.execPath, path.join(PACKAGE_ROOT, 'bin/git-workflow.js'), 'stage', '-p', 'back/big.txt'],
-      { cwd: repo.dir, encoding: 'utf8', env: { ...process.env, TERM: 'xterm-256color' }, timeout: 60_000 },
-    );
-    expect(pty.status, pty.stdout).toBe(0);
-    expect(repo.staged()).toEqual([]);
-
-    expect((await commit(repo, 'back')).code).toBe(0);
-    const committed = repo.git(['diff', 'HEAD^', 'HEAD']);
-    expect(committed).toContain('+line 2 CHANGED');
-    expect(committed).not.toContain('line 28 CHANGED');
-    expect(repo.git(['diff'])).toContain('+line 28 CHANGED');
-  });
-});
-
 describe('Scenario E: shared and root-level files', () => {
   it('root files go to their configured component; unassigned files are refused unless --to names one', async () => {
     const repo = makeRepo();
@@ -210,13 +175,13 @@ describe('Scenario E: shared and root-level files', () => {
     repo.write('README.md', '# Readme 2\n');
     repo.write('back/src/users.ts', 'users 2\n');
 
-    const refused = await run(['stage', '.'], { cwd: repo.dir });
+    const refused = await run('stage', { paths: ['.'] }, { cwd: repo.dir });
     expect(refused.code).toBe(2);
     expect(refused.output).toContain('README.md  (in no component)');
     expect(await areas(repo)).toEqual({});
 
     expect((await gitAdd(repo, 'package.json', '.github', 'back')).code).toBe(0);
-    expect((await gitAdd(repo, '--to', 'docs', 'README.md')).code).toBe(0);
+    expect((await run('stage', { paths: ['README.md'], to: 'docs' }, { cwd: repo.dir })).code).toBe(0);
     expect(await areas(repo)).toEqual({
       back: ['back/src/users.ts'],
       docs: ['README.md'],
@@ -245,9 +210,9 @@ describe('Scenario F: HEAD moves', () => {
     repo.git(['commit', '-q', '-m', 'docs: native commit', '--', 'docs/guide.md']);
     repo.git(['switch', '-q', '-c', 'topic']);
 
-    const listed = JSON.parse((await run(['staged', '--json'], { cwd: repo.dir })).output);
-    expect(listed.areas.find((area) => area.name === 'front')).toMatchObject({
-      files: [{ status: 'M', path: 'front/src/App.tsx' }],
+    const listed = await stagingAreas(repo.dir);
+    expect(listed.find((area) => area.name === 'front')).toMatchObject({
+      entries: [{ status: 'M', path: 'front/src/App.tsx' }],
       conflicts: [],
     });
 
@@ -275,7 +240,7 @@ describe('Scenario F: HEAD moves', () => {
     expect(repo.head()).toBe(head);
     expect(readFileSync(areaIndex(repo, 'front'))).toEqual(index);
 
-    expect((await run(['unstage', '--area', 'front', 'front/src/App.tsx'], { cwd: repo.dir })).code).toBe(0);
+    expect((await run('unstage', { paths: ['front/src/App.tsx'], areas: ['front'] }, { cwd: repo.dir })).code).toBe(0);
     expect(await areas(repo)).toEqual({ front: ['front/src/styles.css'] });
     expect((await commit(repo, 'front')).code).toBe(0);
     expect(commitFiles(repo)).toEqual(['front/src/styles.css']);
@@ -343,7 +308,7 @@ describe('Scenario G: failures never lose staged work', () => {
       },
       confirmCommit: 'yes',
     });
-    const refused = await run(['commit'], { cwd: repo.dir, ui });
+    const refused = await run('commit', {}, { cwd: repo.dir, ui });
     expect(refused.code).not.toBe(0);
     expect(refused.output).toContain('changed while the commit was being prepared');
     expect(repo.head()).toBe(head);
@@ -358,7 +323,7 @@ describe('Scenario G: failures never lose staged work', () => {
       },
       confirmCommit: 'yes',
     });
-    const result = await run(['commit'], { cwd: repo.dir, ui: moved });
+    const result = await run('commit', {}, { cwd: repo.dir, ui: moved });
     expect(result.code, result.output).toBe(0);
     expect(commitFiles(repo)).toEqual(['back/src/auth.ts', 'back/src/users.ts']);
     expect(repo.git(['rev-list', '--count', 'HEAD'])).toBe('3');
@@ -459,27 +424,13 @@ describe('Scenario G: failures never lose staged work', () => {
 });
 
 describe('commands and safety rails', () => {
-  it('git add refuses forms that would bypass the components; other repositories get native git add', async () => {
-    const repo = makeRepo();
-    repo.write('back/src/users.ts', 'users 2\n');
-    const refused = await gitAdd(repo, '-A');
-    expect(refused.code).toBe(2);
-    expect(refused.output).toContain('command git add -A');
-    expect(repo.staged()).toEqual([]);
-
-    const plain = createRepo();
-    plain.write('backend/server.js', 'changed\n');
-    expect((await gitAdd(plain, 'backend/server.js')).code).toBe(0);
-    expect(plain.staged()).toEqual(['M\tbackend/server.js']);
-  });
-
   it('"git add ." keeps its menu and stages the chosen area into that component only', async () => {
     const repo = makeRepo();
     repo.write('front/src/App.tsx', 'app 2\n');
     repo.write('back/src/users.ts', 'users 2\n');
 
     const ui = scriptedUi({ selectArea: 'front', confirmStaging: true });
-    const result = await run(['add', '.'], { cwd: repo.dir, ui, env: SHELL });
+    const result = await run('add', {}, { cwd: repo.dir, ui });
 
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('Staged into component staging areas: front (1)');
@@ -494,28 +445,13 @@ describe('commands and safety rails', () => {
     repo.write('infra/deploy.yml', 'deploy 2\n');
     await gitAdd(repo, 'front', 'infra');
 
-    expect((await run(['unstage', 'front/src/App.tsx'], { cwd: repo.dir })).code).toBe(0);
+    expect((await run('unstage', { paths: ['front/src/App.tsx'] }, { cwd: repo.dir })).code).toBe(0);
     expect(await areas(repo)).toEqual({ front: ['front/src/styles.css'], infra: ['infra/deploy.yml'] });
-    expect((await run(['unstage', '--area', 'infra'], { cwd: repo.dir })).code).toBe(0);
+    expect((await run('unstage', { areas: ['infra'] }, { cwd: repo.dir })).code).toBe(0);
     expect(await areas(repo)).toEqual({ front: ['front/src/styles.css'] });
     expect(repo.read('infra/deploy.yml')).toBe('deploy 2\n');
     expect(repo.read('front/src/App.tsx')).toBe('app 2\n');
   });
-
-  it('staged lists every area, and shows one area\'s files and diff', async () => {
-    const repo = makeRepo();
-    repo.write('back/src/users.ts', 'users 2\n');
-    await gitAdd(repo, 'back');
-
-    const list = await run(['staged'], { cwd: repo.dir });
-    expect(list.output).toMatch(/back +1 staged file/);
-    expect(list.output).toMatch(/front +no staged changes/);
-    const files = await run(['staged', 'back'], { cwd: repo.dir });
-    expect(files.output).toContain('M  back/src/users.ts');
-    const diff = await run(['staged', 'back', '--diff'], { cwd: repo.dir });
-    expect(diff.output).toContain('+users 2');
-  });
-
   it('handles renames, deletions, new files and names with spaces', async () => {
     const repo = makeRepo();
     repo.rename('back/src/auth.ts', 'back/src/login.ts');
@@ -544,13 +480,13 @@ describe('commands and safety rails', () => {
     const repo = makeRepo();
     repo.write('back/src/users.ts', 'users 2\n');
     await gitAdd(repo, 'back');
-    expect((await run(['commit', '--path', 'back', '-t', 'feat', '-m', 'x', '--yes'], { cwd: repo.dir })).code).toBe(2);
-    expect((await run(['commit', '--area', 'back', '--area', 'front', '-t', 'feat', '-m', 'x', '--yes'], { cwd: repo.dir })).code).toBe(2);
+    expect((await run('commit', { paths: ['back'], yes: true, type: 'feat', message: 'x' }, { cwd: repo.dir })).code).toBe(2);
+    expect((await run('commit', { areas: ['back', 'front'], yes: true, type: 'feat', message: 'x' }, { cwd: repo.dir })).code).toBe(2);
 
     const plain = createRepo();
-    const result = await run(['stage', 'backend'], { cwd: plain.dir });
+    const result = await run('stage', { paths: ['backend'] }, { cwd: plain.dir });
     expect(result.code).toBe(2);
-    expect(result.output).toContain('staging.mode=isolated');
+    expect(result.output).toContain('staging.mode = isolated');
   });
 
   it('stores nothing inside the repository', async () => {
