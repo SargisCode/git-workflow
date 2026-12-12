@@ -1,7 +1,7 @@
 node_modules/
 
-config/
-state/
+/config/
+/state/
 
 .idea/
 .DS_Store
