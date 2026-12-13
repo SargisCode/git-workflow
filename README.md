@@ -471,6 +471,38 @@ so backticks, `$()`, quotes and lines starting with `#` arrive literally.
   disabled and validated; nothing in them is executed.
 - **Secrets stay out of the output.** Credentials in remote URLs are removed before
   anything is displayed.
+- **No action runs against a changed repository.** Actions that change a repository
+  refuse to start while another Git program holds its lock (`index.lock`, `HEAD.lock`);
+  a stale lock is reported, never deleted. Destructive actions (reset, discard, undo,
+  force push, deletions, abort) carry the commit the window showed; if HEAD moved in the
+  meantime (a terminal, an IDE) the action is refused and the view refreshes.
+
+### Running Git: operations, cancellation and concurrency
+
+Every action runs as an **operation** with an ID, a type, the repository, start and end
+times, a status (`running`, `succeeded`, `failed`, `cancelled`, `timed-out`), the exit
+code, the Git commands it ran and their output. **View → Activity…** (⇧⌘A) lists the
+operations of this session that changed a repository or failed, with their commands and
+output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `stale`,
+`usage`, `missing-dependency`…).
+
+- **Cancel.** An operation that runs longer than a moment appears above the sidebar
+  status with a **Cancel** button. Cancelling stops Git and every process it started
+  (hooks, ssh, credential helpers): on macOS and Linux the whole process group gets
+  `SIGTERM`, then `SIGKILL` after two seconds; on Windows `taskkill /T /F` ends the tree.
+  Operations whose interruption could leave a half-finished state (commit, amend,
+  stage, reset, discard, branch and stash changes, continue and abort) cannot be
+  cancelled once started. A cancelled merge, rebase, cherry-pick or revert may leave the
+  operation in progress: continue or abort it as usual.
+- **Timeouts.** Background fetches stop after two minutes. Other operations have no time
+  limit, because hooks and large repositories can take long; cancel them instead.
+- **Concurrency.** Each repository (all of its worktrees together) has a read/write
+  lock: views can be read in parallel, while an action that changes the repository runs
+  alone and waits for running reads. Different repositories do not wait for each other.
+- **Dependencies.** The app checks the Git version (2.31 or newer) and whether Git LFS,
+  GnuPG and `ssh-keygen` are available, and names what is missing instead of failing
+  with Git's message. Executables are looked up on `PATH` with the platform's separator
+  and, on Windows, its `PATHEXT` extensions.
 
 ## 9. Known limitations
 
@@ -478,6 +510,8 @@ so backticks, `$()`, quotes and lines starting with `#` arrive literally.
   out of git-workflow and protects the GitHub token, but repositories and
   `~/.git-workflow` remain ordinary files. Use FileVault or disk encryption for those.
 - **One account per user of the computer.**
+- **Process-tree cancellation is tested on macOS.** The Windows path (`taskkill`) and
+  Linux are implemented but not yet verified on those systems.
 - **No password prompts.** Fetch, pull and push need an SSH agent or a credential helper.
 - **No hunk selection.** Files are staged whole; use `git add -p` in a terminal to stage
   parts of a file.
@@ -535,7 +569,14 @@ src/staging/                 StagingStore (per-component index files), Component
                              StagingLock, StagingRelocation
 src/workflow/                pure logic: area detection, scope resolution, type
                              suggestion, commit building, push planning
-src/git/                     GitClient (spawn, no shell, absolute binary), Repository,
+src/engine/                  ExecutionEngine (per-repository read/write locks, external
+                             lock and stale-state guards), OperationManager (operation
+                             lifecycle, history, cancellation, timeouts), error
+                             classification, GitCapabilities (version, LFS, GnuPG, SSH),
+                             process-tree termination
+src/git/                     GitClient (spawn, no shell, absolute binary; cancellation,
+                             timeouts and command recording via the current operation),
+                             Repository,
                              GitIndex, CommitService, RemoteService, BranchService,
                              BranchLineage (branch tree and details),
                              HistoryService, StashService, SyncService,
@@ -553,6 +594,11 @@ uninstall.sh                 removes the shell block of earlier versions
   loads the repository and its configuration, checks the registration, and returns an
   exit code; messages go to the logger it was given.
 - Only `src/git/` runs Git. `src/workflow/` does no I/O and is unit-tested.
+- `DesktopSession.call` runs every repository action through `ExecutionEngine.run`, with
+  the mode declared in `WORKSPACE_MODES` (`read`, `write` or `destructive`). The
+  operation is kept in an `AsyncLocalStorage` context, so every `GitClient` call inside
+  it is recorded and stops when the operation is cancelled, without passing signals
+  through each service.
 
 ## 12. Development and tests
 

@@ -1,5 +1,6 @@
 import { AccountSettings } from './account.js';
-import { call } from './api.js';
+import { ActivityMonitor } from './activity.js';
+import { call, expectRepositoryState } from './api.js';
 import { AuthScreen } from './auth.js';
 import { CloneDialog } from './clone.js';
 import { ConflictDialog } from './conflicts.js';
@@ -47,6 +48,7 @@ class App {
   #fetchRoot = null;
   newRemote = new Set();
   git = new GitActions(this);
+  activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
 
@@ -62,6 +64,8 @@ class App {
     hydrateIcons();
     this.#bindChrome();
     window.gitWorkflow.onCommand((command) => this.command(command));
+    this.activity.start();
+    expectRepositoryState(() => (this.state ? { head: this.state.repository.head ?? null } : null));
     this.#startAutoFetch();
     const status = await call('auth.status');
     if (status.unlocked) await this.#enter();
@@ -285,6 +289,7 @@ class App {
     if (command === 'init') return this.createRepository();
     if (command === 'new-group') return this.newGroup();
     if (command === 'refresh') return this.refresh();
+    if (command === 'activity') return this.activity.openLog();
     if (!this.state) return;
     if (command.startsWith('branch:')) {
       await this.show('branches');

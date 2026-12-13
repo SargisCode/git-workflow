@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCloneSource, RepositoryCloner, repositoryName } from '../src/app/clone.js';
 import { GITHUB } from '../src/app/github.js';
 import { initRepository } from '../src/app/init.js';
+import { classifyError } from '../src/engine/classify.js';
 import { AuthController } from './auth.js';
 import { prepareEnvironment } from './environment.js';
 import { DesktopSession } from './session.js';
@@ -63,6 +64,7 @@ function toError(error) {
     hint: error?.hint ?? null,
     problems: Array.isArray(error?.problems) ? error.problems : [],
     code: error?.name === 'AuthError' ? 'auth' : null,
+    category: classifyError(error).category,
     retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : 0,
   };
 }
@@ -147,6 +149,17 @@ const APP_METHODS = {
     if (desktop.repository) shell.showItemInFolder(desktop.repository.root);
     return true;
   },
+  'engine.capabilities': (args) => desktop.capabilities({ refresh: args?.refresh === true }),
+};
+
+const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities']);
+
+const OPERATION_METHODS = {
+  'operations.active': () => desktop.operations.active({ repository: desktop.repository?.root ?? null }),
+  'operations.history': (args) => desktop.operations.history({ repository: args?.all === true ? null : desktop.repository?.root ?? null, limit: args?.limit }),
+  'operations.get': (args) => desktop.operations.get(args?.id),
+  'operations.cancel': (args) => desktop.operations.cancel(args?.id),
+  'operations.clearHistory': () => desktop.operations.clearHistory(),
 };
 
 const PUBLIC_METHODS = {
@@ -254,8 +267,27 @@ function dispatch(method, args) {
   }
   if (Object.hasOwn(ACCOUNT_METHODS, method)) return ACCOUNT_METHODS[method](args);
   if (Object.hasOwn(CLONE_METHODS, method)) return CLONE_METHODS[method](args);
-  const handler = Object.hasOwn(APP_METHODS, method) ? APP_METHODS[method] : null;
-  return desktop.serialized(() => (handler ? handler(args) : desktop.call(method, args)));
+  if (Object.hasOwn(OPERATION_METHODS, method)) return OPERATION_METHODS[method](args);
+  if (!Object.hasOwn(APP_METHODS, method)) return desktop.call(method, args);
+  const handler = APP_METHODS[method];
+  return SHARED_APP_METHODS.has(method) ? desktop.shared(() => handler(args)) : desktop.serialized(() => handler(args));
+}
+
+const OPERATION_EVENT_INTERVAL = 250;
+
+function forwardOperations() {
+  const last = new Map();
+  const forward = (phase) => (operation) => {
+    if (operation.kind === 'read') return;
+    const now = Date.now();
+    if (phase === 'change' && now - (last.get(operation.id) ?? 0) < OPERATION_EVENT_INTERVAL) return;
+    last.set(operation.id, now);
+    if (phase === 'finish') last.delete(operation.id);
+    if (window && !window.isDestroyed()) window.webContents.send('git-workflow:operation', { phase, operation: operation.toJSON() });
+  };
+  desktop.operations.on('start', forward('start'));
+  desktop.operations.on('change', forward('change'));
+  desktop.operations.on('finish', forward('finish'));
 }
 
 function registerIpc() {
@@ -308,6 +340,7 @@ function buildMenu() {
         { label: 'New Group…', accelerator: 'CmdOrCtrl+Alt+N', click: () => send('new-group') },
         { type: 'separator' },
         { label: 'Refresh', accelerator: 'CmdOrCtrl+R', click: () => send('refresh') },
+        { label: 'Activity…', accelerator: 'CmdOrCtrl+Shift+A', click: () => send('activity') },
         ...(DEV ? [{ type: 'separator' }, { role: 'toggleDevTools' }] : []),
         { type: 'separator' },
         { role: 'resetZoom' },
@@ -646,6 +679,7 @@ app.whenReady().then(async () => {
   const initial = SMOKE ?? OPEN;
   if (initial) await desktop.open(path.resolve(initial)).catch(() => null);
   registerIpc();
+  forwardOperations();
   buildMenu();
   createWindow();
   if (SMOKE) {
@@ -662,6 +696,7 @@ app.on('web-contents-created', (_event, contents) => lockDown(contents));
 
 app.on('before-quit', () => {
   cloner?.cancel();
+  desktop?.operations.cancelAll();
   auth?.shutdown();
 });
 

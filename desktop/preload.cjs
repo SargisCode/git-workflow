@@ -7,6 +7,11 @@ contextBridge.exposeInMainWorld('gitWorkflow', {
     ipcRenderer.on('git-workflow:command', listener);
     return () => ipcRenderer.off('git-workflow:command', listener);
   },
+  onOperation: (callback) => {
+    const listener = (_event, update) => callback(update);
+    ipcRenderer.on('git-workflow:operation', listener);
+    return () => ipcRenderer.off('git-workflow:operation', listener);
+  },
   ready: () => ipcRenderer.send('git-workflow:ready'),
   platform: process.platform,
 });

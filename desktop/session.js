@@ -12,62 +12,96 @@ import { WorkflowServices } from '../src/config/services.js';
 import { GitClient } from '../src/git/git-client.js';
 import { Repository } from '../src/git/repository.js';
 import { NotARepositoryError, UsageError, WorkflowError } from '../src/utils/errors.js';
+import { GitCapabilities } from '../src/engine/capabilities.js';
+import { ExecutionEngine } from '../src/engine/engine.js';
+import { ReadWriteLock } from '../src/engine/lock.js';
 import { createMemoryLogger } from '../src/utils/logger.js';
 
 const RECENT_LIMIT = 12;
 
-export const WORKSPACE_METHODS = Object.freeze([
-  'state',
-  'diff',
-  'stage',
-  'unstage',
-  'commit',
-  'push',
-  'branches',
-  'branchTree',
-  'branchDetails',
-  'createBranch',
-  'switchBranch',
-  'renameBranch',
-  'deleteBranch',
-  'fetch',
-  'pull',
-  'log',
-  'commitDetails',
-  'commitDiff',
-  'stashes',
-  'stashSave',
-  'stashApply',
-  'stashPop',
-  'stashDrop',
-  'stashDiff',
-  'conflicts',
-  'conflictFile',
-  'resolveConflict',
-  'continueOperation',
-  'abortOperation',
-  'merge',
-  'rebase',
-  'cherryPick',
-  'revert',
-  'reset',
-  'lastCommit',
-  'undoLastCommit',
-  'amend',
-  'discard',
-  'forcePush',
-  'deleteRemoteBranch',
-  'tags',
-  'createTag',
-  'deleteTag',
-  'pushTag',
-  'deleteRemoteTag',
-  'remotes',
-  'addRemote',
-  'renameRemote',
-  'removeRemote',
-  'setRemoteUrl',
-]);
+const READ = 'read';
+const WRITE = 'write';
+const DESTRUCTIVE = 'destructive';
+
+export const WORKSPACE_MODES = Object.freeze({
+  state: READ,
+  diff: READ,
+  stage: WRITE,
+  unstage: WRITE,
+  commit: WRITE,
+  push: WRITE,
+  branches: READ,
+  branchTree: READ,
+  branchDetails: READ,
+  createBranch: WRITE,
+  switchBranch: WRITE,
+  renameBranch: WRITE,
+  deleteBranch: DESTRUCTIVE,
+  fetch: WRITE,
+  pull: WRITE,
+  log: READ,
+  commitDetails: READ,
+  commitDiff: READ,
+  stashes: READ,
+  stashSave: WRITE,
+  stashApply: WRITE,
+  stashPop: WRITE,
+  stashDrop: DESTRUCTIVE,
+  stashDiff: READ,
+  conflicts: READ,
+  conflictFile: READ,
+  resolveConflict: WRITE,
+  continueOperation: WRITE,
+  abortOperation: DESTRUCTIVE,
+  merge: WRITE,
+  rebase: WRITE,
+  cherryPick: WRITE,
+  revert: WRITE,
+  reset: DESTRUCTIVE,
+  lastCommit: READ,
+  undoLastCommit: DESTRUCTIVE,
+  amend: WRITE,
+  discard: DESTRUCTIVE,
+  forcePush: DESTRUCTIVE,
+  deleteRemoteBranch: DESTRUCTIVE,
+  tags: READ,
+  createTag: WRITE,
+  deleteTag: DESTRUCTIVE,
+  pushTag: WRITE,
+  deleteRemoteTag: DESTRUCTIVE,
+  remotes: READ,
+  addRemote: WRITE,
+  renameRemote: WRITE,
+  removeRemote: DESTRUCTIVE,
+  setRemoteUrl: WRITE,
+});
+
+export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
+
+const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'undoLastCommit', 'discard', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+
+const BACKGROUND_FETCH_TIMEOUT = 120_000;
+
+const LABELS = {
+  stage: 'Stage',
+  unstage: 'Unstage',
+  commit: 'Commit',
+  push: 'Push',
+  fetch: 'Fetch',
+  pull: 'Pull',
+  merge: 'Merge',
+  rebase: 'Rebase',
+  cherryPick: 'Cherry-pick',
+  revert: 'Revert',
+  reset: 'Reset',
+  amend: 'Amend',
+  discard: 'Discard changes',
+  forcePush: 'Force push',
+  continueOperation: 'Continue',
+  abortOperation: 'Abort',
+};
+
+const labelFor = (method) => LABELS[method] ?? method.replace(/([A-Z])/g, ' $1').replace(/^./, (first) => first.toUpperCase());
 
 export class DesktopSession {
   #env;
@@ -76,7 +110,9 @@ export class DesktopSession {
   #groups;
   #overview;
   #workspace = null;
-  #queue = Promise.resolve();
+  #session = new ReadWriteLock();
+  #engine = new ExecutionEngine();
+  #capabilities = new Map();
   #trash;
 
   constructor({ env, dataDir, trash = null }) {
@@ -122,10 +158,28 @@ export class DesktopSession {
     return this.#workspace?.repo ?? null;
   }
 
+  get operations() {
+    return this.#engine.operations;
+  }
+
   serialized(task) {
-    const run = this.#queue.then(task, task);
-    this.#queue = run.catch(() => {});
-    return run;
+    return this.#session.write(task);
+  }
+
+  shared(task) {
+    return this.#session.read(task);
+  }
+
+  async capabilities({ refresh = false } = {}) {
+    const git = this.repository?.git ?? new GitClient({ cwd: os.homedir(), env: this.#env });
+    const key = `${git.binary}\0${this.repository?.root ?? ''}`;
+    if (refresh) this.#capabilities.delete(key);
+    if (!this.#capabilities.has(key)) {
+      const probe = GitCapabilities.probe(git);
+      this.#capabilities.set(key, probe);
+      probe.catch(() => this.#capabilities.delete(key));
+    }
+    return (await this.#capabilities.get(key)).toJSON();
   }
 
   async summary() {
@@ -216,10 +270,28 @@ export class DesktopSession {
     return { ok: code === 0, code, lines: logger.lines.filter((line) => line.level !== 'raw') };
   }
 
-  async call(method, args) {
-    if (!WORKSPACE_METHODS.includes(method)) throw new UsageError(`Unknown action "${method}".`);
-    this.#requireRepository();
-    return this.#workspace[method](args ?? {});
+  call(method, args) {
+    if (!Object.hasOwn(WORKSPACE_MODES, method)) return Promise.reject(new UsageError(`Unknown action "${method}".`));
+    return this.shared(() => {
+      const workspace = this.#workspace;
+      if (!workspace) throw new UsageError('Open a repository first.');
+      const { expect = null, ...rest } = args ?? {};
+      const mode = WORKSPACE_MODES[method];
+      const background = method === 'fetch' && rest.background === true;
+      return this.#engine.run(
+        {
+          repo: workspace.repo,
+          type: method,
+          mode,
+          label: labelFor(method),
+          expect,
+          cancellable: !UNINTERRUPTIBLE.has(method),
+          timeout: background ? BACKGROUND_FETCH_TIMEOUT : null,
+          keep: mode !== READ && !background,
+        },
+        () => workspace[method](rest),
+      );
+    });
   }
 
   recent() {
