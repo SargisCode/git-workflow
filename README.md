@@ -18,8 +18,9 @@ applications they make up.
 
 **Nothing lives inside your repositories.** Configuration and saved state are in
 `~/.git-workflow/`. Repositories get no files, no hooks and no Git configuration. The app
-never resets, force-pushes, skips hooks (`--no-verify`) or rewrites history. When Git's
-state is ambiguous it asks; it never guesses.
+never skips hooks (`--no-verify`), and it only resets, amends, rebases or force-pushes
+(with `--force-with-lease`) when you choose that command and confirm it. When Git's state
+is ambiguous it asks; it never guesses.
 
 ## Contents
 
@@ -53,6 +54,38 @@ npm start -- --repo=/path/to/repository       # opens a repository directly
 ```
 
 From the repository root, `npm run desktop` does the same once `desktop/` is installed.
+
+### Installing it as a normal app
+
+To open git-workflow from Launchpad, the Start menu or the applications list like any other
+program, build an installer once and install it. The installed app includes Electron, so
+it doesn't need Node, npm or this folder. Build each installer on its own system:
+
+```bash
+cd ~/.git-workflow/desktop
+npm install
+npm run dist:mac      # macOS:   dist/git-workflow-<version>.dmg
+npm run dist:linux    # Linux:   dist/git-workflow-<version>.AppImage and dist/git-workflow-desktop_<version>_amd64.deb
+npm run dist:win      # Windows: dist/git-workflow Setup <version>.exe
+```
+
+- **macOS:** open the `.dmg` and drag **git-workflow** to Applications. The app is not
+  signed with an Apple Developer ID, so the first time, right-click it in Applications
+  and choose **Open**, then **Open** again. If macOS still refuses, run
+  `xattr -cr /Applications/git-workflow.app` once. After that it opens normally from
+  Launchpad, Spotlight or the Dock.
+- **Ubuntu / Debian:** `sudo apt install ./dist/git-workflow-desktop_<version>_amd64.deb`
+  adds it to the applications menu. Remove it with `sudo apt remove git-workflow-desktop`.
+  Alternatively, `chmod +x` the `.AppImage` and run it directly; it needs no installation.
+- **Windows:** run the setup `.exe`. It adds Start-menu and desktop shortcuts and an
+  uninstaller. Windows SmartScreen may warn about an unknown publisher: choose
+  **More info → Run anyway**.
+
+The installed app keeps its accounts, repositories and groups in the same place as
+`npm start` (`~/.git-workflow` plus the system's app-data folder), so both see the same
+data. After pulling a new version, run the `dist` command again and reinstall.
+`npm run pack` builds the app folder without an installer, which is quicker for trying out
+a build. `npm run icon` re-renders `build/icon.png` from `build/icon.svg`.
 
 After signing in you land on **Home** (⌘0):
 
@@ -143,6 +176,22 @@ start at. It checks the name as you type and switches to the new branch unless y
 From a remote branch, the name is filled in with the remote branch's name when no local branch
 has it. **Track** is ticked only when the names match. So a branch like `hotfix/login` made from
 `origin/release/2.0` gets no upstream, and a later push can't land on `release/2.0` by mistake.
+
+**More Git commands.** Everyday Git operations are available without the terminal. Each one
+asks for confirmation and explains what will happen.
+
+| Where | Commands |
+|---|---|
+| Changes | **Discard** a file or **Discard all** unstaged changes. Staged changes are kept, and new files go to the Trash. **Amend last commit** loads the last message into the form. The ← button undoes the last commit and keeps its changes staged. |
+| History | Pick any branch in the header. A commit can be cherry-picked onto your branch (commits already on it are marked *on current*), reverted, reset to (soft, mixed or hard), branched from or tagged. Right-click a commit for the same menu. |
+| Branches | Right-click a branch, or open its details, to **merge it into** your branch, **rebase** your branch onto it, tag it, or **delete it on the remote**. |
+| Repository menu | **Tags…** lists, pushes and deletes tags, here or on the remote. **Remotes…** adds, renames, re-points and removes remotes. **Force Push…** uses `--force-with-lease` and is refused if someone pushed since your last fetch. **Undo Last Commit…** |
+| Home and File menu | **New repository…** runs `git init` (on `main`) in a folder that isn't under Git yet. |
+
+When merge, rebase, cherry-pick or revert stop on conflicts, the app opens Changes, where the
+conflict resolver and Continue / Abort take over, just as for pull. A normal Push still never
+forces. When the branch and its remote copy have diverged, the Push dialog offers Force push as a
+separate, explicit choice.
 
 **Keeping remote branches current.** Branches pushed by others only exist on your side after a
 fetch, so the app fetches in the background:
@@ -412,13 +461,48 @@ so backticks, `$()`, quotes and lines starting with `#` arrive literally.
   never run.
 - **Your configuration is not changed.** The app writes no Git config and installs no
   hooks. Repository hooks and commit signing are run by Git as usual.
-- **History is never rewritten:** no reset of your work, no `--force`,
-  `--force-with-lease`, `--no-verify` or `--amend`. Stashes are only created, applied or
-  dropped when you ask, and dropping asks first.
+- **History is only rewritten when you ask:** reset, amend, undo last commit and rebase
+  run only from their own commands, after a confirmation that says when the commits are
+  already pushed. A hard reset asks twice. Push never uses `--force`. Force push is a
+  separate command that uses `--force-with-lease`, so it is refused if someone pushed
+  since your last fetch. `--no-verify` is never used. Discarding moves new files to the
+  Trash. Stashes are only created, applied or dropped when you ask, and dropping asks first.
 - **Configuration files are data.** They are parsed by `git config --file` with includes
   disabled and validated; nothing in them is executed.
 - **Secrets stay out of the output.** Credentials in remote URLs are removed before
   anything is displayed.
+- **No action runs against a changed repository.** Actions that change a repository
+  refuse to start while another Git program holds its lock (`index.lock`, `HEAD.lock`);
+  a stale lock is reported, never deleted. Destructive actions (reset, discard, undo,
+  force push, deletions, abort) carry the commit the window showed; if HEAD moved in the
+  meantime (a terminal, an IDE) the action is refused and the view refreshes.
+
+### Running Git: operations, cancellation and concurrency
+
+Every action runs as an **operation** with an ID, a type, the repository, start and end
+times, a status (`running`, `succeeded`, `failed`, `cancelled`, `timed-out`), the exit
+code, the Git commands it ran and their output. **View → Activity…** (⇧⌘A) lists the
+operations of this session that changed a repository or failed, with their commands and
+output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `stale`,
+`usage`, `missing-dependency`…).
+
+- **Cancel.** An operation that runs longer than a moment appears above the sidebar
+  status with a **Cancel** button. Cancelling stops Git and every process it started
+  (hooks, ssh, credential helpers): on macOS and Linux the whole process group gets
+  `SIGTERM`, then `SIGKILL` after two seconds; on Windows `taskkill /T /F` ends the tree.
+  Operations whose interruption could leave a half-finished state (commit, amend,
+  stage, reset, discard, branch and stash changes, continue and abort) cannot be
+  cancelled once started. A cancelled merge, rebase, cherry-pick or revert may leave the
+  operation in progress: continue or abort it as usual.
+- **Timeouts.** Background fetches stop after two minutes. Other operations have no time
+  limit, because hooks and large repositories can take long; cancel them instead.
+- **Concurrency.** Each repository (all of its worktrees together) has a read/write
+  lock: views can be read in parallel, while an action that changes the repository runs
+  alone and waits for running reads. Different repositories do not wait for each other.
+- **Dependencies.** The app checks the Git version (2.31 or newer) and whether Git LFS,
+  GnuPG and `ssh-keygen` are available, and names what is missing instead of failing
+  with Git's message. Executables are looked up on `PATH` with the platform's separator
+  and, on Windows, its `PATHEXT` extensions.
 
 ## 9. Known limitations
 
@@ -426,6 +510,8 @@ so backticks, `$()`, quotes and lines starting with `#` arrive literally.
   out of git-workflow and protects the GitHub token, but repositories and
   `~/.git-workflow` remain ordinary files. Use FileVault or disk encryption for those.
 - **One account per user of the computer.**
+- **Process-tree cancellation is tested on macOS.** The Windows path (`taskkill`) and
+  Linux are implemented but not yet verified on those systems.
 - **No password prompts.** Fetch, pull and push need an SSH agent or a credential helper.
 - **No hunk selection.** Files are staged whole; use `git add -p` in a terminal to stage
   parts of a file.
@@ -483,7 +569,14 @@ src/staging/                 StagingStore (per-component index files), Component
                              StagingLock, StagingRelocation
 src/workflow/                pure logic: area detection, scope resolution, type
                              suggestion, commit building, push planning
-src/git/                     GitClient (spawn, no shell, absolute binary), Repository,
+src/engine/                  ExecutionEngine (per-repository read/write locks, external
+                             lock and stale-state guards), OperationManager (operation
+                             lifecycle, history, cancellation, timeouts), error
+                             classification, GitCapabilities (version, LFS, GnuPG, SSH),
+                             process-tree termination
+src/git/                     GitClient (spawn, no shell, absolute binary; cancellation,
+                             timeouts and command recording via the current operation),
+                             Repository,
                              GitIndex, CommitService, RemoteService, BranchService,
                              BranchLineage (branch tree and details),
                              HistoryService, StashService, SyncService,
@@ -501,6 +594,11 @@ uninstall.sh                 removes the shell block of earlier versions
   loads the repository and its configuration, checks the registration, and returns an
   exit code; messages go to the logger it was given.
 - Only `src/git/` runs Git. `src/workflow/` does no I/O and is unit-tested.
+- `DesktopSession.call` runs every repository action through `ExecutionEngine.run`, with
+  the mode declared in `WORKSPACE_MODES` (`read`, `write` or `destructive`). The
+  operation is kept in an `AsyncLocalStorage` context, so every `GitClient` call inside
+  it is recorded and stops when the operation is cancelled, without passing signals
+  through each service.
 
 ## 12. Development and tests
 

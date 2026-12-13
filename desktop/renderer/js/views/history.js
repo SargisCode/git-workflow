@@ -1,6 +1,7 @@
 import { renderDiff } from '../diff.js';
 import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { colorFor, fullDate, initials, plural, statusLetter, timeAgo } from '../format.js';
+import { popover } from '../ui.js';
 
 const PAGE = 100;
 
@@ -13,8 +14,8 @@ function refTags(refs) {
     });
 }
 
-function avatar(name, email) {
-  return h('span', { class: 'avatar', style: `background:${colorFor(email || name)}`, title: `${name} <${email}>` }, initials(name));
+function avatar(name, email, size = '') {
+  return h('span', { class: `avatar${size ? ` ${size}` : ''}`, style: `background:${colorFor(email || name)}`, title: `${name} <${email}>` }, initials(name));
 }
 
 export class HistoryView {
@@ -27,6 +28,8 @@ export class HistoryView {
   #list = null;
   #detail = null;
   #token = 0;
+  #ref = null;
+  #loadedRef = null;
 
   constructor(app) {
     this.#app = app;
@@ -39,18 +42,31 @@ export class HistoryView {
   async render(root) {
     this.#list = h('div', { class: 'pane-body' });
     this.#detail = h('div', { class: 'pane-body' });
+    const { local, remote } = this.#app.branches;
+    const known = new Set([...local, ...remote].map((branch) => branch.name));
+    if (this.#ref && !known.has(this.#ref)) this.#ref = null;
+    const current = this.#app.state.repository.branch;
+    const picker = h(
+      'select',
+      { class: 'history-ref', title: 'Show the commits of another branch, for example to cherry-pick from it', onChange: (event) => this.#showRef(event.target.value || null) },
+      h('option', { value: '', selected: !this.#ref }, `${current ?? 'HEAD'} (current)`),
+      local.filter((branch) => !branch.current).length ? h('optgroup', { label: 'Local branches' }, local.filter((branch) => !branch.current).map((branch) => h('option', { value: branch.name, selected: branch.name === this.#ref }, branch.name))) : null,
+      remote.length ? h('optgroup', { label: 'Remote branches' }, remote.map((branch) => h('option', { value: branch.name, selected: branch.name === this.#ref }, branch.name))) : null,
+    );
     replace(
       root,
       h(
         'div',
         { class: 'split-view' },
-        h('div', { class: 'pane' }, h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, 'Commits on ', this.#app.state.repository.branch ?? 'HEAD')), this.#list),
+        h('div', { class: 'pane history-list' }, h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, icon('history'), 'Timeline'), picker), this.#list),
         h('div', { class: 'pane diff-pane' }, this.#detail),
       ),
     );
-    if (this.#head !== this.#app.state.repository.head) {
+    if (this.#head !== this.#app.state.repository.head || this.#loadedRef !== this.#ref) {
       this.#head = this.#app.state.repository.head;
+      this.#loadedRef = this.#ref;
       this.#commits = [];
+      this.#selected = null;
       await this.#loadMore();
     }
     this.#renderList();
@@ -59,7 +75,7 @@ export class HistoryView {
 
   async #loadMore() {
     try {
-      const page = await this.#app.call('log', { skip: this.#commits.length, limit: PAGE });
+      const page = await this.#app.call('log', { ref: this.#ref ?? 'HEAD', skip: this.#commits.length, limit: PAGE });
       this.#commits.push(...page.commits);
       this.#more = page.more;
       if (!this.#selected && this.#commits[0]) await this.#select(this.#commits[0].sha, false);
@@ -76,11 +92,18 @@ export class HistoryView {
     }
     replace(
       this.#list,
-      this.#commits.map((commit) =>
+      this.#commits.map((commit, index) =>
         h(
           'div',
-          { class: `list-row${commit.sha === this.#selected?.sha ? ' active' : ''}`, onClick: () => this.#select(commit.sha) },
-          avatar(commit.author, commit.email),
+          {
+            class: `list-row commit-row${commit.sha === this.#selected?.sha ? ' active' : ''}${index === 0 ? ' first' : ''}${index === this.#commits.length - 1 && !this.#more ? ' last' : ''}${commit.parents.length > 1 ? ' merge' : ''}${commit.refs.some((ref) => ref.kind === 'head') ? ' head' : ''}`,
+            onClick: () => this.#select(commit.sha),
+            onContextmenu: (event) => {
+              event.preventDefault();
+              this.#menu(event.currentTarget, commit);
+            },
+          },
+          h('span', { class: 'timeline-node' }),
           h(
             'div',
             { class: 'list-main' },
@@ -88,10 +111,12 @@ export class HistoryView {
             h(
               'div',
               { class: 'list-meta' },
-              h('span', { class: 'sha' }, commit.short),
+              avatar(commit.author, commit.email, 'tiny'),
               h('span', {}, commit.author),
+              h('span', { class: 'sha' }, commit.short),
               h('span', { title: fullDate(commit.date) }, timeAgo(commit.date)),
               commit.parents.length > 1 ? h('span', { class: 'tag' }, 'merge') : null,
+              this.#ref && commit.onCurrent ? h('span', { class: 'tag', title: `Already on ${this.#app.state.repository.branch ?? 'HEAD'}` }, 'on current') : null,
               h('span', { class: 'refs' }, refTags(commit.refs)),
             ),
           ),
@@ -111,6 +136,55 @@ export class HistoryView {
           )
         : null,
     );
+  }
+
+  async #showRef(ref) {
+    this.#ref = ref;
+    this.#loadedRef = null;
+    await this.#app.show('history');
+  }
+
+  #target(commit) {
+    return { sha: commit.sha, short: commit.short ?? commit.sha.slice(0, 7), subject: commit.subject ?? commit.message?.split('\n')[0] ?? '' };
+  }
+
+  #choices(commit) {
+    const git = this.#app.git;
+    const target = this.#target(commit);
+    const viewingOther = Boolean(this.#ref);
+    const listed = this.#commits.find((entry) => entry.sha === commit.sha);
+    const alreadyHere = viewingOther && listed?.onCurrent;
+    const isHead = !viewingOther && this.#commits[0]?.sha === commit.sha;
+    const branch = this.#app.state.repository.branch ?? 'HEAD';
+    return [
+      viewingOther && !alreadyHere ? { icon: 'plus', label: `Cherry-pick onto ${branch}`, title: `Copy this commit onto ${branch}`, run: () => git.cherryPick(target), primary: true } : null,
+      isHead ? { icon: 'arrowLeft', label: 'Undo commit', title: 'Remove this commit and keep its changes staged', run: () => git.undoLastCommit() } : null,
+      { icon: 'refresh', label: 'Revert', title: 'Add a new commit that undoes this one', run: () => git.revert(target) },
+      viewingOther || isHead ? null : { icon: 'history', label: 'Reset to here…', title: `Move ${branch} back to this commit`, run: () => git.reset(target) },
+      { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha }) },
+      { icon: 'tag', label: 'Tag…', title: 'Give this commit a name such as a version number', run: () => git.createTag(commit.sha, `${target.short} “${target.subject}”`) },
+    ].filter(Boolean);
+  }
+
+  #actions(commit) {
+    return h(
+      'div',
+      { class: 'commit-actions' },
+      this.#choices(commit).map((choice) => button(choice.label, { small: true, kind: choice.primary ? 'primary' : '', iconName: choice.icon, title: choice.title, onClick: () => choice.run() })),
+    );
+  }
+
+  #menu(anchor, commit) {
+    popover(anchor, (node, close) => {
+      node.append(
+        h(
+          'div',
+          { class: 'popover-list' },
+          h('div', { class: 'popover-label' }, `${commit.short} ${commit.subject}`),
+          this.#choices(commit).map((choice) => h('button', { type: 'button', class: 'popover-item', title: choice.title, onClick: () => (close(), choice.run()) }, icon(choice.icon), h('span', { class: 'grow' }, choice.label))),
+        ),
+      );
+    });
   }
 
   async #select(sha, render = true) {
@@ -156,16 +230,26 @@ export class HistoryView {
       h(
         'div',
         { class: 'details' },
-        h('h2', {}, subject),
+        h(
+          'div',
+          { class: 'commit-hero' },
+          h('div', { class: 'commit-hero-refs' }, h('span', { class: 'tag mono' }, commit.sha.slice(0, 7)), h('span', { class: 'refs' }, refTags(commit.refs))),
+          h('h2', {}, subject),
+          h(
+            'div',
+            { class: 'commit-byline' },
+            avatar(commit.author, commit.email, 'large'),
+            h('div', { class: 'list-main' }, h('span', { class: 'list-title' }, commit.author), h('span', { class: 'list-meta' }, h('span', { title: fullDate(commit.date) }, `committed ${timeAgo(commit.date)}`), h('span', {}, fullDate(commit.date)))),
+          ),
+          this.#actions(commit),
+        ),
         rest.join('\n').trim() ? h('pre', { class: 'body' }, rest.join('\n').trim()) : null,
         h(
           'dl',
           { class: 'meta-grid' },
           h('dt', {}, 'Author'), h('dd', {}, `${commit.author} <${commit.email}>`),
-          h('dt', {}, 'Date'), h('dd', {}, fullDate(commit.date)),
           h('dt', {}, 'Commit'), h('dd', { class: 'mono' }, commit.sha),
           commit.parents.length ? [h('dt', {}, commit.parents.length > 1 ? 'Parents' : 'Parent'), h('dd', { class: 'mono' }, commit.parents.map((parent) => parent.slice(0, 10)).join('  '))] : null,
-          commit.refs.length ? [h('dt', {}, 'Refs'), h('dd', {}, h('span', { class: 'refs' }, refTags(commit.refs)))] : null,
         ),
         files,
         diffBox,

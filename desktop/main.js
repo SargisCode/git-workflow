@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, powerMonitor, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCloneSource, RepositoryCloner, repositoryName } from '../src/app/clone.js';
 import { GITHUB } from '../src/app/github.js';
+import { initRepository } from '../src/app/init.js';
+import { classifyError } from '../src/engine/classify.js';
 import { AuthController } from './auth.js';
 import { prepareEnvironment } from './environment.js';
 import { DesktopSession } from './session.js';
@@ -16,6 +18,7 @@ const ORIGIN = 'app://git-workflow';
 const DEV = process.argv.includes('--dev');
 const SMOKE = process.argv.find((arg) => arg.startsWith('--smoke='))?.slice('--smoke='.length) ?? null;
 const SHOTS = process.argv.find((arg) => arg.startsWith('--screenshots='))?.slice('--screenshots='.length) ?? null;
+const THEME = process.argv.find((arg) => arg.startsWith('--theme='))?.slice('--theme='.length) ?? null;
 const OPEN = process.argv.find((arg) => arg.startsWith('--repo='))?.slice('--repo='.length) ?? null;
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
@@ -62,6 +65,7 @@ function toError(error) {
     hint: error?.hint ?? null,
     problems: Array.isArray(error?.problems) ? error.problems : [],
     code: error?.name === 'AuthError' ? 'auth' : null,
+    category: classifyError(error).category,
     retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : 0,
   };
 }
@@ -73,6 +77,18 @@ async function chooseRepository() {
     properties: ['openDirectory', 'createDirectory'],
   });
   if (result.canceled || !result.filePaths[0]) return null;
+  return desktop.open(result.filePaths[0]);
+}
+
+async function createRepository() {
+  const result = await dialog.showOpenDialog(window, {
+    title: 'Choose a folder for the new repository',
+    message: 'Pick an empty folder, or a project folder that is not under Git yet.',
+    buttonLabel: 'Create Repository',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  await initRepository({ dir: result.filePaths[0], env: process.env });
   return desktop.open(result.filePaths[0]);
 }
 
@@ -95,6 +111,12 @@ async function chooseGroupRepositories(group) {
   return { added, failed };
 }
 
+async function revealKnownRepository(dir) {
+  if (!(await desktop.isKnownRepository(dir))) throw new Error('That folder is not one of your repositories.');
+  shell.showItemInFolder(dir);
+  return true;
+}
+
 function revealGroupRepository(group, dir) {
   if (!desktop.groups.get(group).repositories.includes(dir)) throw new Error('That folder is not in the group.');
   shell.showItemInFolder(dir);
@@ -105,6 +127,7 @@ const APP_METHODS = {
   'session.summary': () => desktop.summary(),
   'session.open': (args) => desktop.open(args?.path),
   'session.choose': () => chooseRepository(),
+  'session.create': () => createRepository(),
   'session.close': () => {
     desktop.close();
     return desktop.summary();
@@ -122,10 +145,22 @@ const APP_METHODS = {
   'groups.removeRepository': (args) => desktop.groups.removeRepository(args?.group, args?.path),
   'groups.overview': (args) => desktop.groupOverview(args?.name),
   'groups.reveal': (args) => revealGroupRepository(args?.group, args?.path),
+  'repositories.reveal': (args) => revealKnownRepository(args?.path),
   'shell.reveal': () => {
     if (desktop.repository) shell.showItemInFolder(desktop.repository.root);
     return true;
   },
+  'engine.capabilities': (args) => desktop.capabilities({ refresh: args?.refresh === true }),
+};
+
+const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities']);
+
+const OPERATION_METHODS = {
+  'operations.active': () => desktop.operations.active({ repository: desktop.repository?.root ?? null }),
+  'operations.history': (args) => desktop.operations.history({ repository: args?.all === true ? null : desktop.repository?.root ?? null, limit: args?.limit }),
+  'operations.get': (args) => desktop.operations.get(args?.id),
+  'operations.cancel': (args) => desktop.operations.cancel(args?.id),
+  'operations.clearHistory': () => desktop.operations.clearHistory(),
 };
 
 const PUBLIC_METHODS = {
@@ -233,8 +268,27 @@ function dispatch(method, args) {
   }
   if (Object.hasOwn(ACCOUNT_METHODS, method)) return ACCOUNT_METHODS[method](args);
   if (Object.hasOwn(CLONE_METHODS, method)) return CLONE_METHODS[method](args);
-  const handler = Object.hasOwn(APP_METHODS, method) ? APP_METHODS[method] : null;
-  return desktop.serialized(() => (handler ? handler(args) : desktop.call(method, args)));
+  if (Object.hasOwn(OPERATION_METHODS, method)) return OPERATION_METHODS[method](args);
+  if (!Object.hasOwn(APP_METHODS, method)) return desktop.call(method, args);
+  const handler = APP_METHODS[method];
+  return SHARED_APP_METHODS.has(method) ? desktop.shared(() => handler(args)) : desktop.serialized(() => handler(args));
+}
+
+const OPERATION_EVENT_INTERVAL = 250;
+
+function forwardOperations() {
+  const last = new Map();
+  const forward = (phase) => (operation) => {
+    if (operation.kind === 'read') return;
+    const now = Date.now();
+    if (phase === 'change' && now - (last.get(operation.id) ?? 0) < OPERATION_EVENT_INTERVAL) return;
+    last.set(operation.id, now);
+    if (phase === 'finish') last.delete(operation.id);
+    if (window && !window.isDestroyed()) window.webContents.send('git-workflow:operation', { phase, operation: operation.toJSON() });
+  };
+  desktop.operations.on('start', forward('start'));
+  desktop.operations.on('change', forward('change'));
+  desktop.operations.on('finish', forward('finish'));
 }
 
 function registerIpc() {
@@ -263,6 +317,7 @@ function buildMenu() {
       label: 'File',
       submenu: [
         { label: 'Open Repository…', accelerator: 'CmdOrCtrl+O', click: () => send('open') },
+        { label: 'New Repository…', accelerator: 'CmdOrCtrl+Alt+O', click: () => send('init') },
         { label: 'Clone Repository…', accelerator: 'CmdOrCtrl+Shift+O', click: () => send('clone') },
         { label: 'Close Repository', accelerator: 'CmdOrCtrl+Shift+W', click: () => send('close') },
         { type: 'separator' },
@@ -286,6 +341,7 @@ function buildMenu() {
         { label: 'New Group…', accelerator: 'CmdOrCtrl+Alt+N', click: () => send('new-group') },
         { type: 'separator' },
         { label: 'Refresh', accelerator: 'CmdOrCtrl+R', click: () => send('refresh') },
+        { label: 'Activity…', accelerator: 'CmdOrCtrl+Shift+A', click: () => send('activity') },
         ...(DEV ? [{ type: 'separator' }, { role: 'toggleDevTools' }] : []),
         { type: 'separator' },
         { role: 'resetZoom' },
@@ -304,6 +360,13 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'New Branch…', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('new-branch') },
         { label: 'Stash Changes…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('stash') },
+        { type: 'separator' },
+        { label: 'Undo Last Commit…', click: () => send('undo-commit') },
+        { label: 'Force Push…', click: () => send('force-push') },
+        { type: 'separator' },
+        { label: 'Tags…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tags') },
+        { label: 'New Tag…', click: () => send('new-tag') },
+        { label: 'Remotes…', click: () => send('remotes') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
       ],
@@ -336,8 +399,8 @@ function createWindow() {
     show: false,
     title: 'git-workflow',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 16, y: 18 },
-    backgroundColor: '#14161b',
+    trafficLightPosition: { x: 20, y: 20 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c10' : '#e9ebf0',
     webPreferences: {
       preload: path.join(HERE, 'preload.cjs'),
       contextIsolation: true,
@@ -372,6 +435,7 @@ async function runSmoke() {
     app.exit(1);
   }, 60000);
   await ready;
+  clearTimeout(timeout);
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const title = () => window.webContents.executeJavaScript("(document.getElementById('auth').hidden ? document.getElementById('view-title') : document.querySelector('#auth h1'))?.textContent ?? ''");
   const shot = async (name) => {
@@ -459,6 +523,50 @@ async function runSmoke() {
     await repo.git.run(['branch', '-D', 'feature/from-develop']);
     send('refresh');
     await wait(800);
+  }
+  if (desktop.repository) {
+    const repo = desktop.repository;
+    const js = (code) => window.webContents.executeJavaScript(code);
+    const clickText = (selector, text) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((node) => node.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`);
+    send('view:history');
+    await wait(1500);
+    await shot('history-actions');
+    await js("(() => { const select = document.querySelector('.history-ref'); const option = [...select.options].find((entry) => entry.value === 'develop'); if (option) { select.value = 'develop'; select.dispatchEvent(new Event('change', { bubbles: true })); } })()");
+    await wait(1500);
+    await shot('history-other-branch');
+    await js("document.querySelector('.history-ref').value = ''; document.querySelector('.history-ref').dispatchEvent(new Event('change', { bubbles: true }))");
+    await wait(1000);
+    send('tags');
+    await wait(1200);
+    await shot('tags-dialog');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('new-tag');
+    await wait(800);
+    await js("(() => { const input = document.querySelector('.dialog input[placeholder=\"v1.2.0\"]'); input.value = 'v9.9.9-smoke'; input.dispatchEvent(new Event('input', { bubbles: true })); const push = [...document.querySelectorAll('.dialog input[type=checkbox]')][0]; if (push) push.checked = false; })()");
+    await clickText('.dialog button', 'Create tag');
+    await wait(1500);
+    const tagged = (await repo.tags.list()).some((tag) => tag.name === 'v9.9.9-smoke');
+    console.log(`smoke: tag -> ${tagged ? 'created from the dialog' : 'NOT created'}`);
+    if (tagged) await repo.tags.delete('v9.9.9-smoke');
+    send('remotes');
+    await wait(1200);
+    await shot('remotes-dialog');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('view:changes');
+    await wait(1200);
+    await js("document.querySelector('.amend-check input')?.click()");
+    await wait(1500);
+    await shot('commit-amend');
+    await js("document.querySelector('.amend-check input')?.click()");
+    await wait(1000);
+    send('view:branches');
+    await wait(1500);
+    await js("(() => { const node = document.querySelector('.graph-canvas [data-branch=\"develop\"]'); node?.scrollIntoView({ block: 'center' }); node?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); })()");
+    await wait(500);
+    await shot('branch-menu-merge');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
   }
   const lineage = desktop.repository ? await desktop.repository.lineage.describe() : null;
   const branch = lineage?.nodes.toSorted((x, y) => y.aheadOfParent - x.aheadOfParent)[0]?.name;
@@ -548,15 +656,15 @@ async function runSmoke() {
   const refused = await window.webContents.executeJavaScript("window.gitWorkflow.invoke('state')");
   process.stdout.write(`smoke: locked state call -> ${refused.ok ? 'ALLOWED' : 'refused'}\n`);
   if (refused.ok) errors.push('a repository call succeeded while locked');
-  clearTimeout(timeout);
   process.stdout.write(`smoke: ok, ${errors.length} renderer error(s)\n${errors.join('\n')}\n`);
   app.exit(errors.length ? 1 : 0);
 }
 
 app.whenReady().then(async () => {
+  if (THEME === 'light' || THEME === 'dark') nativeTheme.themeSource = THEME;
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   protocol.handle('app', serveRenderer);
-  desktop = new DesktopSession({ env: process.env, dataDir: app.getPath('userData') });
+  desktop = new DesktopSession({ env: process.env, dataDir: app.getPath('userData'), trash: (file) => shell.trashItem(file) });
   cloner = new RepositoryCloner({ env: process.env });
   auth = new AuthController({
     dataDir: app.getPath('userData'),
@@ -573,6 +681,7 @@ app.whenReady().then(async () => {
   const initial = SMOKE ?? OPEN;
   if (initial) await desktop.open(path.resolve(initial)).catch(() => null);
   registerIpc();
+  forwardOperations();
   buildMenu();
   createWindow();
   if (SMOKE) {
@@ -589,6 +698,7 @@ app.on('web-contents-created', (_event, contents) => lockDown(contents));
 
 app.on('before-quit', () => {
   cloner?.cancel();
+  desktop?.operations.cancelAll();
   auth?.shutdown();
 });
 

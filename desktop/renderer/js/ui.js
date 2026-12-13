@@ -26,7 +26,7 @@ export function toast(kind, title, { detail, log, timeout = kind === 'error' ? 0
 
 export function showError(error) {
   const detail = [error.hint, ...(error.problems ?? [])].filter(Boolean).join('\n');
-  toast('error', error.message, { detail });
+  toast(error.category === 'cancelled' ? 'info' : 'error', error.message, { detail, timeout: error.category === 'cancelled' ? 6000 : 0 });
 }
 
 export function showResult(result, success) {
@@ -52,6 +52,7 @@ export function dialog({ title, description, body, actions, wide = false, size =
       resolve(value);
     };
     const onKey = (event) => {
+      if ([...overlay().querySelectorAll('.backdrop')].at(-1) !== backdrop) return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         finish(null);

@@ -60,7 +60,13 @@ export class HistoryService {
           subject,
         };
       });
-    return { commits: commits.slice(0, count), more: commits.length > count };
+    const page = commits.slice(0, count);
+    if (ref !== 'HEAD' && page.length) {
+      const unique = await this.#git.run(['rev-list', '--max-count=10000', ref, '^HEAD', '--']);
+      const own = new Set(unique.code === 0 ? unique.stdout.split('\n').filter(Boolean) : []);
+      for (const commit of page) commit.onCurrent = !own.has(commit.sha);
+    }
+    return { commits: page, more: commits.length > count };
   }
 
   async show(sha) {

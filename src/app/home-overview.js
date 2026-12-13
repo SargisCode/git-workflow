@@ -33,10 +33,14 @@ export class HomeOverview {
       .filter((item) => item.reasons.length)
       .sort((a, b) => (ORDER[a.state] ?? 9) - (ORDER[b.state] ?? 9) || a.name.localeCompare(b.name));
     return {
-      groups: groups.map((group) => ({
-        name: group.name,
-        summary: GroupOverview.summarize(group.repositories.map((dir) => byPath.get(dir))),
-      })),
+      groups: groups.map((group) => {
+        const items = group.repositories.map((dir) => byPath.get(dir));
+        return {
+          name: group.name,
+          summary: GroupOverview.summarize(items),
+          repositories: items.map(({ name, path, state, branch }) => ({ name, path, state, branch: branch ?? null })),
+        };
+      }),
       recent: recent.map((dir) => byPath.get(dir)),
       registered: registered.map((entry) => ({ ...byPath.get(entry.path), registration: entry.name })),
       attention,

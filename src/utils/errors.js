@@ -76,3 +76,48 @@ export function isPromptExit(error) {
       error.name === 'CancelPromptError')
   );
 }
+
+export class OperationCancelledError extends WorkflowError {
+  constructor(message = 'The operation was cancelled.', { hint } = {}) {
+    super(message, { hint, exitCode: ExitCode.INTERRUPTED });
+    this.name = 'OperationCancelledError';
+  }
+}
+
+export class OperationTimeoutError extends WorkflowError {
+  constructor(seconds, { hint } = {}) {
+    super(`The operation did not finish within ${seconds} seconds and was stopped.`, { hint, exitCode: ExitCode.INTERRUPTED });
+    this.name = 'OperationTimeoutError';
+  }
+}
+
+export class RepositoryBusyError extends WorkflowError {
+  constructor(message, { hint } = {}) {
+    super(message, { hint, exitCode: ExitCode.ERROR });
+    this.name = 'RepositoryBusyError';
+  }
+}
+
+export class StaleStateError extends WorkflowError {
+  constructor(message, { hint } = {}) {
+    super(message, { hint, exitCode: ExitCode.ERROR });
+    this.name = 'StaleStateError';
+  }
+}
+
+export class MissingDependencyError extends WorkflowError {
+  constructor(tool, { hint } = {}) {
+    super(`${tool} is not installed or not on your PATH.`, { hint, exitCode: ExitCode.ERROR });
+    this.name = 'MissingDependencyError';
+    this.tool = tool;
+  }
+}
+
+export class UnsupportedGitError extends WorkflowError {
+  constructor(feature, required, { hint } = {}) {
+    super(`${feature} needs Git ${required} or newer.`, { hint: hint ?? 'Upgrade Git and restart git-workflow.', exitCode: ExitCode.ERROR });
+    this.name = 'UnsupportedGitError';
+    this.feature = feature;
+    this.required = required;
+  }
+}

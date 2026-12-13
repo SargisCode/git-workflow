@@ -1,24 +1,8 @@
 import { button, h, icon, replace } from '../dom.js';
-import { fullDate, plural, timeAgo } from '../format.js';
+import { colorFor, initials, plural } from '../format.js';
+import { STATES, changeChips, repoCard } from '../repo-card.js';
 
-export const STATES = {
-  clean: { label: 'Clean', tone: 'green' },
-  changes: { label: 'Changes', tone: 'amber' },
-  sync: { label: 'Out of sync', tone: 'accent' },
-  attention: { label: 'Needs attention', tone: 'red' },
-  missing: { label: 'Folder missing', tone: 'muted' },
-  error: { label: 'Unreadable', tone: 'red' },
-};
-
-export function changeChips(changes) {
-  const chips = [
-    changes.conflicted ? h('span', { class: 'tag red' }, plural(changes.conflicted, 'conflict')) : null,
-    changes.staged ? h('span', { class: 'tag green' }, `${changes.staged} staged`) : null,
-    changes.unstaged ? h('span', { class: 'tag amber' }, `${changes.unstaged} modified`) : null,
-    changes.untracked ? h('span', { class: 'tag blue' }, `${changes.untracked} new`) : null,
-  ].filter(Boolean);
-  return chips.length ? chips : [h('span', { class: 'tag' }, 'No local changes')];
-}
+export { STATES, changeChips };
 
 export class GroupView {
   #app;
@@ -72,8 +56,8 @@ export class GroupView {
 
     const header = h(
       'div',
-      { class: 'group-header' },
-      h('div', { class: 'group-title' }, h('span', { class: 'group-mark' }, icon('apps')), h('div', {}, h('h2', {}, overview.name), h('div', { class: 'sub' }, subtitle))),
+      { class: 'hero group-hero' },
+      h('div', { class: 'group-title' }, h('span', { class: 'group-mark monogram', style: `--tile:${colorFor(overview.name)}` }, initials(overview.name)), h('div', { class: 'hero-text' }, h('span', { class: 'hero-eyebrow' }, 'Group'), h('h2', {}, overview.name), h('div', { class: 'sub' }, subtitle))),
       h(
         'div',
         { class: 'toolbar-right' },
@@ -98,9 +82,9 @@ export class GroupView {
     const stats = overview.repositories.length
       ? h(
           'div',
-          { class: 'group-stats' },
+          { class: 'hero-stats group-strip' },
           ['clean', 'changes', 'sync', 'attention', 'missing'].map((key) =>
-            h('div', { class: `stat ${STATES[key].tone}` }, h('span', { class: 'stat-value' }, key === 'attention' ? summary.attention + summary.error : summary[key]), h('span', { class: 'stat-label' }, STATES[key].label)),
+            h('div', { class: `hero-stat ${STATES[key].tone}` }, h('span', { class: 'stat-value' }, key === 'attention' ? summary.attention + summary.error : summary[key]), h('span', { class: 'stat-label' }, STATES[key].label)),
           ),
         )
       : null;
@@ -111,56 +95,11 @@ export class GroupView {
   #card(item) {
     const app = this.#app;
     const group = this.#overview.name;
-    const state = STATES[item.state];
-    const isCurrent = item.path === app.state?.repository.root;
-    const open = () => !item.missing && app.openRepository(item.path);
-    const actions = h(
-      'div',
-      { class: 'repo-card-actions' },
-      item.missing || item.error ? null : button(isCurrent ? 'Opened' : 'Open', { small: true, kind: isCurrent ? '' : 'primary', disabled: isCurrent, onClick: (event) => (event.stopPropagation(), open()) }),
-      item.missing ? null : button('', { small: true, kind: 'ghost', iconName: 'folder', title: 'Reveal in Finder', onClick: (event) => (event.stopPropagation(), app.call('groups.reveal', { group, path: item.path })) }),
-      button('', { small: true, kind: 'ghost danger', iconName: 'close', title: 'Remove from group', onClick: (event) => (event.stopPropagation(), app.removeFromGroup(group, item.path)) }),
-    );
-    const head = h(
-      'div',
-      { class: 'repo-card-head' },
-      icon('repo', 'repo-icon'),
-      h('div', { class: 'repo-text' }, h('span', { class: 'repo-name' }, item.name, isCurrent ? h('span', { class: 'tag accent', style: 'margin-left:8px' }, 'open') : null), h('span', { class: 'repo-path', title: item.path }, item.path)),
-      h('span', { class: `state-pill ${state.tone}` }, h('span', { class: 'dot' }), state.label),
-    );
-    if (item.missing || item.error) {
-      return h(
-        'div',
-        { class: `repo-card ${item.state}` },
-        head,
-        h('div', { class: 'repo-card-note' }, item.missing ? 'The folder no longer exists. Remove it from the group, or restore the folder.' : item.error),
-        actions,
-      );
-    }
-    return h(
-      'div',
-      { class: `repo-card ${item.state}`, onClick: open, title: isCurrent ? 'This repository is open' : 'Open this repository' },
-      head,
-      h(
-        'div',
-        { class: 'repo-card-branch' },
-        icon('branch'),
-        h('span', { class: 'branch-name' }, item.branch ?? `detached at ${item.head?.slice(0, 7) ?? '—'}`),
-        item.upstream ? h('span', { class: 'tag blue' }, item.upstream) : h('span', { class: 'tag' }, item.head ? 'not published' : 'no commits'),
-        item.ahead ? h('span', { class: 'tag accent', title: 'Commits to push' }, `↑${item.ahead}`) : null,
-        item.behind ? h('span', { class: 'tag amber', title: 'Commits to pull (as of the last fetch)' }, `↓${item.behind}`) : null,
-      ),
-      item.operation ? h('div', { class: 'repo-card-note warn' }, icon('alert'), `A ${item.operation} is in progress.`) : null,
-      h('div', { class: 'repo-card-changes' }, changeChips(item.changes), item.stashes ? h('span', { class: 'tag violet' }, plural(item.stashes, 'stash', 'stashes')) : null, item.registered ? null : h('span', { class: 'tag', title: 'Not registered with git-workflow' }, 'not registered')),
-      item.lastCommit
-        ? h(
-            'div',
-            { class: 'repo-card-commit' },
-            h('div', { class: 'list-title', title: item.lastCommit.subject }, item.lastCommit.subject),
-            h('div', { class: 'list-meta' }, h('span', { class: 'sha' }, item.lastCommit.short), h('span', {}, item.lastCommit.author), h('span', { title: fullDate(item.lastCommit.date) }, timeAgo(item.lastCommit.date))),
-          )
-        : h('div', { class: 'repo-card-commit' }, h('div', { class: 'list-meta' }, 'No commits yet')),
-      actions,
-    );
+    return repoCard(app, item, {
+      reveal: () => app.call('groups.reveal', { group, path: item.path }),
+      remove: { icon: 'close', title: 'Remove from group', run: () => app.removeFromGroup(group, item.path) },
+      missingNote: 'The folder no longer exists. Remove it from the group, or restore the folder.',
+    });
   }
+
 }

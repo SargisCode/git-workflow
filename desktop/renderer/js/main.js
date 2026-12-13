@@ -1,10 +1,12 @@
 import { AccountSettings } from './account.js';
-import { call } from './api.js';
+import { ActivityMonitor } from './activity.js';
+import { call, expectRepositoryState } from './api.js';
 import { AuthScreen } from './auth.js';
 import { CloneDialog } from './clone.js';
 import { ConflictDialog } from './conflicts.js';
+import { GitActions } from './git-actions.js';
 import { button, h, icon, replace } from './dom.js';
-import { plural, timeAgo } from './format.js';
+import { colorFor, initials, plural, timeAgo } from './format.js';
 import { hydrateIcons } from './icons.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -45,6 +47,8 @@ class App {
   #fetchTimer = null;
   #fetchRoot = null;
   newRemote = new Set();
+  git = new GitActions(this);
+  activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
 
@@ -57,9 +61,12 @@ class App {
   }
 
   async start() {
+    document.body.classList.add(`platform-${window.gitWorkflow.platform}`);
     hydrateIcons();
     this.#bindChrome();
     window.gitWorkflow.onCommand((command) => this.command(command));
+    this.activity.start();
+    expectRepositoryState(() => (this.state ? { head: this.state.repository.head ?? null } : null));
     this.#startAutoFetch();
     const status = await call('auth.status');
     if (status.unlocked) await this.#enter();
@@ -280,8 +287,10 @@ class App {
     if (command.startsWith('group:')) return this.showGroup(command.slice(6));
     if (command === 'open') return this.#openRepository();
     if (command === 'clone') return this.cloneRepository();
+    if (command === 'init') return this.createRepository();
     if (command === 'new-group') return this.newGroup();
     if (command === 'refresh') return this.refresh();
+    if (command === 'activity') return this.activity.openLog();
     if (!this.state) return;
     if (command.startsWith('branch:')) {
       await this.show('branches');
@@ -307,6 +316,16 @@ class App {
         return this.#stash();
       case 'remove-repository':
         return this.removeRepository(this.#mainDirectory());
+      case 'undo-commit':
+        return this.git.undoLastCommit();
+      case 'force-push':
+        return this.git.forcePush();
+      case 'tags':
+        return this.git.tagsDialog();
+      case 'new-tag':
+        return this.git.createTag();
+      case 'remotes':
+        return this.git.remotesDialog();
     }
   }
 
@@ -384,55 +403,53 @@ class App {
   #renderGroupNav() {
     replace(
       $('group-nav'),
-      this.groups.length
-        ? this.groups.map((group) =>
-            h(
-              'button',
-              { type: 'button', class: `nav-item${this.view === 'group' && this.group === group.name ? ' active' : ''}`, title: group.name, onClick: () => this.showGroup(group.name) },
-              icon('apps'),
-              h('span', {}, group.name),
-              h('span', { class: 'count-muted' }, group.repositories.length),
-            ),
-          )
-        : h('div', { class: 'group-empty-hint' }, 'Group the repositories of one application.'),
+      this.groups.map((group) =>
+        h(
+          'button',
+          { type: 'button', class: `nav-item rail-item${this.view === 'group' && this.group === group.name ? ' active' : ''}`, title: `${group.name} · ${plural(group.repositories.length, 'repository', 'repositories')}`, onClick: () => this.showGroup(group.name) },
+          h('span', { class: 'rail-tile monogram', style: `--tile:${colorFor(group.name)}` }, initials(group.name)),
+          h('span', { class: 'rail-label' }, group.name),
+        ),
+      ),
     );
   }
 
   #renderAccount() {
     const account = this.account;
     if (!account) return replace($('account-button'));
-    replace(
-      $('account-button'),
-      h('span', { class: 'account-avatar' }, account.username.slice(0, 1).toUpperCase()),
-      h('span', { class: 'repo-text' }, h('span', { class: 'repo-name' }, account.username), h('span', { class: 'account-sub' }, account.github.linked ? `GitHub: @${account.github.login}` : 'Signed in')),
-      icon('chevron', 'chevron'),
-    );
+    $('account-button').title = `${account.username} · Account (⌘,)`;
+    replace($('account-button'), h('span', { class: 'account-avatar' }, account.username.slice(0, 1).toUpperCase()));
   }
 
   #accountMenu() {
+    const account = this.account;
     popover($('account-button'), (node, close) => {
       const item = (iconName, label, hint, onClick) => h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), onClick()) }, icon(iconName), h('span', { class: 'grow' }, label), hint ? h('span', { class: 'sub' }, hint) : null);
-      node.append(h('div', { class: 'popover-list' }, item('user', 'Account settings…', '⌘,', () => this.command('account')), item('lock', 'Lock git-workflow', '⌘L', () => call('auth.lock'))));
+      node.classList.add('account-menu');
+      node.append(
+        account
+          ? h('div', { class: 'account-menu-head' }, h('span', { class: 'account-avatar large' }, account.username.slice(0, 1).toUpperCase()), h('span', { class: 'repo-text' }, h('span', { class: 'repo-name' }, account.username), h('span', { class: 'account-sub' }, account.github.linked ? `GitHub: @${account.github.login}` : 'Signed in on this computer')))
+          : null,
+        h('div', { class: 'popover-list' }, item('user', 'Account settings…', '⌘,', () => this.command('account')), item('lock', 'Lock git-workflow', '⌘L', () => call('auth.lock'))),
+      );
     });
-    const menu = document.querySelector('.popover');
-    const rect = $('account-button').getBoundingClientRect();
-    if (menu) menu.style.top = `${Math.max(12, rect.top - menu.offsetHeight - 6)}px`;
   }
 
   #renderChrome() {
     const grouped = this.view === 'group';
     const overview = grouped || this.view === 'home';
     document.body.classList.toggle('overview-mode', overview);
+    document.body.classList.toggle('has-repository', Boolean(this.state));
     this.#renderGroupNav();
     this.#renderAccount();
     $('repo-nav').hidden = !this.state;
     for (const node of document.querySelectorAll('#home-nav .nav-item')) node.classList.toggle('active', this.view === 'home');
     for (const node of document.querySelectorAll('#repo-nav .nav-item')) node.classList.toggle('active', !overview && node.dataset.view === this.view);
     if (!this.state) {
-      $('repo-name').textContent = 'No repository open';
-      $('repo-path').textContent = 'Open one, or pick it from a group';
+      $('repo-name').textContent = 'Open a repository';
+      $('repo-path').textContent = 'Recent, groups, clone…';
       replace($('banners'));
-      replace($('sidebar-status'));
+      replace($('sidebar-status'), h('div', { class: 'status-line' }, h('span', { class: 'dot' }), 'No repository open'));
       return;
     }
     const { repository, files, push } = this.state;
@@ -503,6 +520,7 @@ class App {
 
     replace(
       $('sidebar-status'),
+      h('div', { class: 'status-line status-path', title: repository.root }, icon('folder'), `\u200e${repository.root}\u200e`),
       h('div', { class: 'status-line' }, h('span', { class: `dot ${repository.registered ? 'ok' : 'warn'}` }), repository.registered ? 'Registered' : 'Not registered'),
       h('div', { class: 'status-line' }, h('span', { class: 'dot' }), `${repository.stagingMode === 'isolated' ? 'Isolated' : 'Shared'} staging`),
       repository.upstream ? h('div', { class: 'status-line' }, h('span', { class: 'dot ok' }), `Tracking ${repository.upstream}`) : null,
@@ -753,7 +771,7 @@ class App {
               push.commits.map((commit) => h('div', { class: 'commit-mini' }, h('span', { class: 'sha' }, commit.short), h('span', {}, commit.subject))),
             )
           : h('div', { class: 'diff-note' }, 'No new commits: this publishes the branch.'),
-        push.diverged ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, `The remote has ${plural(push.behind, 'commit')} you do not have. Pull first, or the push will be rejected.`)) : null,
+        push.diverged ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, `The remote has ${plural(push.behind, 'commit')} you do not have. Pull first, or the push will be rejected. If you rebased, amended or undid commits on purpose, use Force push.`)) : null,
       );
     };
     draw();
@@ -764,10 +782,12 @@ class App {
       wide: choices.length > 0,
       actions: [
         { label: 'Cancel', value: () => null },
+        push.diverged && !setUpstream ? { label: 'Force push…', kind: 'danger', value: () => 'force' } : null,
         { label: setUpstream ? 'Publish' : 'Push', primary: true, value: () => true },
-      ],
+      ].filter(Boolean),
     });
     if (!confirmed) return;
+    if (confirmed === 'force') return this.git.forcePush();
     const request = { ...(choice === 'all' ? (choices.length ? { all: true } : {}) : { area: choice }), ...(setUpstream ? { setUpstream: true, remote: push.remote } : {}) };
     await this.act(() => call('push', request), 'Pushed.');
   }
@@ -972,6 +992,20 @@ class App {
     if (request) await this.act(() => call('stashSave', request), 'Stashed.');
   }
 
+  async createRepository() {
+    try {
+      const summary = await call('session.create');
+      if (!summary) return;
+      this.summary = summary;
+      this.state = null;
+      this.view = 'changes';
+      await this.refresh();
+      toast('success', 'Created the repository', { detail: 'Add files, stage them and make the first commit.' });
+    } catch (error) {
+      showError(error);
+    }
+  }
+
   async #openRepository() {
     try {
       const summary = await call('session.choose');
@@ -1021,6 +1055,9 @@ class App {
           { class: 'popover-foot' },
           h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.#openRepository()) }, icon('folder'), h('span', { class: 'grow' }, 'Open repository…')),
           h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.cloneRepository()) }, icon('fetch'), h('span', { class: 'grow' }, 'Clone repository…')),
+          h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.createRepository()) }, icon('plus'), h('span', { class: 'grow' }, 'New repository…')),
+          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.git.remotesDialog()) }, icon('fetch'), h('span', { class: 'grow' }, 'Remotes…')) : null,
+          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.git.tagsDialog()) }, icon('tag'), h('span', { class: 'grow' }, 'Tags…')) : null,
           current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), call('shell.reveal')) }, icon('repo'), h('span', { class: 'grow' }, 'Reveal in Finder')) : null,
           current ? h('button', { type: 'button', class: 'popover-item danger', onClick: () => (close(), this.removeRepository(this.#mainDirectory())) }, icon('trash'), h('span', { class: 'grow' }, 'Remove from git-workflow…')) : null,
         ),

@@ -1,3 +1,5 @@
+import { GitError, UsageError, WorkflowError } from '../utils/errors.js';
+
 export function redactUrl(url) {
   return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]+@/i, '$1');
 }
@@ -76,6 +78,60 @@ export class RemoteService {
     return this.#git.interactive(['push', ...args]);
   }
 
+  async details() {
+    const names = await this.list();
+    return Promise.all(
+      names.map(async (name) => {
+        const fetch = await this.#git.run(['remote', 'get-url', name]);
+        const push = await this.#git.run(['remote', 'get-url', '--push', name]);
+        const fetchUrl = fetch.code === 0 ? redactUrl(fetch.stdout.trim()) : null;
+        const pushUrl = push.code === 0 ? redactUrl(push.stdout.trim()) : fetchUrl;
+        return { name, fetchUrl, pushUrl: pushUrl === fetchUrl ? null : pushUrl };
+      }),
+    );
+  }
+
+  async add(name, url) {
+    await this.#validateName(name);
+    if ((await this.list()).includes(name)) throw new WorkflowError(`A remote "${name}" already exists.`);
+    return this.#change(['remote', 'add', name, url], `Could not add remote "${name}"`);
+  }
+
+  async rename(from, to) {
+    await this.#requireRemote(from);
+    await this.#validateName(to);
+    if ((await this.list()).includes(to)) throw new WorkflowError(`A remote "${to}" already exists.`);
+    return this.#change(['remote', 'rename', from, to], `Could not rename remote "${from}"`);
+  }
+
+  async remove(name) {
+    await this.#requireRemote(name);
+    return this.#change(['remote', 'remove', name], `Could not remove remote "${name}"`);
+  }
+
+  async setUrl(name, url) {
+    await this.#requireRemote(name);
+    return this.#change(['remote', 'set-url', name, url], `Could not change the address of "${name}"`);
+  }
+
+  async #validateName(name) {
+    if (typeof name !== 'string' || !name || name.startsWith('-') || /[\s/]/.test(name)) throw new UsageError(`"${name ?? ''}" is not a valid remote name.`);
+    const result = await this.#git.run(['check-ref-format', `refs/remotes/${name}/x`]);
+    if (result.code !== 0) throw new UsageError(`"${name}" is not a valid remote name.`);
+  }
+
+  async #requireRemote(name) {
+    if (!(await this.list()).includes(name)) throw new UsageError(`There is no remote "${name}".`);
+  }
+
+  async #change(args, failure) {
+    const result = await this.#git.run(args);
+    if (result.code !== 0) {
+      throw new GitError(`${failure}: ${result.stderr.trim() || `exit code ${result.code}`}`, { args, code: result.code, stderr: result.stderr });
+    }
+    return true;
+  }
+
   async #symbolic(ref) {
     const result = await this.#git.run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', ref]);
     return result.code === 0 ? result.stdout.trim() || null : null;
@@ -110,7 +166,7 @@ const FAILURE_PATTERNS = [
     kind: 'rejected',
     pattern: /\[rejected\]|non-fast-forward|fetch first|updates were rejected|stale info/i,
     message: 'Push rejected: the remote branch has commits that you do not have locally.',
-    hint: 'Integrate them first ("git pull --rebase" or "git pull"), then push again. This tool never force-pushes.',
+    hint: 'Integrate them first ("git pull --rebase" or "git pull"), then push again. Push never force-pushes: use Force push only if you rewrote this branch on purpose.',
   },
   {
     ...AUTH,

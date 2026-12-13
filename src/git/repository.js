@@ -11,6 +11,7 @@ import { HistoryService } from './history.js';
 import { RemoteService } from './remote.js';
 import { StashService } from './stashes.js';
 import { SyncService } from './sync.js';
+import { TagService } from './tags.js';
 
 export const MIN_GIT_VERSION = [2, 31, 0];
 
@@ -51,6 +52,7 @@ export class Repository {
   #stashes;
   #sync;
   #conflicts;
+  #tags;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -145,6 +147,10 @@ export class Repository {
 
   get conflicts() {
     return (this.#conflicts ??= new ConflictResolver(this));
+  }
+
+  get tags() {
+    return (this.#tags ??= new TagService(this));
   }
 
   async currentBranch() {

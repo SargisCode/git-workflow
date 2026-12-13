@@ -48,6 +48,7 @@ export class BranchGraph {
   #onOpen;
   #onSwitch;
   #onBranchFrom;
+  #moreItems;
   #onToggle;
   #zoom;
   #onZoom;
@@ -57,7 +58,7 @@ export class BranchGraph {
   #auto;
   #legendShown;
 
-  constructor({ nodes, collapsed, query, zoom = null, legend = true, onOpen, onSwitch, onBranchFrom = null, onToggle, onZoom }) {
+  constructor({ nodes, collapsed, query, zoom = null, legend = true, onOpen, onSwitch, onBranchFrom = null, moreItems = null, onToggle, onZoom }) {
     this.#legendShown = legend;
     this.#nodes = nodes;
     this.#byName = new Map(nodes.map((node) => [node.name, node]));
@@ -68,6 +69,7 @@ export class BranchGraph {
     this.#onOpen = onOpen;
     this.#onSwitch = onSwitch;
     this.#onBranchFrom = onBranchFrom;
+    this.#moreItems = moreItems;
     this.#onToggle = onToggle;
     this.#onZoom = onZoom;
   }
@@ -199,6 +201,11 @@ export class BranchGraph {
           item('info', 'Details', () => this.#onOpen(node.name)),
           node.current ? null : item(node.remote ? 'fetch' : 'branch', node.remote ? 'Check out' : 'Switch to this branch', () => this.#onSwitch(node.name)),
           this.#onBranchFrom ? item('plus', 'New branch from here…', () => this.#onBranchFrom(node.name)) : null,
+          (this.#moreItems?.(node) ?? []).map((entry) => {
+            const entryButton = item(entry.icon, entry.label, entry.run);
+            if (entry.danger) entryButton.classList.add('danger');
+            return entryButton;
+          }),
         ),
       );
     });

@@ -166,9 +166,18 @@ describe('HomeOverview', () => {
 
     expect(inspected.sort()).toEqual([web.dir, api.dir, gone.dir].sort());
     expect(home.totals).toEqual({ repositories: 3, groups: 2, attention: 2, changes: 1 });
+    const name = path.basename(web.dir);
     expect(home.groups).toEqual([
-      { name: 'Shop', summary: { total: 3, clean: 0, changes: 1, sync: 1, attention: 0, missing: 1, error: 0 } },
-      { name: 'Empty', summary: { total: 0, clean: 0, changes: 0, sync: 0, attention: 0, missing: 0, error: 0 } },
+      {
+        name: 'Shop',
+        summary: { total: 3, clean: 0, changes: 1, sync: 1, attention: 0, missing: 1, error: 0 },
+        repositories: [
+          { name, path: web.dir, state: 'sync', branch: 'main' },
+          { name, path: api.dir, state: 'changes', branch: 'main' },
+          { name, path: gone.dir, state: 'missing', branch: null },
+        ],
+      },
+      { name: 'Empty', summary: { total: 0, clean: 0, changes: 0, sync: 0, attention: 0, missing: 0, error: 0 }, repositories: [] },
     ]);
     expect(home.recent.map((item) => item.path)).toEqual([api.dir, web.dir]);
     expect(home.registered[0]).toMatchObject({ path: web.dir, registration: 'web-1234', state: 'sync' });
