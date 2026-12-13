@@ -3,6 +3,7 @@ import { call } from './api.js';
 import { AuthScreen } from './auth.js';
 import { CloneDialog } from './clone.js';
 import { ConflictDialog } from './conflicts.js';
+import { GitActions } from './git-actions.js';
 import { button, h, icon, replace } from './dom.js';
 import { plural, timeAgo } from './format.js';
 import { hydrateIcons } from './icons.js';
@@ -45,6 +46,7 @@ class App {
   #fetchTimer = null;
   #fetchRoot = null;
   newRemote = new Set();
+  git = new GitActions(this);
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
 
@@ -280,6 +282,7 @@ class App {
     if (command.startsWith('group:')) return this.showGroup(command.slice(6));
     if (command === 'open') return this.#openRepository();
     if (command === 'clone') return this.cloneRepository();
+    if (command === 'init') return this.createRepository();
     if (command === 'new-group') return this.newGroup();
     if (command === 'refresh') return this.refresh();
     if (!this.state) return;
@@ -307,6 +310,16 @@ class App {
         return this.#stash();
       case 'remove-repository':
         return this.removeRepository(this.#mainDirectory());
+      case 'undo-commit':
+        return this.git.undoLastCommit();
+      case 'force-push':
+        return this.git.forcePush();
+      case 'tags':
+        return this.git.tagsDialog();
+      case 'new-tag':
+        return this.git.createTag();
+      case 'remotes':
+        return this.git.remotesDialog();
     }
   }
 
@@ -753,7 +766,7 @@ class App {
               push.commits.map((commit) => h('div', { class: 'commit-mini' }, h('span', { class: 'sha' }, commit.short), h('span', {}, commit.subject))),
             )
           : h('div', { class: 'diff-note' }, 'No new commits: this publishes the branch.'),
-        push.diverged ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, `The remote has ${plural(push.behind, 'commit')} you do not have. Pull first, or the push will be rejected.`)) : null,
+        push.diverged ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, `The remote has ${plural(push.behind, 'commit')} you do not have. Pull first, or the push will be rejected. If you rebased, amended or undid commits on purpose, use Force push.`)) : null,
       );
     };
     draw();
@@ -764,10 +777,12 @@ class App {
       wide: choices.length > 0,
       actions: [
         { label: 'Cancel', value: () => null },
+        push.diverged && !setUpstream ? { label: 'Force push…', kind: 'danger', value: () => 'force' } : null,
         { label: setUpstream ? 'Publish' : 'Push', primary: true, value: () => true },
-      ],
+      ].filter(Boolean),
     });
     if (!confirmed) return;
+    if (confirmed === 'force') return this.git.forcePush();
     const request = { ...(choice === 'all' ? (choices.length ? { all: true } : {}) : { area: choice }), ...(setUpstream ? { setUpstream: true, remote: push.remote } : {}) };
     await this.act(() => call('push', request), 'Pushed.');
   }
@@ -972,6 +987,20 @@ class App {
     if (request) await this.act(() => call('stashSave', request), 'Stashed.');
   }
 
+  async createRepository() {
+    try {
+      const summary = await call('session.create');
+      if (!summary) return;
+      this.summary = summary;
+      this.state = null;
+      this.view = 'changes';
+      await this.refresh();
+      toast('success', 'Created the repository', { detail: 'Add files, stage them and make the first commit.' });
+    } catch (error) {
+      showError(error);
+    }
+  }
+
   async #openRepository() {
     try {
       const summary = await call('session.choose');
@@ -1021,6 +1050,9 @@ class App {
           { class: 'popover-foot' },
           h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.#openRepository()) }, icon('folder'), h('span', { class: 'grow' }, 'Open repository…')),
           h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.cloneRepository()) }, icon('fetch'), h('span', { class: 'grow' }, 'Clone repository…')),
+          h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.createRepository()) }, icon('plus'), h('span', { class: 'grow' }, 'New repository…')),
+          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.git.remotesDialog()) }, icon('fetch'), h('span', { class: 'grow' }, 'Remotes…')) : null,
+          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.git.tagsDialog()) }, icon('tag'), h('span', { class: 'grow' }, 'Tags…')) : null,
           current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), call('shell.reveal')) }, icon('repo'), h('span', { class: 'grow' }, 'Reveal in Finder')) : null,
           current ? h('button', { type: 'button', class: 'popover-item danger', onClick: () => (close(), this.removeRepository(this.#mainDirectory())) }, icon('trash'), h('span', { class: 'grow' }, 'Remove from git-workflow…')) : null,
         ),

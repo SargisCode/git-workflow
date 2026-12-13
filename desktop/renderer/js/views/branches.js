@@ -124,6 +124,17 @@ export class BranchesView {
     return new BranchDetails(this.#app).open(name);
   }
 
+  #moreItems(name, { remote }) {
+    const app = this.#app;
+    const current = app.state?.repository.branch;
+    if (!current || name === current) return remote ? [{ icon: 'trash', label: 'Delete on remote…', danger: true, run: () => app.git.deleteRemoteBranch(name) }] : [];
+    return [
+      { icon: 'pull', label: `Merge into ${current}…`, run: () => app.git.merge(name) },
+      { icon: 'branch', label: `Rebase ${current} onto this…`, run: () => app.git.rebase(name) },
+      remote ? { icon: 'trash', label: 'Delete on remote…', danger: true, run: () => app.git.deleteRemoteBranch(name) } : null,
+    ].filter(Boolean);
+  }
+
   fetchStatusChanged() {
     if (this.#container?.isConnected && this.#tree) this.#draw();
   }
@@ -201,6 +212,7 @@ export class BranchesView {
       legend: false,
       onOpen: (name) => this.openDetails(name),
       onBranchFrom: (name) => app.newBranch({ from: name }),
+      moreItems: (node) => this.#moreItems(node.name, { remote: true }),
       onSwitch: (name) => {
         const node = remoteNodes.find((entry) => entry.name === name);
         const local = node && localNames.has(node.short) ? node.short : null;
@@ -224,6 +236,7 @@ export class BranchesView {
       zoom: this.#zoom,
       onOpen: (name) => this.openDetails(name),
       onBranchFrom: (name) => app.newBranch({ from: name }),
+      moreItems: (node) => (node.current ? [] : this.#moreItems(node.name, { remote: false })),
       onSwitch: (name) => app.act(() => app.call('switchBranch', { name }), 'Switched.'),
       onToggle: (name) => this.#toggle(name),
       onZoom: (zoom) => {

@@ -3,7 +3,32 @@ import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { plural, statusLetter } from '../format.js';
 import { popover } from '../ui.js';
 
-const draft = { type: null, scope: '', noScope: false, description: '', body: '', footer: '', breaking: false, breakingDescription: '', target: null, showDetails: false };
+const draft = { type: null, scope: '', noScope: false, description: '', body: '', footer: '', breaking: false, breakingDescription: '', target: null, showDetails: false, amend: null };
+
+const EMPTY_DRAFT = { scope: '', noScope: false, description: '', body: '', footer: '', breaking: false, breakingDescription: '', type: null, showDetails: false, amend: null };
+
+function parseMessage(message) {
+  const [subject = '', ...rest] = message.split('\n');
+  const header = /^([a-z][a-z0-9-]*)(?:\(([^)]*)\))?(!)?: (.*)$/i.exec(subject);
+  const lines = rest.join('\n').replace(/^\n+/, '').split('\n');
+  const footers = [];
+  let breakingDescription = '';
+  while (lines.length && (/^[A-Za-z-]+: .+/.test(lines.at(-1)) || /^BREAKING CHANGE: /.test(lines.at(-1)) || lines.at(-1) === '')) {
+    const line = lines.pop();
+    if (line.startsWith('BREAKING CHANGE: ')) breakingDescription = line.slice('BREAKING CHANGE: '.length);
+    else if (line) footers.unshift(line);
+  }
+  return {
+    type: header?.[1]?.toLowerCase() ?? null,
+    scope: header?.[2] ?? '',
+    noScope: Boolean(header) && !header[2],
+    description: header ? header[4] : subject,
+    body: lines.join('\n').trim(),
+    footer: footers.join('\n'),
+    breaking: Boolean(header?.[3]) || Boolean(breakingDescription),
+    breakingDescription,
+  };
+}
 
 function chip(letter, title) {
   return h('span', { class: `status-chip ${letter}`, title }, letter);
@@ -130,7 +155,10 @@ export class ChangesView {
                 ? null
                 : file.conflicted
                   ? button('Resolve…', { small: true, kind: 'primary', onClick: (event) => (event.stopPropagation(), this.#app.resolveConflict(file.path)) })
-                  : button('Stage', { small: true, onClick: (event) => (event.stopPropagation(), this.#stage([file.path])) }),
+                  : [
+                      button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: file.kind === 'untracked' ? 'Move this new file to the Trash' : 'Discard these changes', onClick: (event) => (event.stopPropagation(), this.#app.git.discard([this.#discardable(file)])) }),
+                      button('Stage', { small: true, onClick: (event) => (event.stopPropagation(), this.#stage([file.path])) }),
+                    ],
             ),
           ),
         );
@@ -139,9 +167,29 @@ export class ChangesView {
     return h(
       'section',
       { class: 'changes-section' },
-      h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, 'Changes', h('span', { class: 'badge' }, files.length)), stageAll),
+      h(
+        'div',
+        { class: 'pane-head' },
+        h('span', { class: 'pane-title' }, 'Changes', h('span', { class: 'badge' }, files.length)),
+        h(
+          'span',
+          { class: 'pane-actions' },
+          button('Discard all', {
+            small: true,
+            kind: 'ghost danger',
+            disabled: !files.some((file) => !file.nested && !file.conflicted),
+            title: 'Throw away every change that is not staged',
+            onClick: () => this.#app.git.discard(files.filter((file) => !file.nested && !file.conflicted).map((file) => this.#discardable(file))),
+          }),
+          stageAll,
+        ),
+      ),
       body,
     );
+  }
+
+  #discardable(file) {
+    return { path: file.path, untracked: file.kind === 'untracked' };
   }
 
   #stagedSection(state) {
@@ -329,6 +377,9 @@ export class ChangesView {
     const detailsToggle = h('button', { type: 'button', class: 'details-toggle', onClick: () => ((draft.showDetails = !draft.showDetails), sync()) });
     const commitButton = button('', { kind: 'primary commit-button', onClick: () => commit() });
     const reason = h('div', { class: 'commit-reason' });
+    const amendNote = h('div', { class: 'amend-note' });
+    const canAmend = Boolean(state.repository.head) && state.staging.mode !== 'isolated';
+    if (!canAmend) draft.amend = null;
 
     const scopeOf = () => {
       if (draft.noScope) return '';
@@ -445,7 +496,7 @@ export class ChangesView {
       if (draft.showDetails) requestAnimationFrame(() => autoGrow(body));
 
       const files = countFiles();
-      const problem = !target
+      const problem = !target && !draft.amend
         ? state.staging.mode === 'isolated' ? 'Stage files into a component to commit them.' : 'Stage the files you want to commit first.'
         : !draft.type
           ? 'Choose the kind of change.'
@@ -454,15 +505,35 @@ export class ChangesView {
             : left < 0
               ? `The first line is ${-left} character${-left === 1 ? '' : 's'} too long (limit ${max}).`
               : null;
-      replace(commitButton, h('span', {}, target && files ? `Commit ${plural(files, 'file')} to ${branch}` : `Commit to ${branch}`), problem ? null : h('kbd', {}, '⌘↵'));
+      const label = draft.amend
+        ? `Amend ${draft.amend.short}${state.staging.files.length ? ` with ${plural(state.staging.files.length, 'staged file')}` : ''}`
+        : target && files ? `Commit ${plural(files, 'file')} to ${branch}` : `Commit to ${branch}`;
+      replace(commitButton, h('span', {}, label), problem ? null : h('kbd', {}, '⌘↵'));
       commitButton.disabled = Boolean(problem);
+      amendNote.hidden = !draft.amend;
+      if (draft.amend) amendNote.textContent = draft.amend.pushedTo.length ? `Replaces ${draft.amend.short}, which is already on ${draft.amend.pushedTo.join(', ')}: publishing it needs a force push.` : `Replaces ${draft.amend.short} “${draft.amend.subject}”. It is not pushed yet, so this is safe.`;
+      amendNote.classList.toggle('warn', Boolean(draft.amend?.pushedTo.length));
       reason.textContent = problem ?? '';
       reason.hidden = !problem;
     };
 
+    const message = () => {
+      const parts = [header()];
+      if (draft.body.trim()) parts.push(draft.body.trim());
+      const footers = [draft.breaking && draft.breakingDescription.trim() ? `BREAKING CHANGE: ${draft.breakingDescription.trim()}` : null, draft.footer.trim() || null].filter(Boolean);
+      if (footers.length) parts.push(footers.join('\n'));
+      return parts.join('\n\n');
+    };
+
     const commit = async () => {
+      if (commitButton.disabled) return;
+      if (draft.amend) {
+        const ok = await this.#app.act(() => this.#app.call('amend', { message: message() }), 'Amended.');
+        if (ok) Object.assign(draft, EMPTY_DRAFT);
+        return;
+      }
       const target = current();
-      if (!target || commitButton.disabled) return;
+      if (!target) return;
       const request = {
         type: draft.type,
         description: draft.description.trim(),
@@ -474,8 +545,28 @@ export class ChangesView {
         breakingDescription: draft.breaking ? draft.breakingDescription.trim() || undefined : undefined,
       };
       const ok = await this.#app.act(() => this.#app.call('commit', request), 'Committed.');
-      if (ok) Object.assign(draft, { scope: '', noScope: false, description: '', body: '', footer: '', breaking: false, breakingDescription: '', type: null, showDetails: false });
+      if (ok) Object.assign(draft, EMPTY_DRAFT);
     };
+
+    const toggleAmend = async (on) => {
+      if (!on) {
+        Object.assign(draft, EMPTY_DRAFT);
+        return this.#app.show('changes');
+      }
+      try {
+        const last = await this.#app.call('lastCommit');
+        if (!last) return;
+        const parsed = parseMessage(last.message);
+        Object.assign(draft, { ...EMPTY_DRAFT, ...parsed, type: parsed.type ?? draft.type, showDetails: Boolean(parsed.body || parsed.footer || parsed.breaking), amend: last });
+      } catch (error) {
+        this.#app.error(error);
+      }
+      return this.#app.show('changes');
+    };
+    const amendToggle = canAmend
+      ? h('label', { class: 'check amend-check', title: 'Change the message or add staged files to the last commit instead of making a new one' }, h('input', { type: 'checkbox', checked: Boolean(draft.amend), onChange: (event) => toggleAmend(event.target.checked) }), 'Amend last commit')
+      : null;
+    const undoButton = state.repository.head && !draft.amend ? button('', { small: true, kind: 'ghost', iconName: 'arrowLeft', title: 'Undo the last commit (its changes go back to Staged)', onClick: () => this.#app.git.undoLastCommit() }) : null;
 
     const targetPicker =
       targets.length > 1
@@ -489,7 +580,8 @@ export class ChangesView {
     const box = h(
       'div',
       { class: 'commit-box' },
-      h('div', { class: 'commit-head' }, h('span', { class: 'pane-title' }, 'Commit message'), targetPicker),
+      h('div', { class: 'commit-head' }, h('span', { class: 'pane-title' }, draft.amend ? 'Amend last commit' : 'Commit message'), draft.amend ? null : targetPicker, h('span', { class: 'commit-head-tools' }, amendToggle, undoButton)),
+      amendNote,
       h('div', { class: 'commit-line' }, typeButton, h('div', { class: 'scope-wrap', title: 'Scope: the part of the project this change is about' }, h('span', { class: 'scope-label' }, 'scope'), scopeInput, scopeToggle, scopeList)),
       h('div', { class: 'summary-wrap' }, summary, counter),
       tips,
@@ -499,8 +591,8 @@ export class ChangesView {
       commitButton,
       reason,
     );
-    if (targets.length === 0) {
-      for (const control of box.querySelectorAll('input, select, textarea, .type-picker, .scope-toggle')) control.disabled = true;
+    if (targets.length === 0 && !draft.amend) {
+      for (const control of box.querySelectorAll('input, select, textarea, .type-picker, .scope-toggle')) if (!control.closest('.commit-head-tools')) control.disabled = true;
     }
     sync();
     return box;

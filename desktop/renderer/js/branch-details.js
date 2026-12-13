@@ -124,7 +124,18 @@ export class BranchDetails {
           })
         : null,
     );
-    replace(this.#body, header, local ? this.#localFacts(details) : this.#remoteFacts(details), this.#people(details), this.#commits(details));
+    const current = app.state?.repository.branch;
+    const isCurrent = local ? details.current : false;
+    const after = () => this.#go(details.name);
+    const tools = h(
+      'div',
+      { class: 'detail-tools' },
+      current && !isCurrent ? button(`Merge into ${current}…`, { small: true, iconName: 'pull', onClick: async () => (await app.git.merge(details.name), after()) }) : null,
+      current && !isCurrent ? button(`Rebase ${current} onto it…`, { small: true, iconName: 'branch', onClick: async () => (await app.git.rebase(details.name), after()) }) : null,
+      button('Tag…', { small: true, iconName: 'tag', onClick: () => app.git.createTag(details.name, details.name) }),
+      local ? null : button('Delete on remote…', { small: true, kind: 'ghost danger', iconName: 'trash', onClick: async () => { await app.git.deleteRemoteBranch(details.name); if (!app.branches.remote.some((branch) => branch.name === details.name)) replace(this.#body, h('div', { class: 'empty-state small' }, icon('check'), h('strong', {}, `Deleted ${details.name} on the remote`))); } }),
+    );
+    replace(this.#body, header, tools, local ? this.#localFacts(details) : this.#remoteFacts(details), this.#people(details), this.#commits(details));
   }
 
   #upstreamTag(details) {

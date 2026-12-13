@@ -1,6 +1,6 @@
 import { button, h, icon, replace } from '../dom.js';
-import { fullDate, plural, timeAgo } from '../format.js';
-import { STATES, changeChips } from './group.js';
+import { plural } from '../format.js';
+import { STATES, repoCard } from '../repo-card.js';
 
 const SEGMENTS = ['attention', 'error', 'missing', 'sync', 'changes', 'clean'];
 
@@ -67,7 +67,7 @@ export class HomeView {
           ),
         ),
       ),
-      h('div', { class: 'toolbar-right' }, button('New group…', { iconName: 'apps', onClick: () => app.newGroup() }), button('Clone…', { iconName: 'fetch', onClick: () => app.command('clone') }), button('Open repository…', { kind: 'primary', iconName: 'folder', onClick: () => app.command('open') })),
+      h('div', { class: 'toolbar-right' }, button('New group…', { iconName: 'apps', onClick: () => app.newGroup() }), button('New repository…', { iconName: 'plus', onClick: () => app.command('init') }), button('Clone…', { iconName: 'fetch', onClick: () => app.command('clone') }), button('Open repository…', { kind: 'primary', iconName: 'folder', onClick: () => app.command('open') })),
     );
     if (nothing) {
       replace(
@@ -82,7 +82,7 @@ export class HomeView {
             icon('folder'),
             h('strong', {}, 'No repositories yet'),
             'Open a folder that contains a Git repository, or create a group for the repositories of one application.',
-            h('div', { class: 'toolbar-right' }, button('Open repository…', { kind: 'primary', iconName: 'folder', onClick: () => app.command('open') }), button('Clone a repository…', { iconName: 'fetch', onClick: () => app.command('clone') }), button('New group…', { iconName: 'apps', onClick: () => app.newGroup() })),
+            h('div', { class: 'toolbar-right' }, button('Open repository…', { kind: 'primary', iconName: 'folder', onClick: () => app.command('open') }), button('Clone a repository…', { iconName: 'fetch', onClick: () => app.command('clone') }), button('New repository…', { iconName: 'plus', onClick: () => app.command('init') }), button('New group…', { iconName: 'apps', onClick: () => app.newGroup() })),
           ),
         ),
       );
@@ -105,23 +105,36 @@ export class HomeView {
         { class: 'group-page home-page' },
         header,
         stats,
-        data.attention.length ? this.#section('Needs attention', 'alert', h('div', { class: 'card home-list' }, data.attention.map((item) => this.#attentionRow(item)))) : null,
+        data.attention.length ? this.#section('Needs attention', 'alert', data.attention.length, h('div', { class: 'repo-grid' }, data.attention.map((item) => this.#repoCard(item, { reasons: item.reasons })))) : null,
         this.#section(
           'Groups',
           'apps',
-          data.groups.length
-            ? h('div', { class: 'home-groups' }, data.groups.map((group) => this.#groupCard(group)))
-            : h('button', { type: 'button', class: 'home-create', onClick: () => app.newGroup() }, icon('plus'), h('div', {}, h('strong', {}, 'Create a group'), h('div', { class: 'sub' }, 'Collect the repositories of one application to see them together.'))),
+          data.groups.length,
+          h(
+            'div',
+            { class: 'home-groups' },
+            data.groups.map((group) => this.#groupCard(group)),
+            h('button', { type: 'button', class: 'home-create', onClick: () => app.newGroup() }, icon('plus'), h('div', {}, h('strong', {}, data.groups.length ? 'New group' : 'Create a group'), h('div', { class: 'sub' }, 'Collect the repositories of one application to see them together.'))),
+          ),
           data.groupsError ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, data.groupsError.message)) : null,
         ),
-        data.recent.length ? this.#section('Recent repositories', 'history', h('div', { class: 'card home-list' }, data.recent.map((item) => this.#repoRow(item)))) : null,
-        data.registered.length ? this.#section('Registered repositories', 'check', h('div', { class: 'card home-list' }, data.registered.map((item) => this.#repoRow(item, item.registration)))) : null,
+        data.recent.length ? this.#section('Recent repositories', 'history', data.recent.length, h('div', { class: 'repo-grid' }, data.recent.map((item) => this.#repoCard(item)))) : null,
+        data.registered.length ? this.#section('Registered repositories', 'check', data.registered.length, h('div', { class: 'repo-grid' }, data.registered.map((item) => this.#repoCard(item, { label: item.registration })))) : null,
       ),
     );
   }
 
-  #section(title, iconName, ...body) {
-    return h('section', { class: 'home-section' }, h('h3', { class: 'home-section-title' }, icon(iconName), title), ...body);
+  #section(title, iconName, count, ...body) {
+    return h('section', { class: 'home-section' }, h('h3', { class: 'home-section-title' }, icon(iconName), title, count ? h('span', { class: 'count-pill' }, count) : null), ...body);
+  }
+
+  #repoCard(item, options = {}) {
+    return repoCard(this.#app, item, {
+      ...options,
+      reveal: () => this.#app.call('repositories.reveal', { path: item.path }),
+      remove: { title: 'Remove from git-workflow…', run: () => this.#app.removeRepository(item.path) },
+      missingNote: 'The folder no longer exists. Remove it from git-workflow, or restore the folder.',
+    });
   }
 
   #groupCard(group) {
@@ -132,74 +145,44 @@ export class HomeView {
       summary.total ? SEGMENTS.filter((key) => summary[key]).map((key) => h('span', { class: `seg ${STATES[key].tone}`, style: `flex:${summary[key]}` })) : h('span', { class: 'seg empty', style: 'flex:1' }),
     );
     const issues = summary.attention + summary.error;
+    const repositories = group.repositories ?? [];
+    const shown = repositories.slice(0, 4);
     return h(
-      'button',
-      { type: 'button', class: 'home-group', onClick: () => this.#app.showGroup(group.name) },
-      h('div', { class: 'home-group-head' }, h('span', { class: 'group-mark small' }, icon('apps')), h('div', { class: 'repo-text' }, h('span', { class: 'repo-name' }, group.name), h('span', { class: 'sub' }, plural(summary.total, 'repository', 'repositories')))),
+      'div',
+      { class: 'home-group', role: 'button', tabindex: '0', title: `Open the ${group.name} group`, onClick: () => this.#app.showGroup(group.name), onKeydown: (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), this.#app.showGroup(group.name)) },
+      h(
+        'div',
+        { class: 'home-group-head' },
+        h('span', { class: 'group-mark small' }, icon('apps')),
+        h('div', { class: 'repo-text' }, h('span', { class: 'repo-name' }, group.name), h('span', { class: 'sub' }, plural(summary.total, 'repository', 'repositories'))),
+        issues ? h('span', { class: 'state-pill red' }, h('span', { class: 'dot' }), `${issues} need attention`) : summary.total && summary.clean === summary.total ? h('span', { class: 'state-pill green' }, h('span', { class: 'dot' }), 'All clean') : null,
+      ),
       bar,
+      shown.length
+        ? h(
+            'ul',
+            { class: 'home-group-repos' },
+            shown.map((item) => {
+              const state = STATES[item.state] ?? STATES.error;
+              return h(
+                'li',
+                { title: `${item.path}\n${state.label}` },
+                h('span', { class: `dot-mark ${state.tone}` }),
+                h('span', { class: 'grow' }, item.name),
+                item.branch ? h('span', { class: 'branch-name' }, item.branch) : null,
+              );
+            }),
+            repositories.length > shown.length ? h('li', { class: 'more' }, `+${repositories.length - shown.length} more`) : null,
+          )
+        : h('div', { class: 'home-group-empty' }, 'No repositories yet. Open the group to add some.'),
       h(
         'div',
         { class: 'repo-card-changes' },
-        summary.total === 0 ? h('span', { class: 'tag' }, 'Empty') : null,
-        issues ? h('span', { class: 'tag red' }, `${issues} need attention`) : null,
         summary.changes ? h('span', { class: 'tag amber' }, `${summary.changes} with changes`) : null,
         summary.sync ? h('span', { class: 'tag accent' }, `${summary.sync} out of sync`) : null,
         summary.missing ? h('span', { class: 'tag' }, `${summary.missing} missing`) : null,
-        summary.total && summary.clean === summary.total ? h('span', { class: 'tag green' }, 'All clean') : null,
       ),
     );
   }
 
-  #attentionRow(item) {
-    const state = STATES[item.state] ?? STATES.sync;
-    const tone = item.state === 'sync' ? 'accent' : state.tone === 'muted' ? '' : state.tone;
-    return h(
-      'div',
-      { class: 'list-row home-row' },
-      icon('repo', 'repo-icon'),
-      h('div', { class: 'list-main' }, h('div', { class: 'list-title' }, item.name), h('div', { class: 'list-meta' }, h('span', { class: 'home-path', title: item.path }, item.path))),
-      h('div', { class: 'home-reasons' }, item.reasons.map((reason) => h('span', { class: `tag ${tone}` }, reason))),
-      item.missing || item.error ? null : this.#openButton(item),
-      this.#removeButton(item),
-    );
-  }
-
-  #repoRow(item, registration) {
-    const state = STATES[item.state];
-    const current = item.path === this.#app.state?.repository.root;
-    return h(
-      'div',
-      {
-        class: `list-row home-row${current ? ' active' : ''}${item.missing ? ' missing' : ''}`,
-        title: item.missing ? 'The folder no longer exists' : current ? 'This repository is open' : 'Open this repository',
-        onClick: () => !item.missing && !current && this.#app.openRepository(item.path),
-      },
-      icon('repo', 'repo-icon'),
-      h(
-        'div',
-        { class: 'list-main' },
-        h('div', { class: 'list-title' }, item.name, current ? h('span', { class: 'tag accent', style: 'margin-left:8px' }, 'open') : null),
-        h(
-          'div',
-          { class: 'list-meta' },
-          item.branch ? h('span', { class: 'branch-name' }, icon('branch'), item.branch) : null,
-          item.lastCommit ? h('span', { title: fullDate(item.lastCommit.date) }, `${item.lastCommit.subject} · ${timeAgo(item.lastCommit.date)}`) : null,
-          registration ? h('span', { class: 'mono' }, registration) : null,
-          h('span', { class: 'home-path', title: item.path }, item.path),
-        ),
-      ),
-      item.changes ? h('div', { class: 'home-reasons' }, changeChips(item.changes)) : null,
-      h('span', { class: `state-pill ${state.tone}` }, h('span', { class: 'dot' }), state.label),
-      this.#removeButton(item),
-    );
-  }
-
-  #removeButton(item) {
-    return button('', { small: true, kind: 'ghost danger row-remove', iconName: 'trash', title: 'Remove from git-workflow…', onClick: (event) => (event.stopPropagation(), this.#app.removeRepository(item.path)) });
-  }
-
-  #openButton(item) {
-    const current = item.path === this.#app.state?.repository.root;
-    return button(current ? 'Opened' : 'Open', { small: true, kind: current ? '' : 'primary', disabled: current, onClick: (event) => (event.stopPropagation(), this.#app.openRepository(item.path)) });
-  }
 }

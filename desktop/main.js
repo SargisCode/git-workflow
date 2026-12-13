@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCloneSource, RepositoryCloner, repositoryName } from '../src/app/clone.js';
 import { GITHUB } from '../src/app/github.js';
+import { initRepository } from '../src/app/init.js';
 import { AuthController } from './auth.js';
 import { prepareEnvironment } from './environment.js';
 import { DesktopSession } from './session.js';
@@ -76,6 +77,18 @@ async function chooseRepository() {
   return desktop.open(result.filePaths[0]);
 }
 
+async function createRepository() {
+  const result = await dialog.showOpenDialog(window, {
+    title: 'Choose a folder for the new repository',
+    message: 'Pick an empty folder, or a project folder that is not under Git yet.',
+    buttonLabel: 'Create Repository',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  await initRepository({ dir: result.filePaths[0], env: process.env });
+  return desktop.open(result.filePaths[0]);
+}
+
 async function chooseGroupRepositories(group) {
   const result = await dialog.showOpenDialog(window, {
     title: `Add repositories to “${group}”`,
@@ -95,6 +108,12 @@ async function chooseGroupRepositories(group) {
   return { added, failed };
 }
 
+async function revealKnownRepository(dir) {
+  if (!(await desktop.isKnownRepository(dir))) throw new Error('That folder is not one of your repositories.');
+  shell.showItemInFolder(dir);
+  return true;
+}
+
 function revealGroupRepository(group, dir) {
   if (!desktop.groups.get(group).repositories.includes(dir)) throw new Error('That folder is not in the group.');
   shell.showItemInFolder(dir);
@@ -105,6 +124,7 @@ const APP_METHODS = {
   'session.summary': () => desktop.summary(),
   'session.open': (args) => desktop.open(args?.path),
   'session.choose': () => chooseRepository(),
+  'session.create': () => createRepository(),
   'session.close': () => {
     desktop.close();
     return desktop.summary();
@@ -122,6 +142,7 @@ const APP_METHODS = {
   'groups.removeRepository': (args) => desktop.groups.removeRepository(args?.group, args?.path),
   'groups.overview': (args) => desktop.groupOverview(args?.name),
   'groups.reveal': (args) => revealGroupRepository(args?.group, args?.path),
+  'repositories.reveal': (args) => revealKnownRepository(args?.path),
   'shell.reveal': () => {
     if (desktop.repository) shell.showItemInFolder(desktop.repository.root);
     return true;
@@ -263,6 +284,7 @@ function buildMenu() {
       label: 'File',
       submenu: [
         { label: 'Open Repository…', accelerator: 'CmdOrCtrl+O', click: () => send('open') },
+        { label: 'New Repository…', accelerator: 'CmdOrCtrl+Alt+O', click: () => send('init') },
         { label: 'Clone Repository…', accelerator: 'CmdOrCtrl+Shift+O', click: () => send('clone') },
         { label: 'Close Repository', accelerator: 'CmdOrCtrl+Shift+W', click: () => send('close') },
         { type: 'separator' },
@@ -304,6 +326,13 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'New Branch…', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('new-branch') },
         { label: 'Stash Changes…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('stash') },
+        { type: 'separator' },
+        { label: 'Undo Last Commit…', click: () => send('undo-commit') },
+        { label: 'Force Push…', click: () => send('force-push') },
+        { type: 'separator' },
+        { label: 'Tags…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tags') },
+        { label: 'New Tag…', click: () => send('new-tag') },
+        { label: 'Remotes…', click: () => send('remotes') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
       ],
@@ -372,6 +401,7 @@ async function runSmoke() {
     app.exit(1);
   }, 60000);
   await ready;
+  clearTimeout(timeout);
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const title = () => window.webContents.executeJavaScript("(document.getElementById('auth').hidden ? document.getElementById('view-title') : document.querySelector('#auth h1'))?.textContent ?? ''");
   const shot = async (name) => {
@@ -459,6 +489,50 @@ async function runSmoke() {
     await repo.git.run(['branch', '-D', 'feature/from-develop']);
     send('refresh');
     await wait(800);
+  }
+  if (desktop.repository) {
+    const repo = desktop.repository;
+    const js = (code) => window.webContents.executeJavaScript(code);
+    const clickText = (selector, text) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((node) => node.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`);
+    send('view:history');
+    await wait(1500);
+    await shot('history-actions');
+    await js("(() => { const select = document.querySelector('.history-ref'); const option = [...select.options].find((entry) => entry.value === 'develop'); if (option) { select.value = 'develop'; select.dispatchEvent(new Event('change', { bubbles: true })); } })()");
+    await wait(1500);
+    await shot('history-other-branch');
+    await js("document.querySelector('.history-ref').value = ''; document.querySelector('.history-ref').dispatchEvent(new Event('change', { bubbles: true }))");
+    await wait(1000);
+    send('tags');
+    await wait(1200);
+    await shot('tags-dialog');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('new-tag');
+    await wait(800);
+    await js("(() => { const input = document.querySelector('.dialog input[placeholder=\"v1.2.0\"]'); input.value = 'v9.9.9-smoke'; input.dispatchEvent(new Event('input', { bubbles: true })); const push = [...document.querySelectorAll('.dialog input[type=checkbox]')][0]; if (push) push.checked = false; })()");
+    await clickText('.dialog button', 'Create tag');
+    await wait(1500);
+    const tagged = (await repo.tags.list()).some((tag) => tag.name === 'v9.9.9-smoke');
+    console.log(`smoke: tag -> ${tagged ? 'created from the dialog' : 'NOT created'}`);
+    if (tagged) await repo.tags.delete('v9.9.9-smoke');
+    send('remotes');
+    await wait(1200);
+    await shot('remotes-dialog');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('view:changes');
+    await wait(1200);
+    await js("document.querySelector('.amend-check input')?.click()");
+    await wait(1500);
+    await shot('commit-amend');
+    await js("document.querySelector('.amend-check input')?.click()");
+    await wait(1000);
+    send('view:branches');
+    await wait(1500);
+    await js("(() => { const node = document.querySelector('.graph-canvas [data-branch=\"develop\"]'); node?.scrollIntoView({ block: 'center' }); node?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); })()");
+    await wait(500);
+    await shot('branch-menu-merge');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
   }
   const lineage = desktop.repository ? await desktop.repository.lineage.describe() : null;
   const branch = lineage?.nodes.toSorted((x, y) => y.aheadOfParent - x.aheadOfParent)[0]?.name;
@@ -548,7 +622,6 @@ async function runSmoke() {
   const refused = await window.webContents.executeJavaScript("window.gitWorkflow.invoke('state')");
   process.stdout.write(`smoke: locked state call -> ${refused.ok ? 'ALLOWED' : 'refused'}\n`);
   if (refused.ok) errors.push('a repository call succeeded while locked');
-  clearTimeout(timeout);
   process.stdout.write(`smoke: ok, ${errors.length} renderer error(s)\n${errors.join('\n')}\n`);
   app.exit(errors.length ? 1 : 0);
 }
@@ -556,7 +629,7 @@ async function runSmoke() {
 app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   protocol.handle('app', serveRenderer);
-  desktop = new DesktopSession({ env: process.env, dataDir: app.getPath('userData') });
+  desktop = new DesktopSession({ env: process.env, dataDir: app.getPath('userData'), trash: (file) => shell.trashItem(file) });
   cloner = new RepositoryCloner({ env: process.env });
   auth = new AuthController({
     dataDir: app.getPath('userData'),

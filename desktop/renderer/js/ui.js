@@ -52,6 +52,7 @@ export function dialog({ title, description, body, actions, wide = false, size =
       resolve(value);
     };
     const onKey = (event) => {
+      if ([...overlay().querySelectorAll('.backdrop')].at(-1) !== backdrop) return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         finish(null);

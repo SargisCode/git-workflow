@@ -8,9 +8,66 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "smoke": "electron . --smoke=.."
+    "smoke": "electron . --smoke=..",
+    "icon": "electron scripts/render-icon.mjs",
+    "stage": "node scripts/stage.mjs",
+    "pack": "node scripts/stage.mjs && electron-builder --dir",
+    "dist": "node scripts/stage.mjs && electron-builder",
+    "dist:mac": "node scripts/stage.mjs && electron-builder --mac",
+    "dist:win": "node scripts/stage.mjs && electron-builder --win",
+    "dist:linux": "node scripts/stage.mjs && electron-builder --linux"
   },
   "devDependencies": {
-    "electron": "45.7.0"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.gitworkflow.desktop",
+    "productName": "git-workflow",
+    "electronVersion": "45.7.0",
+    "directories": {
+      "app": "build/app",
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*"
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "target": [
+        "dmg"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "git-workflow ${version}"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development",
+      "maintainer": "git-workflow",
+      "synopsis": "Component-based Git workflow desktop app"
+    }
   }
 }

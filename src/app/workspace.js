@@ -2,9 +2,11 @@ import path from 'node:path';
 import { WorkflowRunner } from '../actions/runner.js';
 import { componentGroups } from '../actions/commit.js';
 import { mainDirectory } from '../config/repositories.js';
+import { GitOperations } from '../git/operations.js';
 import { describeChange, isStaged } from '../git/status.js';
 import { StagingStore } from '../staging/isolated.js';
-import { UsageError } from '../utils/errors.js';
+import { UsageError, WorkflowError } from '../utils/errors.js';
+import { parseCloneSource } from './clone.js';
 import { createMemoryLogger } from '../utils/logger.js';
 import { analyzeStaged, analyzeWorkingTree, isNestedRepository } from '../workflow/area-detector.js';
 import { suggestCommitType } from '../workflow/commit-suggester.js';
@@ -45,11 +47,13 @@ export class AppWorkspace {
   #repo;
   #services;
   #env;
+  #operations;
 
-  constructor({ repo, services, env }) {
+  constructor({ repo, services, env, trash = null }) {
     this.#repo = repo;
     this.#services = services;
     this.#env = env;
+    this.#operations = new GitOperations(repo, { trash });
   }
 
   get repo() {
@@ -298,6 +302,143 @@ export class AppWorkspace {
     const operation = this.#repo.operationInProgress();
     const summary = await this.#repo.conflicts.abort();
     return done(`Aborted the ${operation}. Everything is back as it was before.`, { summary });
+  }
+
+  async merge({ ref, noFastForward = false } = {}) {
+    return this.#mayConflict(async () => {
+      const result = await this.#operations.merge({ ref, noFastForward: Boolean(noFastForward) });
+      if (result.upToDate) return done(`Already up to date: "${ref}" has nothing new for this branch.`);
+      const output = `${result.stdout}\n${result.stderr}`;
+      return done(/Fast-forward/.test(output) ? `Fast-forwarded to "${ref}".` : `Merged "${ref}" into "${await this.#repo.currentBranch()}".`, { details: output.trim() });
+    }, 'Merge');
+  }
+
+  async rebase({ onto } = {}) {
+    return this.#mayConflict(async () => {
+      const result = await this.#operations.rebase({ onto });
+      const output = `${result.stdout}\n${result.stderr}`;
+      return done(/is up to date/i.test(output) ? `Already based on "${onto}".` : `Rebased "${await this.#repo.currentBranch()}" onto "${onto}".`, { details: output.trim(), rewritten: !/is up to date/i.test(output) });
+    }, 'Rebase');
+  }
+
+  async cherryPick({ sha } = {}) {
+    return this.#mayConflict(async () => {
+      await this.#operations.cherryPick({ sha });
+      return done(`Copied the commit onto "${(await this.#repo.currentBranch()) ?? 'HEAD'}".`);
+    }, 'Cherry-pick');
+  }
+
+  async revert({ sha } = {}) {
+    return this.#mayConflict(async () => {
+      await this.#operations.revert({ sha });
+      return done('Added a commit that undoes it.');
+    }, 'Revert');
+  }
+
+  async reset({ sha, mode = 'mixed' } = {}) {
+    await this.#operations.reset({ sha, mode });
+    const kept = { soft: 'Its changes are staged.', mixed: 'Its changes are kept as unstaged changes.', hard: 'The working tree now matches it exactly.' }[mode];
+    return done(`Reset "${(await this.#repo.currentBranch()) ?? 'HEAD'}" to ${String(sha).slice(0, 7)}. ${kept}`);
+  }
+
+  async lastCommit() {
+    return this.#operations.lastCommit();
+  }
+
+  async undoLastCommit({ sha = null } = {}) {
+    const last = await this.#operations.undoLastCommit({ sha: optionalText(sha, 'sha') ?? null });
+    return done(`Undid “${last.subject}”. Its changes are staged, ready to commit again.`, { undone: last });
+  }
+
+  async amend({ message = null } = {}) {
+    if (this.#isolated(await this.#services.loader.load(this.#repo))) {
+      throw new WorkflowError('Amending is not available with isolated staging.', { hint: 'Commit the component normally instead.' });
+    }
+    await this.#operations.amend({ message: message === null ? null : optionalText(message, 'message') ?? '' });
+    return done('Amended the last commit.');
+  }
+
+  async discard({ paths } = {}) {
+    const result = await this.#operations.discard({ paths: requirePaths(paths) });
+    const count = result.tracked.length + result.untracked.length;
+    const where = result.untracked.length && result.trashed ? ' New files were moved to the Trash.' : '';
+    return done(`Discarded the changes in ${count === 1 ? '1 file' : `${count} files`}.${where}`, result);
+  }
+
+  async forcePush() {
+    const target = await this.#operations.forcePush();
+    return done(`Force-pushed "${target.branch}" to ${target.remote}.`);
+  }
+
+  async deleteRemoteBranch({ name } = {}) {
+    const result = await this.#operations.deleteRemoteBranch({ name });
+    return done(`Deleted "${result.branch}" on ${result.remote}.`);
+  }
+
+  async tags() {
+    return { tags: await this.#repo.tags.list(), remotes: await this.#repo.remotes.list() };
+  }
+
+  async createTag({ name, target = 'HEAD', message = '' } = {}) {
+    await this.#repo.tags.create({ name, target: optionalText(target, 'target') ?? 'HEAD', message: optionalText(message, 'message') ?? '' });
+    return done(`Created tag "${name}".`);
+  }
+
+  async deleteTag({ name } = {}) {
+    await this.#repo.tags.delete(name);
+    return done(`Deleted tag "${name}" here. Copies already pushed stay on the remote.`);
+  }
+
+  async pushTag({ name = null, remote } = {}) {
+    await this.#repo.tags.push({ name: optionalText(name, 'name') ?? null, remote });
+    return done(name ? `Pushed tag "${name}" to ${remote}.` : `Pushed all tags to ${remote}.`);
+  }
+
+  async deleteRemoteTag({ name, remote } = {}) {
+    await this.#repo.tags.deleteRemote({ name, remote });
+    return done(`Deleted tag "${name}" on ${remote}.`);
+  }
+
+  async remotes() {
+    return this.#repo.remotes.details();
+  }
+
+  async addRemote({ name, url } = {}) {
+    await this.#repo.remotes.add(name, this.#remoteUrl(url));
+    return done(`Added remote "${name}".`);
+  }
+
+  async renameRemote({ from, to } = {}) {
+    await this.#repo.remotes.rename(from, to);
+    return done(`Renamed remote "${from}" to "${to}".`);
+  }
+
+  async removeRemote({ name } = {}) {
+    await this.#repo.remotes.remove(name);
+    return done(`Removed remote "${name}" and its remote branches from this repository.`);
+  }
+
+  async setRemoteUrl({ name, url } = {}) {
+    await this.#repo.remotes.setUrl(name, this.#remoteUrl(url));
+    return done(`Changed the address of "${name}".`);
+  }
+
+  #remoteUrl(url) {
+    return parseCloneSource(url).url;
+  }
+
+  async #mayConflict(task, label) {
+    const busy = this.#repo.operationInProgress();
+    try {
+      return await task();
+    } catch (error) {
+      if (busy) throw error;
+      const conflicts = await this.#repo.conflicts.summary();
+      if (conflicts.files.length) {
+        return { ok: false, code: 1, conflicts, lines: [{ level: 'warn', text: `${label} stopped: ${conflicts.files.length === 1 ? '1 file has' : `${conflicts.files.length} files have`} conflicts to resolve.` }] };
+      }
+      throw error;
+    }
   }
 
   #isolated(loaded) {

@@ -46,6 +46,27 @@ export const WORKSPACE_METHODS = Object.freeze([
   'resolveConflict',
   'continueOperation',
   'abortOperation',
+  'merge',
+  'rebase',
+  'cherryPick',
+  'revert',
+  'reset',
+  'lastCommit',
+  'undoLastCommit',
+  'amend',
+  'discard',
+  'forcePush',
+  'deleteRemoteBranch',
+  'tags',
+  'createTag',
+  'deleteTag',
+  'pushTag',
+  'deleteRemoteTag',
+  'remotes',
+  'addRemote',
+  'renameRemote',
+  'removeRemote',
+  'setRemoteUrl',
 ]);
 
 export class DesktopSession {
@@ -56,9 +77,11 @@ export class DesktopSession {
   #overview;
   #workspace = null;
   #queue = Promise.resolve();
+  #trash;
 
-  constructor({ env, dataDir }) {
+  constructor({ env, dataDir, trash = null }) {
     this.#env = env;
+    this.#trash = trash;
     this.#services = new WorkflowServices(env);
     this.#recentFile = path.join(dataDir, 'recent-repositories.json');
     this.#groups = new GroupStore({ home: this.#services.home, env });
@@ -82,6 +105,13 @@ export class DesktopSession {
     const registered = await this.#registered();
     const overview = await new HomeOverview({ overview: this.#overview }).describe({ groups, recent: this.recent(), registered });
     return { ...overview, groupsError: error, current: this.repository?.root ?? null };
+  }
+
+  async isKnownRepository(dir) {
+    if (typeof dir !== 'string' || !dir) return false;
+    if (this.recent().includes(dir)) return true;
+    if ((await this.#registered()).some((entry) => entry.path === dir)) return true;
+    return this.groupsSummary().groups.some((group) => group.repositories.includes(dir));
   }
 
   groupOverview(name) {
@@ -123,7 +153,7 @@ export class DesktopSession {
       }
       throw error;
     }
-    this.#workspace = new AppWorkspace({ repo, services: this.#services, env: this.#env });
+    this.#workspace = new AppWorkspace({ repo, services: this.#services, env: this.#env, trash: this.#trash });
     this.#remember(repo.root);
     return this.summary();
   }
