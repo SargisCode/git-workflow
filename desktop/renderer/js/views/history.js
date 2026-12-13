@@ -14,8 +14,8 @@ function refTags(refs) {
     });
 }
 
-function avatar(name, email) {
-  return h('span', { class: 'avatar', style: `background:${colorFor(email || name)}`, title: `${name} <${email}>` }, initials(name));
+function avatar(name, email, size = '') {
+  return h('span', { class: `avatar${size ? ` ${size}` : ''}`, style: `background:${colorFor(email || name)}`, title: `${name} <${email}>` }, initials(name));
 }
 
 export class HistoryView {
@@ -58,7 +58,7 @@ export class HistoryView {
       h(
         'div',
         { class: 'split-view' },
-        h('div', { class: 'pane' }, h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, 'Commits on'), picker), this.#list),
+        h('div', { class: 'pane history-list' }, h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, icon('history'), 'Timeline'), picker), this.#list),
         h('div', { class: 'pane diff-pane' }, this.#detail),
       ),
     );
@@ -92,18 +92,18 @@ export class HistoryView {
     }
     replace(
       this.#list,
-      this.#commits.map((commit) =>
+      this.#commits.map((commit, index) =>
         h(
           'div',
           {
-            class: `list-row${commit.sha === this.#selected?.sha ? ' active' : ''}`,
+            class: `list-row commit-row${commit.sha === this.#selected?.sha ? ' active' : ''}${index === 0 ? ' first' : ''}${index === this.#commits.length - 1 && !this.#more ? ' last' : ''}${commit.parents.length > 1 ? ' merge' : ''}${commit.refs.some((ref) => ref.kind === 'head') ? ' head' : ''}`,
             onClick: () => this.#select(commit.sha),
             onContextmenu: (event) => {
               event.preventDefault();
               this.#menu(event.currentTarget, commit);
             },
           },
-          avatar(commit.author, commit.email),
+          h('span', { class: 'timeline-node' }),
           h(
             'div',
             { class: 'list-main' },
@@ -111,8 +111,9 @@ export class HistoryView {
             h(
               'div',
               { class: 'list-meta' },
-              h('span', { class: 'sha' }, commit.short),
+              avatar(commit.author, commit.email, 'tiny'),
               h('span', {}, commit.author),
+              h('span', { class: 'sha' }, commit.short),
               h('span', { title: fullDate(commit.date) }, timeAgo(commit.date)),
               commit.parents.length > 1 ? h('span', { class: 'tag' }, 'merge') : null,
               this.#ref && commit.onCurrent ? h('span', { class: 'tag', title: `Already on ${this.#app.state.repository.branch ?? 'HEAD'}` }, 'on current') : null,
@@ -229,17 +230,26 @@ export class HistoryView {
       h(
         'div',
         { class: 'details' },
-        h('h2', {}, subject),
-        this.#actions(commit),
+        h(
+          'div',
+          { class: 'commit-hero' },
+          h('div', { class: 'commit-hero-refs' }, h('span', { class: 'tag mono' }, commit.sha.slice(0, 7)), h('span', { class: 'refs' }, refTags(commit.refs))),
+          h('h2', {}, subject),
+          h(
+            'div',
+            { class: 'commit-byline' },
+            avatar(commit.author, commit.email, 'large'),
+            h('div', { class: 'list-main' }, h('span', { class: 'list-title' }, commit.author), h('span', { class: 'list-meta' }, h('span', { title: fullDate(commit.date) }, `committed ${timeAgo(commit.date)}`), h('span', {}, fullDate(commit.date)))),
+          ),
+          this.#actions(commit),
+        ),
         rest.join('\n').trim() ? h('pre', { class: 'body' }, rest.join('\n').trim()) : null,
         h(
           'dl',
           { class: 'meta-grid' },
           h('dt', {}, 'Author'), h('dd', {}, `${commit.author} <${commit.email}>`),
-          h('dt', {}, 'Date'), h('dd', {}, fullDate(commit.date)),
           h('dt', {}, 'Commit'), h('dd', { class: 'mono' }, commit.sha),
           commit.parents.length ? [h('dt', {}, commit.parents.length > 1 ? 'Parents' : 'Parent'), h('dd', { class: 'mono' }, commit.parents.map((parent) => parent.slice(0, 10)).join('  '))] : null,
-          commit.refs.length ? [h('dt', {}, 'Refs'), h('dd', {}, h('span', { class: 'refs' }, refTags(commit.refs)))] : null,
         ),
         files,
         diffBox,

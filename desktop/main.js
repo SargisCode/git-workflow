@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, powerMonitor, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -18,6 +18,7 @@ const ORIGIN = 'app://git-workflow';
 const DEV = process.argv.includes('--dev');
 const SMOKE = process.argv.find((arg) => arg.startsWith('--smoke='))?.slice('--smoke='.length) ?? null;
 const SHOTS = process.argv.find((arg) => arg.startsWith('--screenshots='))?.slice('--screenshots='.length) ?? null;
+const THEME = process.argv.find((arg) => arg.startsWith('--theme='))?.slice('--theme='.length) ?? null;
 const OPEN = process.argv.find((arg) => arg.startsWith('--repo='))?.slice('--repo='.length) ?? null;
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
@@ -398,8 +399,8 @@ function createWindow() {
     show: false,
     title: 'git-workflow',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 16, y: 18 },
-    backgroundColor: '#14161b',
+    trafficLightPosition: { x: 20, y: 20 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c10' : '#e9ebf0',
     webPreferences: {
       preload: path.join(HERE, 'preload.cjs'),
       contextIsolation: true,
@@ -660,6 +661,7 @@ async function runSmoke() {
 }
 
 app.whenReady().then(async () => {
+  if (THEME === 'light' || THEME === 'dark') nativeTheme.themeSource = THEME;
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   protocol.handle('app', serveRenderer);
   desktop = new DesktopSession({ env: process.env, dataDir: app.getPath('userData'), trash: (file) => shell.trashItem(file) });

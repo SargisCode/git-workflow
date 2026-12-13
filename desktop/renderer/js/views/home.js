@@ -1,4 +1,4 @@
-import { button, h, icon, replace } from '../dom.js';
+import { h, icon, replace } from '../dom.js';
 import { plural } from '../format.js';
 import { STATES, repoCard } from '../repo-card.js';
 
@@ -49,25 +49,32 @@ export class HomeView {
     const app = this.#app;
     const name = app.account?.username;
     const nothing = !data.totals.repositories && !data.groups.length;
+    const today = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
+    const summaryLine = [plural(data.totals.repositories, 'repository', 'repositories'), plural(data.totals.groups, 'group'), data.totals.attention ? `${data.totals.attention} need attention` : 'nothing needs attention'].join(' · ');
+    const stat = (label, value, tone) => h('div', { class: `hero-stat ${tone}` }, h('span', { class: 'stat-value' }, value), h('span', { class: 'stat-label' }, label));
     const header = h(
       'div',
-      { class: 'group-header' },
-      h(
-        'div',
-        { class: 'group-title' },
-        h('span', { class: 'group-mark home-mark' }, icon('home')),
-        h(
-          'div',
-          {},
-          h('h2', {}, name ? `${greeting()}, ${name}` : 'Home'),
-          h(
+      { class: 'hero home-hero' },
+      h('div', { class: 'hero-text' }, h('span', { class: 'hero-eyebrow' }, today), h('h2', {}, name ? `${greeting()}, ${name}` : 'Welcome'), h('div', { class: 'sub' }, summaryLine)),
+      nothing
+        ? null
+        : h(
             'div',
-            { class: 'sub' },
-            [plural(data.totals.repositories, 'repository', 'repositories'), plural(data.totals.groups, 'group'), data.totals.attention ? `${data.totals.attention} need attention` : 'nothing needs attention'].join(' · '),
+            { class: 'hero-stats' },
+            stat('Repositories', data.totals.repositories, 'accent'),
+            stat('Groups', data.totals.groups, 'violet'),
+            stat('With changes', data.totals.changes, 'amber'),
+            stat('Need attention', data.totals.attention, data.totals.attention ? 'red' : 'green'),
           ),
-        ),
-      ),
-      h('div', { class: 'toolbar-right' }, button('New group…', { iconName: 'apps', onClick: () => app.newGroup() }), button('New repository…', { iconName: 'plus', onClick: () => app.command('init') }), button('Clone…', { iconName: 'fetch', onClick: () => app.command('clone') }), button('Open repository…', { kind: 'primary', iconName: 'folder', onClick: () => app.command('open') })),
+    );
+    const action = (iconName, title, detail, onClick, primary = false) => h('button', { type: 'button', class: `quick-action${primary ? ' primary' : ''}`, onClick }, icon(iconName), h('span', { class: 'quick-text' }, h('strong', {}, title), h('span', { class: 'sub' }, detail)));
+    const actions = h(
+      'div',
+      { class: 'quick-actions' },
+      action('folder', 'Open repository', 'A folder on this computer', () => app.command('open'), true),
+      action('fetch', 'Clone', 'From GitHub or any URL', () => app.command('clone')),
+      action('plus', 'New repository', 'Start from an empty folder', () => app.command('init')),
+      action('apps', 'New group', 'Repositories of one app', () => app.newGroup()),
     );
     if (nothing) {
       replace(
@@ -76,35 +83,19 @@ export class HomeView {
           'div',
           { class: 'group-page' },
           header,
-          h(
-            'div',
-            { class: 'empty-state home-empty' },
-            icon('folder'),
-            h('strong', {}, 'No repositories yet'),
-            'Open a folder that contains a Git repository, or create a group for the repositories of one application.',
-            h('div', { class: 'toolbar-right' }, button('Open repository…', { kind: 'primary', iconName: 'folder', onClick: () => app.command('open') }), button('Clone a repository…', { iconName: 'fetch', onClick: () => app.command('clone') }), button('New repository…', { iconName: 'plus', onClick: () => app.command('init') }), button('New group…', { iconName: 'apps', onClick: () => app.newGroup() })),
-          ),
+          actions,
+          h('div', { class: 'empty-state home-empty' }, icon('folder'), h('strong', {}, 'No repositories yet'), 'Open a folder that contains a Git repository, or create a group for the repositories of one application.'),
         ),
       );
       return;
     }
-    const stats = h(
-      'div',
-      { class: 'group-stats' },
-      [
-        ['Repositories', data.totals.repositories, 'accent'],
-        ['Groups', data.totals.groups, 'violet'],
-        ['With changes', data.totals.changes, 'amber'],
-        ['Need attention', data.totals.attention, data.totals.attention ? 'red' : 'green'],
-      ].map(([label, value, tone]) => h('div', { class: `stat ${tone}` }, h('span', { class: 'stat-value' }, value), h('span', { class: 'stat-label' }, label))),
-    );
     replace(
       root,
       h(
         'div',
         { class: 'group-page home-page' },
         header,
-        stats,
+        actions,
         data.attention.length ? this.#section('Needs attention', 'alert', data.attention.length, h('div', { class: 'repo-grid' }, data.attention.map((item) => this.#repoCard(item, { reasons: item.reasons })))) : null,
         this.#section(
           'Groups',

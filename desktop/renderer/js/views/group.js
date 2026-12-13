@@ -1,5 +1,5 @@
 import { button, h, icon, replace } from '../dom.js';
-import { plural } from '../format.js';
+import { colorFor, initials, plural } from '../format.js';
 import { STATES, changeChips, repoCard } from '../repo-card.js';
 
 export { STATES, changeChips };
@@ -56,8 +56,8 @@ export class GroupView {
 
     const header = h(
       'div',
-      { class: 'group-header' },
-      h('div', { class: 'group-title' }, h('span', { class: 'group-mark' }, icon('apps')), h('div', {}, h('h2', {}, overview.name), h('div', { class: 'sub' }, subtitle))),
+      { class: 'hero group-hero' },
+      h('div', { class: 'group-title' }, h('span', { class: 'group-mark monogram', style: `--tile:${colorFor(overview.name)}` }, initials(overview.name)), h('div', { class: 'hero-text' }, h('span', { class: 'hero-eyebrow' }, 'Group'), h('h2', {}, overview.name), h('div', { class: 'sub' }, subtitle))),
       h(
         'div',
         { class: 'toolbar-right' },
@@ -82,9 +82,9 @@ export class GroupView {
     const stats = overview.repositories.length
       ? h(
           'div',
-          { class: 'group-stats' },
+          { class: 'hero-stats group-strip' },
           ['clean', 'changes', 'sync', 'attention', 'missing'].map((key) =>
-            h('div', { class: `stat ${STATES[key].tone}` }, h('span', { class: 'stat-value' }, key === 'attention' ? summary.attention + summary.error : summary[key]), h('span', { class: 'stat-label' }, STATES[key].label)),
+            h('div', { class: `hero-stat ${STATES[key].tone}` }, h('span', { class: 'stat-value' }, key === 'attention' ? summary.attention + summary.error : summary[key]), h('span', { class: 'stat-label' }, STATES[key].label)),
           ),
         )
       : null;

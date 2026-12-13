@@ -85,6 +85,21 @@ export class AuthScreen {
         h('div', { class: 'auth-drag' }),
         h(
           'div',
+          { class: 'auth-showcase', 'aria-hidden': 'true' },
+          h('div', { class: 'auth-brand' }, icon('logo', 'logo'), h('span', {}, 'git-workflow')),
+          h('div', { class: 'showcase-copy' }, h('h2', {}, 'Every repository, one calm workspace.'), h('p', {}, 'Commit with conventional messages, see how branches relate, and keep the repositories of an application side by side.')),
+          h(
+            'ul',
+            { class: 'showcase-points' },
+            [
+              ['branch', 'A branch graph that shows where work came from'],
+              ['apps', 'Groups for the frontend, API and admin of one app'],
+              ['lock', 'Locked behind a password on this computer'],
+            ].map(([name, text]) => h('li', {}, icon(name), h('span', {}, text))),
+          ),
+        ),
+        h(
+          'div',
           { class: 'auth-card' },
           h('div', { class: 'auth-brand' }, icon('logo', 'logo'), h('span', {}, 'git-workflow')),
           h('h1', {}, title),

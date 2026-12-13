@@ -66,15 +66,9 @@ export class ChangesView {
 
     this.#diffHead = h('div', { class: 'diff-head' });
     this.#diffBody = h('div', { class: 'pane-body' });
-    const left = h(
-      'div',
-      { class: 'pane changes-left' },
-      this.#unstagedSection(unstaged),
-      this.#stagedSection(state),
-      this.#commitBox(state),
-    );
-    const right = h('div', { class: 'pane diff-pane' }, h('div', { class: 'pane-head' }, this.#diffHead), this.#diffBody);
-    replace(root, h('div', { class: 'split-view' }, left, right));
+    const left = h('div', { class: 'pane changes-left' }, this.#unstagedSection(unstaged), this.#stagedSection(state));
+    const right = h('div', { class: 'pane diff-pane changes-right' }, h('div', { class: 'pane-head diff-bar' }, this.#diffHead), this.#diffBody, this.#commitBox(state));
+    replace(root, h('div', { class: 'split-view changes-layout' }, left, right));
     this.#loadDiff();
   }
 
@@ -102,16 +96,20 @@ export class ChangesView {
     const selection = this.#selection;
     const token = ++this.#diffToken;
     if (!selection) {
-      replace(this.#diffHead, h('span', { class: 'pane-title' }, 'Diff'));
+      replace(this.#diffHead, h('span', { class: 'pane-title muted' }, 'No file selected'));
       replace(
         this.#diffBody,
-        h('div', { class: 'empty-state' }, icon('changes'), h('strong', {}, 'Select a file'), 'Its changes will appear here.'),
+        h('div', { class: 'empty-state' }, icon('changes'), h('strong', {}, 'Pick a file to review'), 'Its changes appear here. Click the circle next to a file to stage it.'),
       );
       return;
     }
-    const label = selection.kind === 'area' ? `Staging area · ${selection.area}` : selection.path;
     const tag = selection.kind === 'worktree' ? h('span', { class: 'tag amber' }, 'unstaged') : h('span', { class: 'tag green' }, 'staged');
-    replace(this.#diffHead, h('span', { class: 'pane-title diff-path' }, label), tag);
+    const slash = selection.path ? selection.path.lastIndexOf('/') : -1;
+    const label =
+      selection.kind === 'area'
+        ? h('span', { class: 'pane-title diff-path' }, `Staging area · ${selection.area}`)
+        : h('span', { class: 'pane-title diff-path', title: selection.path }, slash >= 0 ? h('span', { class: 'diff-dir' }, selection.path.slice(0, slash + 1)) : null, h('span', { class: 'diff-base' }, selection.path.slice(slash + 1)));
+    replace(this.#diffHead, label, tag);
     try {
       const result = await this.#app.call('diff', selection);
       if (token !== this.#diffToken) return;
@@ -144,6 +142,9 @@ export class ChangesView {
               onDblclick: () => !file.nested && !file.conflicted && this.#stage([file.path]),
               title: file.conflicted ? 'Conflict: click to resolve' : undefined,
             },
+            file.nested || file.conflicted
+              ? h('span', { class: 'stage-toggle placeholder' })
+              : h('button', { type: 'button', class: 'stage-toggle', title: 'Stage this file', onClick: (event) => (event.stopPropagation(), this.#stage([file.path])) }, icon('plus')),
             unstagedChip(file),
             fileLabel(file.path),
             file.conflicted ? h('span', { class: 'tag red' }, 'conflict') : null,
@@ -155,10 +156,7 @@ export class ChangesView {
                 ? null
                 : file.conflicted
                   ? button('Resolve…', { small: true, kind: 'primary', onClick: (event) => (event.stopPropagation(), this.#app.resolveConflict(file.path)) })
-                  : [
-                      button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: file.kind === 'untracked' ? 'Move this new file to the Trash' : 'Discard these changes', onClick: (event) => (event.stopPropagation(), this.#app.git.discard([this.#discardable(file)])) }),
-                      button('Stage', { small: true, onClick: (event) => (event.stopPropagation(), this.#stage([file.path])) }),
-                    ],
+                  : button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: file.kind === 'untracked' ? 'Move this new file to the Trash' : 'Discard these changes', onClick: (event) => (event.stopPropagation(), this.#app.git.discard([this.#discardable(file)])) }),
             ),
           ),
         );
@@ -170,7 +168,7 @@ export class ChangesView {
       h(
         'div',
         { class: 'pane-head' },
-        h('span', { class: 'pane-title' }, 'Changes', h('span', { class: 'badge' }, files.length)),
+        h('span', { class: 'pane-title' }, h('span', { class: 'section-dot amber' }), 'Unstaged', h('span', { class: 'badge' }, files.length)),
         h(
           'span',
           { class: 'pane-actions' },
@@ -220,17 +218,10 @@ export class ChangesView {
                 dataset: { key },
                 onClick: () => this.#select({ kind: 'area', area: area.name }),
               },
+              h('button', { type: 'button', class: 'stage-toggle on', title: 'Unstage this file', onClick: (event) => (event.stopPropagation(), this.#unstage({ area: area.name, paths: [file.path] })) }, icon('check')),
               chip(statusLetter(file.status), file.status),
               fileLabel(file.path),
               area.conflicts.includes(file.path) ? h('span', { class: 'tag amber' }, 'also changed') : null,
-              h(
-                'span',
-                { class: 'row-actions' },
-                button('Unstage', {
-                  small: true,
-                  onClick: (event) => (event.stopPropagation(), this.#unstage({ area: area.name, paths: [file.path] })),
-                }),
-              ),
             ),
           );
         }
@@ -249,14 +240,10 @@ export class ChangesView {
               onClick: () => this.#select({ kind: 'staged', path: file.path }),
               onDblclick: () => this.#unstage({ paths: [file.path] }),
             },
+            h('button', { type: 'button', class: 'stage-toggle on', title: 'Unstage this file', onClick: (event) => (event.stopPropagation(), this.#unstage({ paths: [file.path] })) }, icon('check')),
             chip(statusLetter(file.status), file.status),
             fileLabel(file.path),
             byPath.has(file.path) ? h('span', { class: 'tag accent' }, byPath.get(file.path)) : null,
-            h(
-              'span',
-              { class: 'row-actions' },
-              button('Unstage', { small: true, onClick: (event) => (event.stopPropagation(), this.#unstage({ paths: [file.path] })) }),
-            ),
           ),
         );
       }
@@ -278,11 +265,11 @@ export class ChangesView {
         : null;
     return h(
       'section',
-      { class: 'changes-section' },
+      { class: 'changes-section staged-section' },
       h(
         'div',
         { class: 'pane-head' },
-        h('span', { class: 'pane-title' }, isolated ? 'Staging areas' : 'Staged', h('span', { class: 'badge' }, total)),
+        h('span', { class: 'pane-title' }, h('span', { class: 'section-dot green' }), isolated ? 'Staging areas' : 'Staged', h('span', { class: 'badge' }, total)),
         unstageAll,
       ),
       body,
@@ -580,16 +567,13 @@ export class ChangesView {
     const box = h(
       'div',
       { class: 'commit-box' },
-      h('div', { class: 'commit-head' }, h('span', { class: 'pane-title' }, draft.amend ? 'Amend last commit' : 'Commit message'), draft.amend ? null : targetPicker, h('span', { class: 'commit-head-tools' }, amendToggle, undoButton)),
+      h('div', { class: 'commit-head' }, icon(draft.amend ? 'edit' : 'sparkle', 'commit-head-icon'), h('span', { class: 'pane-title' }, draft.amend ? 'Amend last commit' : `Commit to ${branch}`), draft.amend ? null : targetPicker, h('span', { class: 'commit-head-tools' }, amendToggle, undoButton)),
       amendNote,
-      h('div', { class: 'commit-line' }, typeButton, h('div', { class: 'scope-wrap', title: 'Scope: the part of the project this change is about' }, h('span', { class: 'scope-label' }, 'scope'), scopeInput, scopeToggle, scopeList)),
-      h('div', { class: 'summary-wrap' }, summary, counter),
+      h('div', { class: 'commit-line' }, typeButton, h('div', { class: 'scope-wrap', title: 'Scope: the part of the project this change is about' }, h('span', { class: 'scope-label' }, 'scope'), scopeInput, scopeToggle, scopeList), h('div', { class: 'summary-wrap' }, summary, counter)),
       tips,
       preview,
-      detailsToggle,
       detailsBody,
-      commitButton,
-      reason,
+      h('div', { class: 'commit-foot' }, detailsToggle, reason, commitButton),
     );
     if (targets.length === 0 && !draft.amend) {
       for (const control of box.querySelectorAll('input, select, textarea, .type-picker, .scope-toggle')) if (!control.closest('.commit-head-tools')) control.disabled = true;
