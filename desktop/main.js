@@ -236,9 +236,20 @@ async function cloneRepository(args) {
   return { cloned: result, summary: await desktop.serialized(() => desktop.open(result.path)) };
 }
 
+async function chooseWorktreeParent(current) {
+  const result = await dialog.showOpenDialog(window, {
+    title: 'Choose where to put the worktree',
+    buttonLabel: 'Choose',
+    defaultPath: typeof current === 'string' && path.isAbsolute(current) ? current : undefined,
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  return result.canceled ? null : result.filePaths[0] ?? null;
+}
+
 const CLONE_METHODS = {
   'clone.defaults': () => ({ parent: defaultCloneParent() }),
   'clone.chooseFolder': (args) => chooseCloneParent(args?.current),
+  'worktree.chooseFolder': (args) => chooseWorktreeParent(args?.current),
   'clone.preview': (args) => clonePreview(args?.url),
   'clone.start': (args) => cloneRepository(args),
   'clone.status': () => cloner.status,
@@ -378,6 +389,7 @@ function buildMenu() {
         { label: 'Remotes…', click: () => send('remotes') },
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Clean Untracked Files…', click: () => send('clean') },
+        { label: 'Worktrees…', click: () => send('worktrees') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
       ],
@@ -595,6 +607,26 @@ async function runSmoke() {
     await shot('clean-dialog');
     const cleanState = await js("({ rows: document.querySelectorAll('.clean-row').length, locked: document.querySelectorAll('.clean-row.locked').length, files: document.querySelectorAll('.clean-file').length, title: document.querySelector('.dialog h2')?.textContent ?? '' })");
     console.log(`smoke: clean -> ${cleanState.title === 'Clean untracked files' ? `${cleanState.rows} items, ${cleanState.locked} left alone, ${cleanState.files} files listed in a folder` : cleanState.title || 'NOT shown'}`);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('worktrees');
+    await wait(1500);
+    await shot('worktrees-dialog');
+    const worktreeRows = await js("document.querySelectorAll('.worktree-row').length");
+    await js("document.querySelector('.worktree-row button.danger')?.click()");
+    await wait(1500);
+    await shot('worktree-remove');
+    const removeState = await js("({ title: [...document.querySelectorAll('.dialog h2')].at(-1)?.textContent ?? '', methods: [...document.querySelectorAll('input[name=\"worktree-remove\"]')].length, changes: document.querySelectorAll('.worktree-changes .file-row').length })");
+    console.log(`smoke: worktrees -> ${worktreeRows} listed; remove ${removeState.title.startsWith('Remove the worktree') ? `previewed with ${removeState.changes} changes and ${removeState.methods} ways to remove` : `NOT shown (${removeState.title})`}`);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    await js("[...document.querySelectorAll('.dialog-foot button')].find((node) => node.textContent.startsWith('New worktree'))?.click()");
+    await wait(1200);
+    await shot('worktree-new');
+    const newState = await js("({ title: [...document.querySelectorAll('.dialog h2')].at(-1)?.textContent ?? '', where: document.querySelector('.dialog .field-note.mono')?.textContent ?? '' })");
+    console.log(`smoke: new worktree -> ${newState.title === 'New worktree' ? newState.where : `NOT shown (${newState.title})`}`);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
     await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     await wait(300);
     send('view:history');

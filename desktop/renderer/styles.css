@@ -596,6 +596,15 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; c
 .restore-targets .choice-card { flex: 1; }
 .restore-lost { margin: 6px 0 0; padding-left: 18px; }
 .restore-diff { max-height: 34vh; overflow: auto; }
+.check-row { display: flex; align-items: center; gap: 8px; }
+.input-row { display: flex; align-items: center; gap: 8px; }
+.input-row input { flex: 1; min-width: 0; }
+.choice-card.danger.selected { border-color: var(--red); background: var(--red-soft); }
+.worktree-list { max-height: 50vh; overflow: auto; }
+.worktree-row .list-title { display: flex; align-items: center; gap: 8px; }
+.worktree-changes { max-height: 26vh; overflow: auto; }
+.worktree-changes .file-row { gap: 8px; cursor: default; }
+.worktree-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .choice-card .list-main { gap: 2px; }
 .choice-list { display: flex; flex-direction: column; gap: 8px; }
 .commit-mini { display: flex; gap: 8px; font-size: 12px; padding: 3px 0; color: var(--text-muted); }
@@ -1231,3 +1240,4 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
   .main { box-shadow: 0 1px 2px rgba(20, 24, 40, 0.05), 0 12px 32px rgba(20, 24, 40, 0.08); }
   .app { background: var(--window); }
 }
+.choice-card .list-meta { white-space: normal; overflow: visible; text-overflow: clip; }

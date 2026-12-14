@@ -422,6 +422,34 @@ export class AppWorkspace {
     return done(`Restored ${result.restored.length === 1 ? '1 file' : `${result.restored.length} files`} ${where}.`, result);
   }
 
+  async worktrees() {
+    return { worktrees: await this.#repo.worktrees.list() };
+  }
+
+  async createWorktree({ path: folder, mode, branch, base } = {}) {
+    const created = await this.#repo.worktrees.create({ path: folder, mode, branch, base });
+    return done(`Created a worktree at ${created.path}.`, { worktree: created });
+  }
+
+  async worktreeRemovePreview({ path: folder } = {}) {
+    return { ...(await this.#repo.worktrees.removePreview({ path: folder })), trash: Boolean(this.#trash) };
+  }
+
+  async removeWorktree({ path: folder, method, fingerprint } = {}) {
+    const result = await this.#repo.worktrees.remove({ path: folder, method, fingerprint, trash: this.#trash });
+    const how = { trash: ' Its folder is in the Trash.', stash: result.stash ? ' Its changes were stashed first.' : '', remove: '', force: '' }[result.method];
+    return done(`Removed the worktree at ${result.path}.${how}`, result);
+  }
+
+  async worktreePrunePreview() {
+    return this.#repo.worktrees.prunePreview();
+  }
+
+  async pruneWorktrees() {
+    const result = await this.#repo.worktrees.prune();
+    return done(result.pruned.length ? `Forgot ${result.pruned.length === 1 ? '1 stale worktree' : `${result.pruned.length} stale worktrees`}.` : 'There were no stale worktrees.', result);
+  }
+
   async forcePush() {
     const target = await this.#operations.forcePush();
     return done(`Force-pushed "${target.branch}" to ${target.remote}.`);
