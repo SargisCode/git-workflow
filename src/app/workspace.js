@@ -234,6 +234,10 @@ export class AppWorkspace {
     return this.#run('commit', options);
   }
 
+  async scanSecrets({ area = null, paths = null } = {}) {
+    return this.#repo.secrets.scan({ area: optionalText(area, 'area') ?? null, paths: paths === null || paths === undefined ? null : requirePaths(paths) });
+  }
+
   async push(request) {
     const options = { yes: true };
     const area = optionalText(request.area, 'area');
