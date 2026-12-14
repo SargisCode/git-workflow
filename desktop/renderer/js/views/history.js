@@ -165,11 +165,13 @@ export class HistoryView {
     const alreadyHere = viewingOther && listed?.onCurrent;
     const isHead = !viewingOther && this.#commits[0]?.sha === commit.sha;
     const branch = this.#app.state.repository.branch ?? 'HEAD';
+    const file = this.#selected?.sha === commit.sha ? this.#file : null;
     return [
       viewingOther && !alreadyHere ? { icon: 'plus', label: `Cherry-pick onto ${branch}`, title: `Copy this commit onto ${branch}`, run: () => git.cherryPick(target), primary: true } : null,
       isHead ? { icon: 'arrowLeft', label: 'Undo commit', title: 'Remove this commit and keep its changes staged', run: () => git.undoLastCommit() } : null,
       { icon: 'refresh', label: 'Revert', title: 'Add a new commit that undoes this one', run: () => git.revert(target) },
       viewingOther || isHead ? null : { icon: 'history', label: 'Reset to here…', title: `Move ${branch} back to this commit`, run: () => git.reset(target) },
+      { icon: 'history', label: file ? 'Restore this file…' : 'Restore files…', title: 'Make files in your working tree or staging area match this commit', run: () => this.#app.restorer.open(commit, file) },
       { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha, commit: { sha: commit.sha, short: target.short, subject: target.subject, date: commit.date ?? null } }) },
       { icon: 'tag', label: 'Tag…', title: 'Give this commit a name such as a version number', run: () => git.createTag(commit.sha, `${target.short} “${target.subject}”`) },
     ].filter(Boolean);
