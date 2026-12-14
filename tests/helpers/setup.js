@@ -1,4 +1,5 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll } from 'vitest';
@@ -35,4 +36,14 @@ Object.assign(process.env, {
   LC_ALL: 'C',
 });
 
-afterAll(() => rmSync(home, { recursive: true, force: true }));
+function stopGpg() {
+  if (!existsSync(path.join(home, '.gnupg'))) return;
+  try {
+    execFileSync('gpgconf', ['--kill', 'all'], { stdio: 'ignore', timeout: 10000, windowsHide: true });
+  } catch {}
+}
+
+afterAll(() => {
+  stopGpg();
+  rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+});
