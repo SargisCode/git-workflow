@@ -16,9 +16,10 @@ applications they make up.
   all your groups and repositories; no repository has to be opened first. A linked GitHub
   account lets fetch, pull and push sign in without prompts.
 
-**Nothing lives inside your repositories.** Configuration and saved state are in
-`~/.git-workflow/`. Repositories get no files, no hooks and no Git configuration. The app
-never skips hooks (`--no-verify`), and it only resets, amends, rebases or force-pushes
+**Nothing changes in your repositories unless you ask.** The app's own configuration and
+saved state are in `~/.git-workflow/`. It changes a repository's files, Git configuration
+or hooks only through an action you choose and confirm, one action at a time, and never
+on its own. The app never skips hooks (`--no-verify`), and it only resets, amends, rebases or force-pushes
 (with `--force-with-lease`) when you choose that command and confirm it. When Git's state
 is ambiguous it asks; it never guesses.
 
@@ -39,7 +40,8 @@ is ambiguous it asks; it never guesses.
 
 ## 1. Requirements
 
-- macOS or Linux
+- macOS, Linux or Windows (see [Platform support](#platform-support) for what is verified
+  on each)
 - Git 2.31 or newer
 - Node.js 24 or newer and npm, to install and start the app (Electron brings its own
   runtime)
@@ -459,8 +461,9 @@ so backticks, `$()`, quotes and lines starting with `#` arrive literally.
 - **Only a trusted Git binary is run.** Git is resolved to an absolute path; relative
   `PATH` entries such as `.` are skipped, so a `git` file inside a cloned repository is
   never run.
-- **Your configuration is not changed.** The app writes no Git config and installs no
-  hooks. Repository hooks and commit signing are run by Git as usual.
+- **Your configuration is changed only when you ask.** The app writes Git configuration,
+  hooks or repository files only from an action you choose and confirm, and never
+  silently. Repository hooks and commit signing are run by Git as usual.
 - **History is only rewritten when you ask:** reset, amend, undo last commit and rebase
   run only from their own commands, after a confirmation that says when the commits are
   already pushed. A hard reset asks twice. Push never uses `--force`. Force push is a
@@ -510,8 +513,7 @@ output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `s
   out of git-workflow and protects the GitHub token, but repositories and
   `~/.git-workflow` remain ordinary files. Use FileVault or disk encryption for those.
 - **One account per user of the computer.**
-- **Process-tree cancellation is tested on macOS.** The Windows path (`taskkill`) and
-  Linux are implemented but not yet verified on those systems.
+- **Platform support** is described in [Platform support](#platform-support).
 - **No password prompts.** Fetch, pull and push need an SSH agent or a credential helper.
 - **No hunk selection.** Files are staged whole; use `git add -p` in a terminal to stage
   parts of a file.
@@ -529,6 +531,20 @@ output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `s
   the other.
 - **Component push** publishes every unpushed commit before the chosen one, including
   merge commits.
+
+### Platform support
+
+CI runs the automated tests (unit and integration, including process-tree cancellation)
+on Ubuntu, Windows and macOS for every push and pull request
+(`.github/workflows/ci.yml`). Only what those tests exercise counts as verified:
+
+| Area | macOS | Linux | Windows |
+|---|---|---|---|
+| Git services, workflow actions, engine (automated tests) | verified by CI | verified by CI | verified by CI |
+| Desktop app (window, menus, Trash, Touch ID, installers) | checked by hand | not verified | not verified |
+
+On Windows, Git hooks, `ext::` remotes and the GitHub credential helper run through the
+`sh` that Git for Windows installs.
 
 ## 10. Upgrading from the command-line version
 

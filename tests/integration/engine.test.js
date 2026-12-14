@@ -12,15 +12,18 @@ import { cleanupTemp, createRepo, tempDir } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
 
-const posix = process.platform !== 'win32';
+const windows = process.platform === 'win32';
+const SLOW_SECONDS = windows ? 5 : 2;
+const STOP_WITHIN_MS = windows ? 4000 : 1800;
+const AFTER_SLOW_MS = SLOW_SECONDS * 1000 + 300;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function slowAlias(marker, seconds = 2) {
-  return ['-c', `alias.slow=!sleep ${seconds}; touch '${marker}'`, 'slow'];
+function slowAlias(marker, seconds = SLOW_SECONDS) {
+  return ['-c', `alias.slow=!sleep ${seconds}; touch '${marker.replaceAll('\\', '/')}'`, 'slow'];
 }
 
 describe('GitClient cancellation and timeouts', () => {
-  it.runIf(posix)('stops Git and every process it started when cancelled', async () => {
+  it('stops Git and every process it started when cancelled', async () => {
     const repo = createRepo();
     const marker = path.join(tempDir(), 'finished');
     const controller = new AbortController();
@@ -29,16 +32,16 @@ describe('GitClient cancellation and timeouts', () => {
     const running = client.run(slowAlias(marker), { signal: controller.signal });
     setTimeout(() => controller.abort(), 200);
     await expect(running).rejects.toBeInstanceOf(OperationCancelledError);
-    expect(Date.now() - started).toBeLessThan(1800);
-    await wait(2300);
+    expect(Date.now() - started).toBeLessThan(STOP_WITHIN_MS);
+    await wait(AFTER_SLOW_MS);
     expect(existsSync(marker)).toBe(false);
   });
 
-  it.runIf(posix)('stops Git when a timeout runs out', async () => {
+  it('stops Git when a timeout runs out', async () => {
     const repo = createRepo();
     const marker = path.join(tempDir(), 'finished');
     await expect(new GitClient({ cwd: repo.dir }).run(slowAlias(marker), { timeout: 200 })).rejects.toBeInstanceOf(OperationTimeoutError);
-    await wait(2300);
+    await wait(AFTER_SLOW_MS);
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -125,7 +128,7 @@ describe('ExecutionEngine', () => {
     await expect(engine.run({ repo: handle, type: 'reset', mode: Mode.DESTRUCTIVE, expect: { head: repo.head() } }, async () => 'ok')).resolves.toBe('ok');
   });
 
-  it.runIf(posix)('cancels the Git commands of a running operation', async () => {
+  it('cancels the Git commands of a running operation', async () => {
     const { repo, handle } = await open();
     const engine = new ExecutionEngine();
     const marker = path.join(tempDir(), 'finished');
@@ -134,7 +137,7 @@ describe('ExecutionEngine', () => {
     const [entry] = engine.operations.history();
     expect(entry).toMatchObject({ type: 'fetch', status: 'cancelled', cancelled: true });
     expect(entry.commands[0]).toMatchObject({ stopped: 'OperationCancelledError' });
-    await wait(2300);
+    await wait(AFTER_SLOW_MS);
     expect(existsSync(marker)).toBe(false);
   });
 });

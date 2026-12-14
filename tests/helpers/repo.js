@@ -36,7 +36,7 @@ export function cleanupTemp() {
 }
 
 export function tempDir(prefix = 'gw-') {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
   created.push(dir);
   return dir;
 }
