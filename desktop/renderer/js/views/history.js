@@ -4,6 +4,7 @@ import { colorFor, fullDate, initials, plural, statusLetter, timeAgo } from '../
 import { popover } from '../ui.js';
 
 const PAGE = 100;
+const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 
 function refTags(refs) {
   return refs
@@ -39,17 +40,25 @@ export class HistoryView {
     return 'History';
   }
 
+  async openCommit(sha) {
+    this.#ref = sha;
+    this.#loadedRef = null;
+    this.#selected = null;
+    await this.#app.show('history');
+  }
+
   async render(root) {
     this.#list = h('div', { class: 'pane-body' });
     this.#detail = h('div', { class: 'pane-body' });
     const { local, remote } = this.#app.branches;
     const known = new Set([...local, ...remote].map((branch) => branch.name));
-    if (this.#ref && !known.has(this.#ref)) this.#ref = null;
+    if (this.#ref && !known.has(this.#ref) && !FULL_SHA.test(this.#ref)) this.#ref = null;
     const current = this.#app.state.repository.branch;
     const picker = h(
       'select',
       { class: 'history-ref', title: 'Show the commits of another branch, for example to cherry-pick from it', onChange: (event) => this.#showRef(event.target.value || null) },
       h('option', { value: '', selected: !this.#ref }, `${current ?? 'HEAD'} (current)`),
+      this.#ref && FULL_SHA.test(this.#ref) ? h('option', { value: this.#ref, selected: true }, `${this.#ref.slice(0, 7)} (from the reflog)`) : null,
       local.filter((branch) => !branch.current).length ? h('optgroup', { label: 'Local branches' }, local.filter((branch) => !branch.current).map((branch) => h('option', { value: branch.name, selected: branch.name === this.#ref }, branch.name))) : null,
       remote.length ? h('optgroup', { label: 'Remote branches' }, remote.map((branch) => h('option', { value: branch.name, selected: branch.name === this.#ref }, branch.name))) : null,
     );
@@ -161,7 +170,7 @@ export class HistoryView {
       isHead ? { icon: 'arrowLeft', label: 'Undo commit', title: 'Remove this commit and keep its changes staged', run: () => git.undoLastCommit() } : null,
       { icon: 'refresh', label: 'Revert', title: 'Add a new commit that undoes this one', run: () => git.revert(target) },
       viewingOther || isHead ? null : { icon: 'history', label: 'Reset to here…', title: `Move ${branch} back to this commit`, run: () => git.reset(target) },
-      { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha }) },
+      { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha, commit: { sha: commit.sha, short: target.short, subject: target.subject, date: commit.date ?? null } }) },
       { icon: 'tag', label: 'Tag…', title: 'Give this commit a name such as a version number', run: () => git.createTag(commit.sha, `${target.short} “${target.subject}”`) },
     ].filter(Boolean);
   }

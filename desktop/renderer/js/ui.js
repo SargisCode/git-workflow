@@ -44,7 +44,7 @@ export function showResult(result, success) {
   return false;
 }
 
-export function dialog({ title, description, body, actions, wide = false, size = null, initialFocus }) {
+export function dialog({ title, description, body, actions, wide = false, size = null, initialFocus, bind }) {
   return new Promise((resolve) => {
     const finish = (value) => {
       document.removeEventListener('keydown', onKey, true);
@@ -88,6 +88,7 @@ export function dialog({ title, description, body, actions, wide = false, size =
     const backdrop = h('div', { class: 'backdrop', onMousedown: (event) => event.target === backdrop && finish(null) }, box);
     overlay().append(backdrop);
     document.addEventListener('keydown', onKey, true);
+    bind?.(finish);
     refresh();
     (initialFocus === null ? buttons.at(-1) : initialFocus ?? box.querySelector('input, select, textarea') ?? buttons.at(-1))?.focus();
   });

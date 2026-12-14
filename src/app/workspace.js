@@ -341,6 +341,26 @@ export class AppWorkspace {
     return done(`Reset "${(await this.#repo.currentBranch()) ?? 'HEAD'}" to ${String(sha).slice(0, 7)}. ${kept}`);
   }
 
+  async reflog({ ref = 'HEAD', skip = 0, limit = 100 } = {}) {
+    const [refs, page] = await Promise.all([this.#repo.reflog.refs(), this.#repo.reflog.entries({ ref, skip, limit })]);
+    return { refs, ...page, branch: await this.#repo.currentBranch() };
+  }
+
+  async reflogResetPreview({ sha } = {}) {
+    return this.#repo.reflog.resetPreview(sha);
+  }
+
+  async reflogReset({ sha, mode = 'mixed' } = {}) {
+    if (!['soft', 'mixed', 'hard'].includes(mode)) throw new UsageError('Choose soft, mixed or hard.');
+    const preview = await this.#repo.reflog.resetPreview(sha);
+    if (mode === 'hard' && preview.changes.tracked + preview.changes.untracked > 0) {
+      throw new WorkflowError('A hard reset is refused while there are uncommitted changes.', {
+        hint: 'Commit or stash them first, or choose Soft or Mixed, which keep them. A recovery branch changes nothing at all.',
+      });
+    }
+    return this.reset({ sha: preview.target.sha, mode });
+  }
+
   async lastCommit() {
     return this.#operations.lastCommit();
   }

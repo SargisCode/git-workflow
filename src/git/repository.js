@@ -8,6 +8,7 @@ import { CommitService } from './commits.js';
 import { ConflictResolver } from './conflicts.js';
 import { GitIndex } from './git-index.js';
 import { HistoryService } from './history.js';
+import { ReflogService } from './reflog.js';
 import { RemoteService } from './remote.js';
 import { StashService } from './stashes.js';
 import { SyncService } from './sync.js';
@@ -53,6 +54,7 @@ export class Repository {
   #sync;
   #conflicts;
   #tags;
+  #reflog;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -131,6 +133,10 @@ export class Repository {
 
   get branches() {
     return (this.#branches ??= new BranchService(this));
+  }
+
+  get reflog() {
+    return (this.#reflog ??= new ReflogService(this));
   }
 
   get history() {

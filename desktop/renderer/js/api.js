@@ -7,7 +7,7 @@ export class ApiError extends Error {
   }
 }
 
-const GUARDED = new Set(['deleteBranch', 'stashDrop', 'abortOperation', 'reset', 'undoLastCommit', 'discard', 'forcePush', 'deleteRemoteBranch', 'deleteTag', 'deleteRemoteTag', 'removeRemote']);
+const GUARDED = new Set(['deleteBranch', 'stashDrop', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'forcePush', 'deleteRemoteBranch', 'deleteTag', 'deleteRemoteTag', 'removeRemote']);
 
 let expectation = () => null;
 
