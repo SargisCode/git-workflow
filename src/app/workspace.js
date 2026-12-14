@@ -234,6 +234,42 @@ export class AppWorkspace {
     return this.#run('commit', options);
   }
 
+  async configList() {
+    return this.#repo.configEditor.list();
+  }
+
+  async configAdd({ scope, key, value } = {}) {
+    await this.#repo.configEditor.add({ scope, key, value });
+    return done(`Added ${key} to the ${scope} settings.`);
+  }
+
+  async configSet({ scope, key, value, previous = null } = {}) {
+    await this.#repo.configEditor.set({ scope, key, value, previous });
+    return done(`Saved ${key} in the ${scope} settings.`);
+  }
+
+  async configUnset({ scope, key, value = null } = {}) {
+    await this.#repo.configEditor.unset({ scope, key, value });
+    return done(`Removed ${key} from the ${scope} settings.`);
+  }
+
+  async repoFileRead({ kind } = {}) {
+    return this.#repo.repoFiles.read(kind);
+  }
+
+  async repoFileWrite({ kind, text, hash } = {}) {
+    const file = this.#repo.repoFiles.write(kind, { text, hash });
+    return done(`Saved ${kind === 'gitignore' ? '.gitignore' : '.gitattributes'}.`, { file });
+  }
+
+  async ignorePreview({ text } = {}) {
+    return this.#repo.repoFiles.previewIgnore(text);
+  }
+
+  async checkPath({ path: file } = {}) {
+    return this.#repo.repoFiles.checkPath(file);
+  }
+
   async noteGet({ sha } = {}) {
     return this.#repo.notes.get(sha);
   }

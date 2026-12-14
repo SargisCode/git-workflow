@@ -18,6 +18,7 @@ import { BlameDialog, CompareDialog, FileHistoryDialog } from './inspect.js';
 import { RecoveryDialog } from './recovery.js';
 import { SigningDialog } from './signing.js';
 import { ArchiveDialog } from './notes-archive.js';
+import { RepoSettings } from './repo-settings.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -71,6 +72,7 @@ class App {
   recovery = new RecoveryDialog(this);
   signing = new SigningDialog(this);
   archiver = new ArchiveDialog(this);
+  settings = new RepoSettings(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -362,6 +364,12 @@ class App {
         return this.state ? this.worktreeList.open() : null;
       case 'bisect':
         return this.state ? this.bisector.open() : null;
+      case 'git-config':
+        return this.state ? this.settings.config() : null;
+      case 'edit-gitignore':
+        return this.state ? this.settings.editFile('gitignore') : null;
+      case 'edit-gitattributes':
+        return this.state ? this.settings.editFile('gitattributes') : null;
       case 'archive':
         return this.state ? this.archiver.open() : null;
       case 'signing':
