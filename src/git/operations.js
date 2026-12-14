@@ -73,8 +73,8 @@ export class GitOperations {
     const result = await this.#git.run(['log', '-1', '--format=%H%x1f%h%x1f%s%x1f%B%x1f%P', 'HEAD']);
     if (result.code !== 0) return null;
     const [sha, short, subject, message, parents] = result.stdout.replace(/\n$/, '').split('\x1f');
-    const containing = await this.#git.run(['branch', '-r', '--contains', sha]);
-    const pushedTo = containing.code === 0 ? containing.stdout.split('\n').map((line) => line.trim()).filter((line) => line && !line.includes(' -> ')) : [];
+    const { published } = await this.#repo.history.publishedCommits([sha]);
+    const pushedTo = published[0]?.remoteBranches ?? [];
     return { sha, short, subject, message: message.replace(/\s+$/, ''), parents: parents.split(' ').filter(Boolean), pushedTo };
   }
 

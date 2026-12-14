@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { GitClient } from '../../src/git/git-client.js';
+import { GitOperations } from '../../src/git/operations.js';
 import { Repository } from '../../src/git/repository.js';
 import { cleanupTemp, createRemote, createRepo, git } from '../helpers/repo.js';
 
@@ -142,5 +143,46 @@ describe('SyncService', () => {
     await handle.sync.pull({ mode: 'rebase' });
     expect(repo.git(['log', '--format=%s', '-2'])).toBe('chore: local change\nchore: remote again');
     await expect(handle.sync.fetch({ remote: 'nope' })).rejects.toThrow('Unknown remote');
+  });
+});
+
+describe('HistoryService.publishedCommits', () => {
+  function published() {
+    const repo = createRepo();
+    const remote = createRemote();
+    repo.git(['remote', 'add', 'origin', remote]);
+    repo.git(['push', '-q', '-u', 'origin', 'main']);
+    repo.git(['fetch', '-q', 'origin']);
+    repo.git(['remote', 'set-head', 'origin', 'main']);
+    const pushed = repo.head();
+    repo.write('README.md', 'local only\n');
+    repo.git(['commit', '-qam', 'docs: local only']);
+    return { repo, pushed, local: repo.head() };
+  }
+
+  it('separates commits on a remote branch from local-only ones and names the remote branches', async () => {
+    const { repo, pushed, local } = published();
+    repo.git(['push', '-q', 'origin', `${pushed}:refs/heads/release/1.0`]);
+    repo.git(['fetch', '-q', 'origin']);
+    const result = await (await open(repo)).history.publishedCommits([local, pushed, pushed.toUpperCase()]);
+    expect(result.unpublished).toEqual([local]);
+    expect(result.published).toEqual([{ sha: pushed, remoteBranches: ['origin/main', 'origin/release/1.0'] }]);
+  });
+
+  it('treats every commit as unpublished without remotes and validates its input', async () => {
+    const repo = createRepo();
+    const handle = await open(repo);
+    expect(await handle.history.publishedCommits([repo.head()])).toEqual({ published: [], unpublished: [repo.head()] });
+    expect(await handle.history.publishedCommits([])).toEqual({ published: [], unpublished: [] });
+    await expect(handle.history.publishedCommits(['HEAD'])).rejects.toThrow('full commit IDs');
+    await expect(handle.history.publishedCommits('abc')).rejects.toThrow('full commit IDs');
+  });
+
+  it('feeds the pushed warning of the last commit', async () => {
+    const { repo } = published();
+    const handle = await open(repo);
+    expect((await handle.history.publishedCommits([repo.head()])).unpublished).toHaveLength(1);
+    repo.git(['push', '-q', 'origin', 'main']);
+    expect((await new GitOperations(handle).lastCommit()).pushedTo).toEqual(['origin/main']);
   });
 });
