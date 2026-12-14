@@ -564,7 +564,10 @@ output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `s
 
 CI runs the automated tests (unit and integration, including process-tree cancellation)
 on Ubuntu, Windows and macOS for every pull request and every push to `main`
-(`.github/workflows/ci.yml`). Only what those tests exercise counts as verified:
+(`.github/workflows/ci.yml`). CI tests macOS on GitHub's Intel
+runner (`macos-15-intel`), because jobs on GitHub's Apple Silicon runners were often
+cancelled before a runner picked them up; on Apple Silicon the same tests are run by
+hand before a merge. Only what those tests exercise counts as verified:
 
 | Area | macOS | Linux | Windows |
 |---|---|---|---|
