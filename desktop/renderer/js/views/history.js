@@ -174,6 +174,9 @@ export class HistoryView {
       { icon: 'history', label: file ? 'Restore this file…' : 'Restore files…', title: 'Make files in your working tree or staging area match this commit', run: () => this.#app.restorer.open(commit, file) },
       viewingOther || isHead || !this.#app.state.repository.branch ? null : { icon: 'edit', label: 'Edit history from here…', title: 'Reorder, reword, squash or drop the commits after this one', run: () => this.#app.rewriter.open({ sha: commit.sha, short: target.short, subject: target.subject }) },
       isHead || this.#app.state.repository.bisecting ? null : { icon: 'search', label: 'Bisect from here…', title: 'Find the commit after this one that introduced a problem', run: () => this.#app.bisector.open({ good: commit.sha }) },
+      file && this.#selected?.files.find((entry) => entry.path === file)?.status !== 'D' ? { icon: 'eye', label: 'Blame this file', title: 'Show who last changed each line of this file, as of this commit', run: () => this.#app.blamer.open({ path: file, rev: commit.sha }) } : null,
+      file ? { icon: 'history', label: 'File history', title: 'List every commit that changed this file', run: () => this.#app.fileHistory.open({ path: file, ref: viewingOther ? commit.sha : 'HEAD' }) } : null,
+      { icon: 'fit', label: 'Compare…', title: 'See everything that differs between this commit and another branch, tag or commit', run: () => this.#app.comparer.open({ from: commit.sha, to: this.#app.state.repository.branch ?? 'HEAD' }) },
       { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha, commit: { sha: commit.sha, short: target.short, subject: target.subject, date: commit.date ?? null } }) },
       { icon: 'tag', label: 'Tag…', title: 'Give this commit a name such as a version number', run: () => git.createTag(commit.sha, `${target.short} “${target.subject}”`) },
     ].filter(Boolean);
