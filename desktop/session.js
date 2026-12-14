@@ -65,6 +65,12 @@ export const WORKSPACE_MODES = Object.freeze({
   undoLastCommit: DESTRUCTIVE,
   amend: WRITE,
   discard: DESTRUCTIVE,
+  cleanPreview: READ,
+  cleanContents: READ,
+  clean: DESTRUCTIVE,
+  restorePreview: READ,
+  restoreDiff: READ,
+  restore: DESTRUCTIVE,
   forcePush: DESTRUCTIVE,
   deleteRemoteBranch: DESTRUCTIVE,
   tags: READ,
@@ -81,7 +87,7 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 
@@ -100,6 +106,8 @@ const LABELS = {
   reflogReset: 'Reset from the reflog',
   amend: 'Amend',
   discard: 'Discard changes',
+  clean: 'Move untracked files to the Trash',
+  restore: 'Restore files from a commit',
   forcePush: 'Force push',
   continueOperation: 'Continue',
   abortOperation: 'Abort',

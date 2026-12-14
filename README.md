@@ -190,6 +190,8 @@ asks for confirmation and explains what will happen.
 | Repository menu | **Tags…** lists, pushes and deletes tags, here or on the remote. **Remotes…** adds, renames, re-points and removes remotes. **Force Push…** uses `--force-with-lease` and is refused if someone pushed since your last fetch. **Undo Last Commit…** |
 | Home and File menu | **New repository…** runs `git init` (on `main`) in a folder that isn't under Git yet. |
 | Repository menu | **Reflog…** lists where HEAD and each local branch pointed before every checkout, commit, reset, rebase and merge on this computer. Open an entry's commit in History, copy its ID, create a **recovery branch** there (nothing else changes), or **reset** the current branch to it. The reset first lists the commits that leave the branch, marks those already pushed and those no other branch or tag contains, and offers a recovery branch instead. Soft and mixed keep your uncommitted changes; hard is refused while there are any. Entries whose commit Git has already deleted are counted but cannot be restored. |
+| Repository menu | **Clean Untracked Files…** lists every untracked file and folder (folders can be expanded to show their files) and moves the ones you tick to the **Trash**, never deleting anything permanently; if the Trash is unavailable or a move fails, it stops and leaves the rest in place. Ignored files (build output, dependencies, logs) are listed only when you ask and each must be ticked. Nested repositories are never offered. If anything changed since the list was shown, nothing is moved. |
+| History | **Restore files…** (or **Restore this file…** with one file selected) makes files in the working tree, the staging area, or both match the selected commit, without moving the branch. It previews each file's change and diff, lists uncommitted work that would be overwritten, and asks before overwriting it. Restoring into the staging area is unavailable with isolated staging. |
 
 When merge, rebase, cherry-pick or revert stop on conflicts, the app opens Changes, where the
 conflict resolver and Continue / Abort take over, just as for pull. A normal Push still never
@@ -479,7 +481,8 @@ so backticks, `$()`, quotes and lines starting with `#` arrive literally.
   already pushed. A hard reset asks twice. Push never uses `--force`. Force push is a
   separate command that uses `--force-with-lease`, so it is refused if someone pushed
   since your last fetch. `--no-verify` is never used. Discarding moves new files to the
-  Trash. Stashes are only created, applied or dropped when you ask, and dropping asks first.
+  Trash. Cleaning only moves files to the Trash and never falls back to deleting them.
+  Restoring from a commit asks before it overwrites uncommitted work. Stashes are only created, applied or dropped when you ask, and dropping asks first.
 - **Configuration files are data.** They are parsed by `git config --file` with includes
   disabled and validated; nothing in them is executed.
 - **Secrets stay out of the output.** Credentials in remote URLs are removed before

@@ -48,9 +48,11 @@ export class AppWorkspace {
   #services;
   #env;
   #operations;
+  #trash;
 
   constructor({ repo, services, env, trash = null }) {
     this.#repo = repo;
+    this.#trash = trash;
     this.#services = services;
     this.#env = env;
     this.#operations = new GitOperations(repo, { trash });
@@ -383,6 +385,41 @@ export class AppWorkspace {
     const count = result.tracked.length + result.untracked.length;
     const where = result.untracked.length && result.trashed ? ' New files were moved to the Trash.' : '';
     return done(`Discarded the changes in ${count === 1 ? '1 file' : `${count} files`}.${where}`, result);
+  }
+
+  async cleanPreview() {
+    return { ...(await this.#repo.clean.preview()), trash: Boolean(this.#trash) };
+  }
+
+  async cleanContents({ path: folder } = {}) {
+    return this.#repo.clean.contents(folder);
+  }
+
+  async clean({ entries, includeIgnored = false } = {}) {
+    const result = await this.#repo.clean.moveToTrash({ entries, includeIgnored: includeIgnored === true, trash: this.#trash });
+    return done(`Moved ${result.moved.length === 1 ? '1 item' : `${result.moved.length} items`} to the Trash.`, result);
+  }
+
+  async #restoreTarget(target) {
+    if (target !== 'worktree' && this.#isolated(await this.#services.loader.load(this.#repo))) {
+      throw new WorkflowError('Restoring into the staging area is not available with isolated staging.', { hint: 'Restore to the working tree, then stage the files for their component.' });
+    }
+    return target;
+  }
+
+  async restorePreview({ sha, paths, target = 'worktree' } = {}) {
+    return this.#repo.restore.preview({ sha, paths, target: await this.#restoreTarget(target) });
+  }
+
+  async restoreDiff({ sha, path: file, target = 'worktree' } = {}) {
+    return this.#repo.restore.diff({ sha, path: file, target });
+  }
+
+  async restore({ sha, paths, target = 'worktree', acknowledged = [] } = {}) {
+    const result = await this.#repo.restore.apply({ sha, paths, target: await this.#restoreTarget(target), acknowledged });
+    if (result.restored.length === 0) return done('Nothing to restore: the files already match that commit.', result);
+    const where = { worktree: 'in the working tree', index: 'in the staging area', both: 'in the working tree and the staging area' }[target];
+    return done(`Restored ${result.restored.length === 1 ? '1 file' : `${result.restored.length} files`} ${where}.`, result);
   }
 
   async forcePush() {

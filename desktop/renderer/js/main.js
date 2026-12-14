@@ -8,7 +8,9 @@ import { GitActions } from './git-actions.js';
 import { button, h, icon, replace } from './dom.js';
 import { colorFor, initials, plural, timeAgo } from './format.js';
 import { hydrateIcons } from './icons.js';
+import { CleanDialog } from './clean.js';
 import { ReflogDialog } from './reflog.js';
+import { RestoreDialog } from './restore.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
 import { ChangesView } from './views/changes.js';
@@ -50,6 +52,8 @@ class App {
   newRemote = new Set();
   git = new GitActions(this);
   reflog = new ReflogDialog(this);
+  cleaner = new CleanDialog(this);
+  restorer = new RestoreDialog(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -334,6 +338,8 @@ class App {
         return this.git.remotesDialog();
       case 'reflog':
         return this.state ? this.reflog.open() : null;
+      case 'clean':
+        return this.state ? this.cleaner.open() : null;
     }
   }
 

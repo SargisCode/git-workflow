@@ -377,6 +377,7 @@ function buildMenu() {
         { label: 'New Tag…', click: () => send('new-tag') },
         { label: 'Remotes…', click: () => send('remotes') },
         { label: 'Reflog…', click: () => send('reflog') },
+        { label: 'Clean Untracked Files…', click: () => send('clean') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
       ],
@@ -583,6 +584,26 @@ async function runSmoke() {
     console.log(`smoke: reflog reset -> ${/Reset .* to [0-9a-f]{7}\?/.test(resetDialog) ? 'preview shown' : resetDialog.includes('already points') ? 'already there' : `NOT shown (${resetDialog})`}`);
     await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     await wait(300);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('clean');
+    await wait(1500);
+    await js("[...document.querySelectorAll('.clean-row button')].find((node) => node.textContent.includes('Show files'))?.click()");
+    await wait(800);
+    await js("document.querySelector('.clean-include input')?.click()");
+    await wait(500);
+    await shot('clean-dialog');
+    const cleanState = await js("({ rows: document.querySelectorAll('.clean-row').length, locked: document.querySelectorAll('.clean-row.locked').length, files: document.querySelectorAll('.clean-file').length, title: document.querySelector('.dialog h2')?.textContent ?? '' })");
+    console.log(`smoke: clean -> ${cleanState.title === 'Clean untracked files' ? `${cleanState.rows} items, ${cleanState.locked} left alone, ${cleanState.files} files listed in a folder` : cleanState.title || 'NOT shown'}`);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('view:history');
+    await wait(1500);
+    await js("[...document.querySelectorAll('.commit-actions button')].find((node) => node.textContent.startsWith('Restore'))?.click()");
+    await wait(1800);
+    await shot('restore-dialog');
+    const restoreState = await js("({ rows: document.querySelectorAll('.restore-row').length, tags: [...document.querySelectorAll('.restore-row .tag')].map((node) => node.textContent), title: document.querySelector('.dialog h2')?.textContent ?? '' })");
+    console.log(`smoke: restore -> ${restoreState.title.startsWith('Restore files from') ? `${restoreState.rows} files, ${restoreState.tags.join(', ')}` : restoreState.title || 'NOT shown'}`);
     await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     await wait(300);
     send('view:changes');
