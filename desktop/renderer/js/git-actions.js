@@ -1,6 +1,7 @@
 import { call } from './api.js';
 import { h, icon, replace } from './dom.js';
 import { plural, timeAgo } from './format.js';
+import { confirmWithPreview, impactBody } from './impact.js';
 import { confirm, dialog, showError, toast } from './ui.js';
 
 const RESET_MODES = [
@@ -96,17 +97,22 @@ export class GitActions {
       body.dispatchEvent(new Event('change', { bubbles: true }));
     };
     draw();
+    const leaving = h('div', {});
+    call('previewImpact', { action: 'reset', sha: commit.sha, mode: 'mixed' })
+      .then((preview) => replace(leaving, preview.total ? impactBody({ ...preview, recover: null }, { commitsTitle: `Leaving ${branch}` }) : null))
+      .catch(() => {});
     const ok = await dialog({
       title: `Reset “${branch}” to ${commit.short}?`,
       description: `“${commit.subject}” becomes the last commit of ${branch}.`,
-      body: [body, note, this.#app.state?.repository.upstream ? h('div', { class: 'field-note' }, 'If the later commits were already pushed, publishing this needs a force push.') : null],
+      wide: true,
+      body: [body, note, leaving, this.#app.state?.repository.upstream ? h('div', { class: 'field-note' }, 'If the later commits were already pushed, publishing this needs a force push.') : null],
       actions: [
         { label: 'Cancel', value: () => null },
         { label: 'Reset', primary: true, value: () => mode },
       ],
     });
     if (!ok) return;
-    if (ok === 'hard' && !(await confirm({ title: 'Discard everything after this commit?', description: 'This cannot be undone from the app.', confirmLabel: 'Reset hard', danger: true }))) return;
+    if (ok === 'hard' && !(await confirmWithPreview({ request: { action: 'reset', sha: commit.sha, mode: 'hard' }, title: 'Discard everything after this commit?', description: `${branch} moves back to ${commit.short} and the working tree is made to match it exactly. Uncommitted changes cannot be undone from the app.`, confirmLabel: 'Reset hard', commitsTitle: `Leaving ${branch}` }))) return;
     await this.#app.act(() => call('reset', { sha: commit.sha, mode: ok }), 'Reset.');
   }
 
@@ -130,17 +136,11 @@ export class GitActions {
 
   async discard(files) {
     if (!files.length) return;
-    const untracked = files.filter((file) => file.untracked);
-    const ok = await confirm({
+    const ok = await confirmWithPreview({
+      request: { action: 'discard', paths: files.map((file) => file.path) },
       title: files.length === 1 ? `Discard the changes in ${files[0].path}?` : `Discard the changes in ${plural(files.length, 'file')}?`,
-      description: [
-        untracked.length === files.length ? null : 'Edits that are not staged are thrown away; staged changes are kept.',
-        untracked.length ? `${untracked.length === 1 ? 'The new file is' : `${untracked.length} new files are`} moved to the Trash.` : null,
-      ]
-        .filter(Boolean)
-        .join(' '),
+      description: 'Edits that are not staged are thrown away; staged changes are kept. New files go to the Trash.',
       confirmLabel: 'Discard',
-      danger: true,
     });
     if (ok) await this.#app.act(() => call('discard', { paths: files.map((file) => file.path) }), 'Discarded.');
   }
@@ -149,21 +149,23 @@ export class GitActions {
     const repository = this.#app.state?.repository;
     if (!repository?.branch) return toast('error', 'Switch to a branch first');
     if (!repository.upstream) return toast('error', 'This branch is not published yet', { detail: 'Use Push to publish it.' });
-    const ok = await confirm({
+    const ok = await confirmWithPreview({
+      request: { action: 'forcePush' },
       title: `Force push “${repository.branch}”?`,
       description: `${repository.upstream} is replaced by your version of the branch. This is needed after a rebase, amend or undo of pushed commits. It is refused if someone pushed there since your last fetch, so their work is not lost.`,
       confirmLabel: 'Force push',
-      danger: true,
+      commitsTitle: `Removed from ${repository.upstream}`,
     });
     if (ok) await this.#app.act(() => call('forcePush'), 'Force-pushed.');
   }
 
   async deleteRemoteBranch(name) {
-    const ok = await confirm({
+    const ok = await confirmWithPreview({
+      request: { action: 'deleteRemoteBranch', name },
       title: `Delete “${name}” on the remote?`,
       description: 'The branch is removed from the remote for everyone. Local branches, yours or anyone else’s, are not touched.',
       confirmLabel: 'Delete on remote',
-      danger: true,
+      commitsTitle: 'Only on this branch',
     });
     if (ok) await this.#app.act(() => call('deleteRemoteBranch', { name }), 'Deleted.');
   }

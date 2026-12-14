@@ -234,6 +234,10 @@ export class AppWorkspace {
     return this.#run('commit', options);
   }
 
+  async previewImpact(request = {}) {
+    return this.#repo.impact.preview(request);
+  }
+
   async scanSecrets({ area = null, paths = null } = {}) {
     return this.#repo.secrets.scan({ area: optionalText(area, 'area') ?? null, paths: paths === null || paths === undefined ? null : requirePaths(paths) });
   }

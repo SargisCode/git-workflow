@@ -12,6 +12,7 @@ import { BisectService } from './bisect.js';
 import { HistoryRewriteService } from './rewrite.js';
 import { InspectService } from './inspect.js';
 import { SecretScanService } from './secrets.js';
+import { ImpactService } from './impact.js';
 import { BlobService } from './blobs.js';
 import { PartialStagingService } from './partial.js';
 import { CleanService } from './clean.js';
@@ -73,6 +74,7 @@ export class Repository {
   #rewrite;
   #inspect;
   #secrets;
+  #impact;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -167,6 +169,10 @@ export class Repository {
 
   get blobs() {
     return (this.#blobs ??= new BlobService(this));
+  }
+
+  get impact() {
+    return (this.#impact ??= new ImpactService(this));
   }
 
   get secrets() {
