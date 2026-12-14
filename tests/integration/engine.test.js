@@ -8,7 +8,7 @@ import { ExecutionEngine, Mode } from '../../src/engine/engine.js';
 import { GitClient } from '../../src/git/git-client.js';
 import { Repository } from '../../src/git/repository.js';
 import { GitNotFoundError, MissingDependencyError, OperationCancelledError, OperationTimeoutError, RepositoryBusyError, StaleStateError } from '../../src/utils/errors.js';
-import { cleanupTemp, createRepo, tempDir } from '../helpers/repo.js';
+import { cleanupTemp, createRemote, createRepo, git, tempDir } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
 
@@ -67,6 +67,30 @@ describe('GitClient cancellation and timeouts', () => {
     ]);
     expect(recorded[0].stdout.trim()).toBe(repo.head());
     expect(recorded[1].stderr).toMatch(/needed a single revision/i);
+  });
+
+  it('reports fetch progress on the running operation and keeps it out of the recorded output', async () => {
+    const repo = createRepo();
+    const remote = createRemote();
+    repo.git(['remote', 'add', 'origin', remote]);
+    repo.git(['push', '-q', '-u', 'origin', 'main']);
+    const other = path.join(tempDir(), 'other clone');
+    git(path.dirname(other), ['clone', '-q', remote, other]);
+    for (let i = 0; i < 40; i += 1) writeFileSync(path.join(other, `file-${i}.txt`), `${'x'.repeat(2000)}${i}\n`);
+    git(other, ['add', '-A']);
+    git(other, ['commit', '-q', '-m', 'feat: many files']);
+    git(other, ['push', '-q', 'origin', 'main']);
+
+    const handle = await Repository.open(new GitClient({ cwd: repo.dir }));
+    const engine = new ExecutionEngine();
+    const seen = [];
+    engine.operations.on('change', (operation) => operation.progress && seen.push(operation.progress.phase));
+    await engine.run({ repo: handle, type: 'fetch', mode: Mode.WRITE }, () => handle.sync.fetch());
+    expect(seen.length).toBeGreaterThan(0);
+    const [entry] = engine.operations.history();
+    expect(entry.progress).toBeNull();
+    expect(entry.commands.find((command) => command.args[0] === 'fetch').args).toContain('--progress');
+    expect(entry.stderr).not.toMatch(/\d+% \(/);
   });
 
   it('reports a missing Git binary clearly', async () => {

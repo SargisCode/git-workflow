@@ -4,6 +4,7 @@ import { constants as osConstants } from 'node:os';
 import path from 'node:path';
 import { currentOperation } from '../engine/context.js';
 import { detachForTreeKill, terminateTree } from '../engine/process.js';
+import { ProgressReader, stripProgress } from '../engine/progress.js';
 import { GitError, GitNotFoundError, OperationCancelledError, OperationTimeoutError } from '../utils/errors.js';
 
 const STDERR_TAIL_LIMIT = 64 * 1024;
@@ -117,9 +118,11 @@ export class GitClient {
     });
   }
 
-  run(args, { input, encoding = 'utf8', signal, timeout, onStdout, onStderr } = {}) {
+  run(args, { input, encoding = 'utf8', signal, timeout, onStdout, onStderr, onProgress } = {}) {
     const supervision = supervise({ signal, timeout });
     const startedAt = Date.now();
+    const report = onProgress ?? supervision.operation?.reportProgress?.bind(supervision.operation);
+    const progress = report ? new ProgressReader(report) : null;
     return new Promise((resolve, reject) => {
       if (supervision.signal?.aborted) {
         supervision.release();
@@ -156,6 +159,7 @@ export class GitClient {
       });
       child.stderr.on('data', (chunk) => {
         err.push(chunk);
+        progress?.push(chunk);
         onStderr?.(chunk);
       });
       let settled = false;
@@ -171,6 +175,7 @@ export class GitClient {
         settled = true;
         unwatch();
         supervision.release();
+        progress?.end();
         const stdout = Buffer.concat(out);
         const result = {
           code: code ?? exitCodeFromSignal(exitSignal),
@@ -178,7 +183,7 @@ export class GitClient {
           stdout: encoding === 'buffer' ? stdout : stdout.toString('utf8'),
           stderr: Buffer.concat(err).toString('utf8'),
         };
-        supervision.operation?.record?.({ args, cwd: this.#cwd, startedAt, finishedAt: Date.now(), code: result.code, stdout: encoding === 'buffer' ? `<${stdout.length} bytes>` : result.stdout, stderr: result.stderr, stopped: stopped?.name ?? null });
+        supervision.operation?.record?.({ args, cwd: this.#cwd, startedAt, finishedAt: Date.now(), code: result.code, stdout: encoding === 'buffer' ? `<${stdout.length} bytes>` : result.stdout, stderr: progress ? stripProgress(result.stderr) : result.stderr, stopped: stopped?.name ?? null });
         if (stopped) reject(stopped);
         else resolve(result);
       };

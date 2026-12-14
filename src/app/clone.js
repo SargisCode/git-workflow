@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { parseProgress } from '../engine/progress.js';
 import { resolveGitBinary } from '../git/git-client.js';
 import { UsageError, WorkflowError } from '../utils/errors.js';
 
 const SCP_LIKE = /^(?<user>[A-Za-z0-9._~-]+@)?(?<host>[A-Za-z0-9.-]+):(?<path>(?!\/\/)[^\s]+)$/;
 const ALLOWED_SCHEMES = new Set(['https:', 'http:', 'ssh:', 'git:', 'file:']);
-const PHASES = ['Counting objects', 'Compressing objects', 'Receiving objects', 'Resolving deltas', 'Updating files', 'Checking out files', 'Filtering content'];
 const STDERR_TAIL = 32 * 1024;
 
 export function parseCloneSource(input) {
@@ -54,15 +54,6 @@ export function checkFolderName(name) {
   if (value === '.' || value === '..' || /[/\\]/.test(value) || value.startsWith('-') || value.includes('\0')) throw new UsageError('Enter a plain folder name, without slashes.');
   if (value.length > 200) throw new UsageError('The folder name is too long.');
   return value;
-}
-
-export function parseProgress(line) {
-  const match = /^(?:remote: )?([A-Za-z ]+):\s+(\d{1,3})%/.exec(line.trim());
-  if (!match) return null;
-  const phase = match[1].trim();
-  if (!PHASES.includes(phase)) return null;
-  const index = PHASES.indexOf(phase);
-  return { phase, percent: Math.min(100, Number(match[2])), step: index };
 }
 
 export class RepositoryCloner {

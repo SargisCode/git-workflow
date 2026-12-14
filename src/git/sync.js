@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
+import { stripProgress } from '../engine/progress.js';
 import { GitError, UsageError } from '../utils/errors.js';
 import { classifyPushFailure } from './remote.js';
 
@@ -21,7 +22,7 @@ export class SyncService {
     const remotes = await this.#repo.remotes.list();
     if (remotes.length === 0) throw new UsageError('No Git remote is configured.', { hint: 'Add one with "git remote add origin <url>".' });
     if (remote !== null && !remotes.includes(remote)) throw new UsageError(`Unknown remote "${remote}".`);
-    const args = ['fetch', ...(prune ? ['--prune'] : []), ...(background ? ['--quiet'] : []), ...(remote ? [remote] : ['--all'])];
+    const args = ['fetch', ...(prune ? ['--prune'] : []), ...(background ? ['--quiet'] : ['--progress']), ...(remote ? [remote] : ['--all'])];
     const env = this.#repo.git.env;
     const git = background ? this.#repo.git.withEnv({ GIT_SSH_COMMAND: env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes -o ConnectTimeout=15', GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_HTTP_LOW_SPEED_LIMIT: '1000', GIT_HTTP_LOW_SPEED_TIME: '30' }) : this.#repo.git;
     return this.#run(args, 'Fetch failed', undefined, git);
@@ -48,7 +49,7 @@ export class SyncService {
     if (!(await this.#repo.remotes.upstream())) {
       throw new UsageError(`"${branch}" has no upstream branch to pull from.`, { hint: 'Push it first to set the upstream.' });
     }
-    return this.#run(['pull', ...flags], 'Pull failed', (stderr) =>
+    return this.#run(['pull', '--progress', ...flags], 'Pull failed', (stderr) =>
       /Not possible to fast-forward|diverging branches/i.test(stderr)
         ? 'Your branch and its upstream have both new commits. Pull with "rebase" or "merge" instead.'
         : /conflict/i.test(stderr)
@@ -61,7 +62,7 @@ export class SyncService {
     const result = await git.run(args);
     if (result.code !== 0) {
       const network = classifyPushFailure(result.stderr);
-      const detail = result.stderr.trim().split('\n').filter(Boolean).slice(-3).join('\n');
+      const detail = stripProgress(result.stderr).trim().split('\n').filter(Boolean).slice(-3).join('\n');
       throw new GitError(`${failure}: ${detail || `exit code ${result.code}`}`, {
         args,
         code: result.code,
