@@ -42,6 +42,14 @@ export const WORKSPACE_MODES = Object.freeze({
   previewImpact: READ,
   recoveryList: READ,
   signingStatus: READ,
+  configList: READ,
+  configAdd: WRITE,
+  configSet: WRITE,
+  configUnset: WRITE,
+  repoFileRead: READ,
+  repoFileWrite: WRITE,
+  ignorePreview: READ,
+  checkPath: READ,
   noteGet: READ,
   noteSet: WRITE,
   noteRemove: WRITE,
@@ -121,7 +129,7 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['rewriteHistory', 'recoverStash', 'signingConfigure', 'signingDisable', 'noteSet', 'noteRemove', 'bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['configAdd', 'configSet', 'configUnset', 'repoFileWrite', 'rewriteHistory', 'recoverStash', 'signingConfigure', 'signingDisable', 'noteSet', 'noteRemove', 'bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 

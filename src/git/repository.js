@@ -17,6 +17,8 @@ import { RecoveryService } from './recovery.js';
 import { SigningService } from './signing.js';
 import { NotesService } from './notes.js';
 import { ArchiveService } from './archive.js';
+import { ConfigEditorService } from './config-editor.js';
+import { RepoFilesService } from './repo-files.js';
 import { BlobService } from './blobs.js';
 import { PartialStagingService } from './partial.js';
 import { CleanService } from './clean.js';
@@ -83,6 +85,8 @@ export class Repository {
   #signing;
   #notes;
   #archive;
+  #configEditor;
+  #repoFiles;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -181,6 +185,14 @@ export class Repository {
 
   get notes() {
     return (this.#notes ??= new NotesService(this));
+  }
+
+  get configEditor() {
+    return (this.#configEditor ??= new ConfigEditorService(this));
+  }
+
+  get repoFiles() {
+    return (this.#repoFiles ??= new RepoFilesService(this));
   }
 
   get archive() {
