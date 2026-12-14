@@ -28,6 +28,9 @@ export const WORKSPACE_MODES = Object.freeze({
   diff: READ,
   diffBlob: READ,
   stage: WRITE,
+  stageLines: WRITE,
+  unstageLines: WRITE,
+  discardLines: DESTRUCTIVE,
   unstage: WRITE,
   commit: WRITE,
   push: WRITE,
@@ -94,12 +97,15 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 
 const LABELS = {
   stage: 'Stage',
+  stageLines: 'Stage lines',
+  unstageLines: 'Unstage lines',
+  discardLines: 'Discard lines',
   unstage: 'Unstage',
   commit: 'Commit',
   push: 'Push',

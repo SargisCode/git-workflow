@@ -3,6 +3,7 @@ import { WorkflowRunner } from '../actions/runner.js';
 import { componentGroups } from '../actions/commit.js';
 import { mainDirectory } from '../config/repositories.js';
 import { GitOperations } from '../git/operations.js';
+import { fingerprintOf, inspectPatch } from '../git/partial.js';
 import { describeChange, isStaged } from '../git/status.js';
 import { StagingStore } from '../staging/isolated.js';
 import { UsageError, WorkflowError } from '../utils/errors.js';
@@ -112,15 +113,48 @@ export class AppWorkspace {
       return truncate(await store.diff(area, await store.head()));
     }
     const [checked] = requirePaths([file]);
-    if (kind === 'staged') {
-      return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '--cached', '-M', ...space, '--', checked], { trim: false }));
+    if (kind !== 'staged') {
+      const [entry] = await repo.index.status([`:(top,literal)${checked}`]);
+      if (entry?.kind === 'untracked' && entry.path.text === checked && !isNestedRepository(entry)) {
+        const result = await repo.git.run(['diff', '--no-index', '--', '/dev/null', checked]);
+        return { ...truncate(result.stdout), partial: { allowed: false, reason: 'This file is new. Stage it as a whole.' } };
+      }
     }
-    const [entry] = await repo.index.status([`:(top,literal)${checked}`]);
-    if (entry?.kind === 'untracked' && entry.path.text === checked && !isNestedRepository(entry)) {
-      const result = await repo.git.run(['diff', '--no-index', '--', '/dev/null', checked]);
-      return truncate(result.stdout);
+    const side = kind === 'staged' ? 'staged' : 'worktree';
+    const { buffer, text } = await repo.partial.read({ path: checked, kind: side, ignoreWhitespace: space.length > 0 });
+    const shown = truncate(text);
+    return { ...shown, partial: await this.#partialState(text, shown.truncated, space.length > 0), fingerprint: space.length ? null : fingerprintOf(buffer) };
+  }
+
+  async #partialState(text, truncated, ignoringWhitespace) {
+    if (!text.trim()) return { allowed: false, reason: null };
+    if (this.#isolated(await this.#services.loader.load(this.#repo))) return { allowed: false, reason: 'Staging parts of a file is not available with isolated staging.' };
+    if (ignoringWhitespace) return { allowed: false, reason: 'Turn off Ignore whitespace to pick hunks and lines.' };
+    if (truncated) return { allowed: false, reason: 'This diff is too large to pick lines from.' };
+    return inspectPatch(text);
+  }
+
+  async stageLines(request = {}) {
+    return this.#partialApply('stage', request);
+  }
+
+  async unstageLines(request = {}) {
+    return this.#partialApply('unstage', request);
+  }
+
+  async discardLines(request = {}) {
+    return this.#partialApply('discard', request);
+  }
+
+  async #partialApply(action, { path: file, selection, fingerprint } = {}) {
+    const [checked] = requirePaths([file]);
+    if (this.#isolated(await this.#services.loader.load(this.#repo))) {
+      throw new WorkflowError('Staging parts of a file is not available with isolated staging.', { hint: 'Stage the whole file for its component instead.' });
     }
-    return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '-M', ...space, '--', checked], { trim: false }));
+    const { lines } = await this.#repo.partial.apply({ path: checked, kind: action === 'unstage' ? 'staged' : 'worktree', action, selection, fingerprint });
+    const amount = lines === 1 ? '1 line' : `${lines} lines`;
+    const verb = { stage: 'Staged', unstage: 'Unstaged', discard: 'Discarded' }[action];
+    return done(`${verb} ${amount} in ${checked}.`, { count: lines });
   }
 
   async stage({ paths, to }) {
