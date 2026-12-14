@@ -476,6 +476,22 @@ async function runSmoke() {
   send('home');
   await wait(2500);
   await shot('home');
+  send('view:history');
+  await wait(1500);
+  await window.webContents.executeJavaScript("document.querySelectorAll('.commit-row')[3]?.click()");
+  await wait(1200);
+  await window.webContents.executeJavaScript("[...document.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Edit history from here…')?.click()");
+  await wait(1800);
+  const rewriteRows = await window.webContents.executeJavaScript("document.querySelectorAll('.dialog .rewrite-row').length");
+  if (rewriteRows > 1) {
+    await window.webContents.executeJavaScript("(() => { const rows = [...document.querySelectorAll('.dialog .rewrite-row')]; const select = rows.at(-1).querySelector('select'); select.value = 'squash'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await wait(500);
+  }
+  await shot('rewrite-editor');
+  const rewriteSummary = await window.webContents.executeJavaScript("document.querySelector('.dialog .rewrite-summary')?.textContent.slice(0, 160) ?? 'NO EDITOR'");
+  await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await wait(600);
+  console.log(`smoke: rewrite -> ${rewriteRows} commits listed; ${rewriteSummary}`);
   send('bisect');
   await wait(1500);
   await shot('bisect-open');
@@ -491,6 +507,11 @@ async function runSmoke() {
     await wait(2000);
     await shot('bisect-refused');
     bisectNote = await window.webContents.executeJavaScript("[...document.querySelectorAll('.toast')].map((node) => node.textContent).join(' | ').slice(0, 160)");
+    if (desktop.repository?.bisect.active()) {
+      await window.webContents.executeJavaScript("[...document.querySelectorAll('.dialog button')].find((node) => node.textContent.trim() === 'End bisect')?.click()");
+      await wait(2000);
+      bisectNote = `started and ended again (${desktop.repository.bisect.active() ? 'STILL RUNNING' : 'back on the branch'})`;
+    }
   }
   await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await wait(600);
