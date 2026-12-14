@@ -57,6 +57,8 @@ export class Operation {
 
   record(entry) {
     this.commands.push({
+      program: entry.program ?? 'git',
+      shell: entry.shell === true,
       args: entry.args,
       startedAt: entry.startedAt,
       finishedAt: entry.finishedAt,

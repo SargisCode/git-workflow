@@ -20,7 +20,7 @@ function duration(ms) {
   return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 }
 
-const commandLine = (command) => `git ${command.args.join(' ')}`;
+const commandLine = (command) => (command.shell ? `${command.args.join(' ')}  (shell)` : [command.program ?? 'git', ...command.args].join(' '));
 
 function progressOf({ phase, percent }) {
   return h(

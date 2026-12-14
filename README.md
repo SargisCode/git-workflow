@@ -458,6 +458,15 @@ so backticks, `$()`, quotes and lines starting with `#` arrive literally.
 - **Git is never run through a shell.** It runs through `spawn` with an argument array,
   and file paths go to Git as literal pathspecs over stdin, so names cannot be read as
   options or pathspec magic.
+- **Commands you define run without a shell.** Features that run your own commands (such
+  as test or lint checks) take the program and its arguments as a list and start the
+  program directly, so quotes, `$()`, `;`, `|` and wildcards reach it literally. The
+  program is looked up like Git (absolute paths, `PATH` without relative entries,
+  `PATHEXT` on Windows), or is a script inside the repository named by a relative path.
+  Running through the system shell is a separate opt-in for each command, labelled as
+  such, because the shell interprets everything in it. On Windows, batch files (`.cmd`,
+  `.bat`, for example `npm`) can only run with that opt-in. Each command is recorded in
+  Activity with its program, exit code and output, and can be cancelled like Git.
 - **Only a trusted Git binary is run.** Git is resolved to an absolute path; relative
   `PATH` entries such as `.` are skipped, so a `git` file inside a cloned repository is
   never run.

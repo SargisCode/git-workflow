@@ -113,7 +113,7 @@ describe('OperationManager', () => {
     expect(events).toEqual([['start', 'running'], ['finish', 'succeeded']]);
     const [entry] = manager.history();
     expect(entry).toMatchObject({ type: 'merge', repository: '/repo', status: 'succeeded', exitCode: 0, startedAt: 1000, finishedAt: 1500, durationMs: 500, stdout: 'Fast-forward\n', cancelled: false });
-    expect(entry.commands).toEqual([{ args: ['merge', 'x'], startedAt: 1000, finishedAt: 1200, code: 0, stopped: null }]);
+    expect(entry.commands).toEqual([{ program: 'git', shell: false, args: ['merge', 'x'], startedAt: 1000, finishedAt: 1200, code: 0, stopped: null }]);
     expect(manager.active()).toEqual([]);
   });
 
