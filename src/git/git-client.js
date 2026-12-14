@@ -1,11 +1,10 @@
 import { spawn } from 'node:child_process';
 import { accessSync, constants as fsConstants, statSync } from 'node:fs';
-import { constants as osConstants } from 'node:os';
 import path from 'node:path';
-import { currentOperation } from '../engine/context.js';
-import { detachForTreeKill, terminateTree } from '../engine/process.js';
+import { detachForTreeKill } from '../engine/process.js';
 import { ProgressReader, stripProgress } from '../engine/progress.js';
-import { GitError, GitNotFoundError, OperationCancelledError, OperationTimeoutError } from '../utils/errors.js';
+import { exitCodeFromSignal, stopReason, supervise, watch } from '../engine/supervision.js';
+import { GitError, GitNotFoundError } from '../utils/errors.js';
 
 const STDERR_TAIL_LIMIT = 64 * 1024;
 
@@ -40,45 +39,7 @@ export function resolveGitBinary(env = process.env) {
   return env.GIT_WORKFLOW_GIT_BINARY || findAllOnPath('git', env)[0] || null;
 }
 
-const exitCodeFromSignal = (signal) => {
-  const number = signal ? osConstants.signals[signal] : undefined;
-  return number ? 128 + number : 1;
-};
-
 const toSpawnError = (binary, error) => (error?.code === 'ENOENT' ? new GitNotFoundError(binary) : error);
-
-function stopReason(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof OperationCancelledError || reason instanceof OperationTimeoutError) return reason;
-  return new OperationCancelledError();
-}
-
-function supervise({ signal, timeout }) {
-  const operation = currentOperation();
-  const signals = [signal, operation?.signal].filter(Boolean);
-  if (Number.isFinite(timeout) && timeout > 0) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new OperationTimeoutError(Math.round(timeout / 1000))), timeout);
-    timer.unref?.();
-    signals.push(controller.signal);
-    return { operation, signal: AbortSignal.any(signals), release: () => clearTimeout(timer) };
-  }
-  return { operation, signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0] ?? null, release: () => {} };
-}
-
-function watch(child, signal, onStop) {
-  if (!signal) return () => {};
-  const stop = () => {
-    onStop(stopReason(signal));
-    terminateTree(child);
-  };
-  if (signal.aborted) {
-    stop();
-    return () => {};
-  }
-  signal.addEventListener('abort', stop, { once: true });
-  return () => signal.removeEventListener('abort', stop);
-}
 
 export class GitClient {
   #cwd;
