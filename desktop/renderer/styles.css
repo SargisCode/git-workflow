@@ -1357,3 +1357,11 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .impact-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; padding: 6px 10px; border: 1px solid var(--hairline); border-radius: 10px; }
 .impact-row { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; padding: 2px 0; }
 .impact-row .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.recovery { display: flex; flex-direction: column; gap: 18px; }
+.recovery-section { display: flex; flex-direction: column; gap: 6px; }
+.recovery-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 2px; }
+.recovery-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: 10px; }
+.recovery-row .list-main { min-width: 0; }
+.recovery-row .list-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recovery-row .list-meta { display: flex; gap: 8px; font-size: 11.5px; color: var(--text-muted); }
+.recovery-actions { display: flex; gap: 6px; flex-shrink: 0; }

@@ -15,6 +15,7 @@ import { WorktreesDialog } from './worktrees.js';
 import { BisectDialog } from './bisect.js';
 import { confirmWithPreview } from './impact.js';
 import { BlameDialog, CompareDialog, FileHistoryDialog } from './inspect.js';
+import { RecoveryDialog } from './recovery.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -65,6 +66,7 @@ class App {
   fileHistory = new FileHistoryDialog(this);
   blamer = new BlameDialog(this);
   comparer = new CompareDialog(this);
+  recovery = new RecoveryDialog(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -356,6 +358,8 @@ class App {
         return this.state ? this.worktreeList.open() : null;
       case 'bisect':
         return this.state ? this.bisector.open() : null;
+      case 'recovery':
+        return this.state ? this.recovery.open() : null;
       case 'compare':
         return this.state ? this.comparer.open() : null;
     }
