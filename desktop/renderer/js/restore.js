@@ -1,5 +1,5 @@
 import { call } from './api.js';
-import { renderDiff } from './diff.js';
+import { diffView } from './diff.js';
 import { fileLabel, h, icon, replace } from './dom.js';
 import { plural } from './format.js';
 import { confirm, dialog } from './ui.js';
@@ -115,13 +115,19 @@ export class RestoreDialog {
 
     const showDiff = async () => {
       if (!focused || !selected.has(focused)) return replace(diffBox, h('div', { class: 'diff-note' }, 'Click a file to see how it changes.'));
-      const mine = ++token;
-      try {
-        const diff = await call('restoreDiff', { sha: commit.sha, path: focused, target: target === 'index' ? 'index' : 'worktree' });
-        if (mine === token) replace(diffBox, h('div', { class: 'card' }, renderDiff(diff, { empty: 'This file already matches the commit.' })));
-      } catch (error) {
-        if (mine === token) replace(diffBox, h('div', { class: 'diff-note' }, error.message));
-      }
+      const side = target === 'index' ? 'index' : 'worktree';
+      replace(
+        diffBox,
+        h(
+          'div',
+          { class: 'card' },
+          diffView({
+            load: (options) => call('restoreDiff', { sha: commit.sha, path: focused, target: side, ...options }),
+            images: { old: side === 'index' ? ':' : 'worktree', new: commit.sha },
+            empty: 'This file already matches the commit.',
+          }),
+        ),
+      );
     };
 
     const refresh = async () => {

@@ -8,6 +8,7 @@ import { CommitService } from './commits.js';
 import { ConflictResolver } from './conflicts.js';
 import { GitIndex } from './git-index.js';
 import { HistoryService } from './history.js';
+import { BlobService } from './blobs.js';
 import { CleanService } from './clean.js';
 import { ReflogService } from './reflog.js';
 import { RestoreService } from './restore.js';
@@ -61,6 +62,7 @@ export class Repository {
   #clean;
   #restore;
   #worktrees;
+  #blobs;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -151,6 +153,10 @@ export class Repository {
 
   get restore() {
     return (this.#restore ??= new RestoreService(this));
+  }
+
+  get blobs() {
+    return (this.#blobs ??= new BlobService(this));
   }
 
   get worktrees() {

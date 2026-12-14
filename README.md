@@ -185,6 +185,7 @@ asks for confirmation and explains what will happen.
 | Where | Commands |
 |---|---|
 | Changes | **Discard** a file or **Discard all** unstaged changes. Staged changes are kept, and new files go to the Trash. **Amend last commit** loads the last message into the form. The ← button undoes the last commit and keeps its changes staged. |
+| Diffs | Every diff (Changes, History, Stashes, Restore) can be shown **unified** or **side by side**, and can **ignore whitespace** (`git diff -w`); both choices are remembered. Changed words inside a line are highlighted. Renamed and copied files show how similar they are. Binary files show their size before and after, and images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, SVG up to 5 MB) are previewed before and after. |
 | History | Pick any branch in the header. A commit can be cherry-picked onto your branch (commits already on it are marked *on current*), reverted, reset to (soft, mixed or hard), branched from or tagged. Right-click a commit for the same menu. |
 | Branches | Right-click a branch, or open its details, to **merge it into** your branch, **rebase** your branch onto it, tag it, or **delete it on the remote**. |
 | Repository menu | **Tags…** lists, pushes and deletes tags, here or on the remote. **Remotes…** adds, renames, re-points and removes remotes. **Force Push…** uses `--force-with-lease` and is refused if someone pushed since your last fetch. **Undo Last Commit…** |

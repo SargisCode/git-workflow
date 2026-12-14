@@ -26,6 +26,7 @@ const DESTRUCTIVE = 'destructive';
 export const WORKSPACE_MODES = Object.freeze({
   state: READ,
   diff: READ,
+  diffBlob: READ,
   stage: WRITE,
   unstage: WRITE,
   commit: WRITE,

@@ -57,10 +57,11 @@ export class StashService {
     return this.#run(['stash', 'drop', requireRef(ref)], `Could not drop ${ref}`);
   }
 
-  async diff(ref) {
+  async diff(ref, { ignoreWhitespace = false } = {}) {
     requireRef(ref);
-    const withUntracked = await this.#git.run(['stash', 'show', '-p', '-M', '--include-untracked', ref]);
-    const text = withUntracked.code === 0 ? withUntracked.stdout : await this.#git.output(['stash', 'show', '-p', '-M', ref], { trim: false });
+    const space = ignoreWhitespace ? ['-w'] : [];
+    const withUntracked = await this.#git.run(['stash', 'show', '-p', '-M', ...space, '--include-untracked', ref]);
+    const text = withUntracked.code === 0 ? withUntracked.stdout : await this.#git.output(['stash', 'show', '-p', '-M', ...space, ref], { trim: false });
     return text.length > DIFF_LIMIT ? { text: text.slice(0, DIFF_LIMIT), truncated: true } : { text, truncated: false };
   }
 
