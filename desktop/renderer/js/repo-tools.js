@@ -8,6 +8,8 @@ const HOOK_STATES = { enabled: ['On', 'green'], disabled: ['Off', 'amber'], miss
 const SUBMODULE_TONES = { ok: 'green', uninitialized: '', moved: 'amber', conflict: 'red' };
 
 const highlightScript = (line) => (/^\s*#/.test(line) ? [h('span', { class: 'hl-comment' }, line)] : [line]);
+const size = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${(bytes / 1024 ** 2).toFixed(1)} MB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${bytes} B`);
+const stat = (label, value, note = null) => h('div', { class: 'diag-stat' }, h('span', { class: 'diag-value' }, value), h('span', { class: 'diag-label' }, label), note ? h('span', { class: 'muted' }, note) : null);
 const errorBanner = (error) => h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, error.message));
 
 export class RepoTools {
@@ -203,5 +205,191 @@ export class RepoTools {
       ],
     });
     return result ? this.#app.act(() => call('submoduleAdd', result), 'Submodule added.') : false;
+  }
+  async lfs() {
+    const body = h('div', { class: 'tool-stack' }, h('div', { class: 'field-note' }, 'Reading Git LFS…'));
+    const run = async (method, args, success, confirmation) => {
+      if (confirmation && !(await confirm(confirmation))) return;
+      if (await this.#app.act(() => call(method, args), success)) load();
+    };
+    const load = async () => {
+      let status;
+      try {
+        status = await call('lfsStatus');
+      } catch (error) {
+        return replace(body, errorBanner(error));
+      }
+      if (!status.installed) {
+        return replace(body, h('div', { class: 'banner' }, icon('info'), h('span', { class: 'grow' }, 'Git LFS is not installed on this computer. Install it from git-lfs.com, then reopen this window. Until then, files stored with LFS appear as small pointer files.')));
+      }
+      const pattern = h('input', { type: 'text', placeholder: '*.psd', spellcheck: 'false', 'aria-label': 'Pattern to track' });
+      replace(
+        body,
+        h('div', { class: 'diag-grid' }, stat('Version', status.version.replace(/^git-lfs\//, '').split(' ')[0]), stat('Files in LFS', String(status.filesTotal), status.missing ? `${status.missing} not downloaded` : 'all downloaded'), stat('Local LFS storage', size(status.storage.bytes), plural(status.storage.files, 'object'))),
+        status.configured ? null : h('div', { class: 'banner' }, icon('alert'), h('span', { class: 'grow' }, 'Git LFS is not set up for this repository, so new matching files are committed as normal Git objects.'), button('Set up…', { small: true, onClick: () => run('lfsInstall', {}, 'Git LFS set up.', { title: 'Set up Git LFS for this repository?', description: 'Runs “git lfs install --local”: adds the LFS filter to this repository’s settings and installs its pre-push, post-checkout, post-commit and post-merge hooks. Existing hooks with other content are left alone and Git LFS reports it.', confirmLabel: 'Set up' }) })),
+        h('div', { class: 'list-title' }, 'Tracked patterns'),
+        h('div', { class: 'tool-list' }, status.patterns.length ? status.patterns.map((entry) => h('div', { class: 'tool-row' }, h('div', { class: 'list-main' }, h('span', { class: 'list-title mono' }, entry.pattern), h('span', { class: 'list-meta' }, `from ${entry.source}`)), button('Stop tracking…', { small: true, kind: 'ghost', onClick: () => run('lfsUntrack', { pattern: entry.pattern }, 'Pattern untracked.', { title: `Stop tracking ${entry.pattern} with LFS?`, description: 'The rule is removed from .gitattributes. Files already committed stay in LFS in the history; new versions are stored as normal Git objects.', confirmLabel: 'Stop tracking' }) }))) : h('div', { class: 'field-note' }, 'No patterns are tracked with LFS.')),
+        h('div', { class: 'config-toolbar' }, pattern, button('Track with LFS…', { small: true, iconName: 'plus', onClick: () => pattern.value.trim() && run('lfsTrack', { pattern: pattern.value.trim() }, 'Pattern tracked.', { title: `Track ${pattern.value.trim()} with LFS?`, description: 'A rule is added to .gitattributes. From the next commit, matching files are stored in LFS. Files already in the history are not rewritten.', confirmLabel: 'Track' }) })),
+        h('div', { class: 'list-title' }, `LFS files in this commit (${status.filesTotal})`),
+        h('div', { class: 'tool-list short' }, status.files.length ? status.files.map((file) => h('div', { class: 'tool-row' }, h('span', { class: 'mono grow', title: file.path }, file.path), file.size ? h('span', { class: 'muted' }, file.size) : null, h('span', { class: `tag ${file.downloaded ? 'green' : 'amber'}` }, file.downloaded ? 'downloaded' : 'pointer only'))) : h('div', { class: 'field-note' }, 'No files in this commit are stored with LFS. Everything else is a normal Git object.')),
+        h('div', { class: 'config-toolbar' }, button('Download', { small: true, kind: 'ghost', iconName: 'fetch', title: 'git lfs fetch', onClick: () => run('lfsFetch', {}, 'LFS files downloaded.') }), button('Download and check out', { small: true, kind: 'ghost', iconName: 'pull', title: 'git lfs pull', onClick: () => run('lfsPull', {}, 'LFS files checked out.') }), button('Upload…', { small: true, kind: 'ghost', iconName: 'push', title: 'git lfs push', onClick: () => run('lfsPush', {}, 'LFS files uploaded.', { title: 'Upload LFS files?', description: 'Uploads the LFS files of the current branch to its remote. Git commits are not pushed.', confirmLabel: 'Upload' }) })),
+      );
+    };
+    load();
+    await dialog({ title: 'Git LFS', description: 'Large File Storage keeps big files outside Git’s history and downloads them when needed.', size: 'xl', body, actions: [{ label: 'Close', value: () => null }], initialFocus: null });
+  }
+
+  async diagnostics() {
+    const body = h('div', { class: 'tool-stack' }, h('div', { class: 'field-note' }, 'Measuring the repository…'));
+    const checks = h('div', { class: 'tool-stack' });
+    const load = async () => {
+      let summary;
+      try {
+        summary = await call('diagnostics');
+      } catch (error) {
+        return replace(body, errorBanner(error));
+      }
+      const { objects } = summary;
+      replace(
+        body,
+        h('div', { class: 'diag-grid' },
+          stat('Size of .git', size(summary.metadata.bytes), plural(summary.metadata.files, 'file')),
+          stat('Loose objects', String(objects.looseObjects), `${size(objects.looseBytes)} on disk`),
+          stat('Packed objects', String(objects.packedObjects), `${plural(objects.packs, 'pack')}, ${size(objects.packBytes)}`),
+          stat('References', String(summary.refs.total), `${summary.refs.branches} branches, ${summary.refs.remote} remote, ${summary.refs.tags} tags`),
+        ),
+        objects.garbage ? h('div', { class: 'banner' }, icon('alert'), h('span', { class: 'grow' }, `${plural(objects.garbage, 'garbage file')} (${size(objects.garbageBytes)}) in the object folder.`)) : null,
+        summary.goneUpstreams.length ? h('div', { class: 'field-note' }, icon('info'), `Branches whose remote branch is gone: ${summary.goneUpstreams.map((entry) => `${entry.branch} (${entry.upstream})`).join(', ')}. Delete them from the branch list if you no longer need them.`) : null,
+        h('div', { class: 'field-note mono' }, icon('folder'), summary.gitDir),
+      );
+    };
+    const fsck = async () => {
+      replace(checks, h('div', { class: 'field-note' }, 'Checking every object… this can take a while on big repositories.'));
+      let result;
+      try {
+        result = await call('diagnosticsFsck');
+      } catch (error) {
+        return replace(checks, errorBanner(error));
+      }
+      const counts = Object.entries(result.counts);
+      replace(
+        checks,
+        h('div', { class: `banner ${result.ok ? 'ok' : 'error'}` }, icon(result.ok ? 'check' : 'alert'), h('span', { class: 'grow' }, result.ok ? 'No integrity problems found.' : `Git reported ${plural(result.problemsTotal, 'problem')}.`)),
+        result.problems.length ? h('pre', { class: 'diag-output' }, result.problems.join('\n')) : null,
+        counts.length ? h('div', { class: 'field-note' }, icon('info'), `Unreachable objects, kept until Git cleans up: ${counts.map(([kind, count]) => `${count} ${kind.replace(/^(dangling|unreachable) /, '')}${count === 1 ? '' : 's'}`).join(', ')}. They can still be recovered until then.`) : null,
+      );
+    };
+    const stale = async () => {
+      replace(checks, h('div', { class: 'field-note' }, 'Asking the remotes which branches still exist…'));
+      let result;
+      try {
+        result = await call('diagnosticsStaleRefs');
+      } catch (error) {
+        return replace(checks, errorBanner(error));
+      }
+      const byRemote = Object.groupBy ? Object.groupBy(result.stale, (entry) => entry.remote) : result.stale.reduce((all, entry) => ((all[entry.remote] ??= []).push(entry), all), {});
+      replace(
+        checks,
+        result.errors.map((entry) => h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, `${entry.remote}: ${entry.message}`))),
+        result.stale.length
+          ? Object.entries(byRemote).map(([remote, entries]) =>
+              h('div', { class: 'banner' }, icon('info'), h('span', { class: 'grow' }, `${remote}: ${entries.map((entry) => entry.ref).join(', ')} no longer exist on the remote.`), button('Clean up…', { small: true, onClick: async () => {
+                if (!(await confirm({ title: `Remove stale branches of ${remote}?`, description: `Runs “git remote prune ${remote}”, which removes ${plural(entries.length, 'remote-tracking branch', 'remote-tracking branches')}. Your own branches are not touched.`, confirmLabel: 'Clean up' }))) return;
+                if (await this.#app.act(() => call('diagnosticsPrune', { remote }), 'Stale branches removed.')) stale().then(load);
+              } })),
+            )
+          : result.errors.length ? null : h('div', { class: 'banner ok' }, icon('check'), h('span', { class: 'grow' }, 'No stale remote-tracking branches.')),
+      );
+    };
+    const gc = async () => {
+      const ok = await confirm({ title: 'Clean up and compress the repository?', description: 'Runs “git gc”: packs loose objects and removes unreachable objects older than the grace period (two weeks unless gc.pruneExpire says otherwise), along with expired reflog entries. Commits you might still recover from the last two weeks are kept. This can take a while.', confirmLabel: 'Run cleanup', danger: true });
+      if (!ok) return;
+      const result = await this.#app.act(() => call('diagnosticsGc'), 'Repository cleaned up.');
+      if (result) load();
+    };
+    load();
+    await dialog({
+      title: 'Repository diagnostics',
+      description: 'Size, object counts and health of this repository. Nothing is changed unless you choose a cleanup and confirm it.',
+      size: 'xl',
+      body: [body, h('div', { class: 'config-toolbar' }, button('Check integrity', { small: true, kind: 'ghost', iconName: 'check', onClick: fsck }), button('Find stale branches', { small: true, kind: 'ghost', iconName: 'search', onClick: stale }), button('Clean up (git gc)…', { small: true, kind: 'ghost', iconName: 'trash', onClick: gc })), checks],
+      actions: [{ label: 'Close', value: () => null }],
+      initialFocus: null,
+    });
+  }
+
+  async backup() {
+    let kind = 'full';
+    let parent = null;
+    const where = h('div', { class: 'field-note mono' }, 'No folder chosen');
+    const kinds = h('div', { class: 'segmented' });
+    const note = h('div', { class: 'field-note' });
+    const paint = () => {
+      replace(kinds, [['full', 'Full copy'], ['bare', 'Bare (history only)']].map(([value, label]) => h('button', { type: 'button', class: kind === value ? 'active' : '', onClick: () => ((kind = value), paint()) }, label)));
+      note.textContent = kind === 'full' ? 'Copies the whole folder: working files, uncommitted changes, stashes, settings and hooks.' : 'A mirror of every branch, tag and reference (git clone --mirror). Uncommitted changes, stashes and settings are not included.';
+    };
+    paint();
+    const choice = await dialog({
+      title: 'Back up repository',
+      description: 'The backup goes into a new folder with the date in its name, so nothing existing is overwritten. It is checked with git fsck afterwards.',
+      wide: true,
+      body: [kinds, note, h('div', { class: 'config-toolbar' }, button('Choose folder…', { small: true, iconName: 'folder', onClick: async () => {
+        const chosen = await call('backup.chooseFolder', { purpose: 'save', current: parent }).catch((error) => (showError(error), null));
+        if (chosen) (parent = chosen), (where.textContent = chosen);
+      } }), where)],
+      actions: [
+        { label: 'Restore a backup…', value: () => 'restore' },
+        { label: 'Cancel', value: () => null },
+        { label: 'Back up', primary: true, disabled: () => !parent, value: () => 'backup' },
+      ],
+    });
+    if (choice === 'restore') return this.restore();
+    if (choice !== 'backup') return;
+    let created = null;
+    const ok = await this.#app.act(async () => {
+      const result = await call('backupCreate', { kind, parent });
+      created = result.backup;
+      return result;
+    }, 'Backup saved.');
+    if (ok && created && !created.verification.ok) showError(new Error(`The backup at ${created.path} did not pass its check: ${[...created.verification.problems, ...created.verification.missingRefs].slice(0, 5).join('; ')}`));
+  }
+
+  async restore() {
+    const source = await call('backup.chooseFolder', { purpose: 'source' }).catch((error) => (showError(error), null));
+    if (!source) return;
+    let backup;
+    try {
+      backup = await call('backupInspect', { path: source });
+    } catch (error) {
+      return showError(error);
+    }
+    let parent = null;
+    const where = h('div', { class: 'field-note mono' }, 'No folder chosen');
+    const name = h('input', { type: 'text', value: source.split(/[\\/]/).pop().replace(/\.git$/, '').replace(/-backup-\d{8}-\d{6}$/, '-restored'), spellcheck: 'false', 'aria-label': 'Folder name' });
+    const result = await dialog({
+      title: 'Restore a backup',
+      description: `${source} is a ${backup.kind === 'full' ? 'full copy' : 'bare backup'} with ${plural(backup.verification.refs, 'branch or tag', 'branches and tags')}. It is restored into a new folder; existing repositories are never overwritten.`,
+      wide: true,
+      body: [
+        h('div', { class: `banner ${backup.verification.ok ? 'ok' : 'error'}` }, icon(backup.verification.ok ? 'check' : 'alert'), h('span', { class: 'grow' }, backup.verification.ok ? 'The backup passed its integrity check.' : `The backup failed its integrity check and cannot be restored: ${backup.verification.problems.slice(0, 3).join('; ')}`)),
+        h('div', { class: 'config-toolbar' }, button('Choose where…', { small: true, iconName: 'folder', onClick: async () => {
+          const chosen = await call('backup.chooseFolder', { purpose: 'restore' }).catch((error) => (showError(error), null));
+          if (chosen) (parent = chosen), (where.textContent = chosen);
+        } }), where),
+        h('label', { class: 'field' }, 'New folder name', name),
+      ],
+      actions: [
+        { label: 'Cancel', value: () => null },
+        { label: 'Restore', primary: true, disabled: () => !backup.verification.ok || !parent || !name.value.trim(), value: () => ({ source, parent, name: name.value.trim() }) },
+      ],
+    });
+    if (!result) return;
+    let restored = null;
+    const ok = await this.#app.act(async () => {
+      const response = await call('backupRestore', result);
+      restored = response.restored;
+      return response;
+    }, 'Backup restored.');
+    if (ok && restored && (await confirm({ title: 'Open the restored repository?', description: restored.path, confirmLabel: 'Open' }))) this.#app.openRepository(restored.path);
   }
 }

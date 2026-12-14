@@ -327,6 +327,76 @@ export class AppWorkspace {
     return done(`Removed the submodule ${target}. Commit the change to .gitmodules to finish.`);
   }
 
+  async lfsStatus() {
+    return this.#repo.lfs.status();
+  }
+
+  async lfsInstall() {
+    await this.#repo.lfs.install();
+    return done('Git LFS is set up for this repository.');
+  }
+
+  async lfsTrack({ pattern } = {}) {
+    const value = await this.#repo.lfs.track({ pattern });
+    return done(`Files matching ${value} are now stored with Git LFS. Commit .gitattributes to share the rule; files already committed keep their history.`);
+  }
+
+  async lfsUntrack({ pattern } = {}) {
+    const value = await this.#repo.lfs.untrack({ pattern });
+    return done(`Files matching ${value} are no longer stored with Git LFS from now on. Commit .gitattributes to share the change.`);
+  }
+
+  async lfsFetch() {
+    const remote = await this.#repo.lfs.fetch();
+    return done(`Downloaded the Git LFS files of this branch from ${remote}.`);
+  }
+
+  async lfsPull() {
+    const remote = await this.#repo.lfs.pull();
+    return done(`Downloaded the Git LFS files from ${remote} and put them in the working tree.`);
+  }
+
+  async lfsPush() {
+    const remote = await this.#repo.lfs.push();
+    return done(`Uploaded the Git LFS files of this branch to ${remote}.`);
+  }
+
+  async diagnostics() {
+    return this.#repo.diagnostics.summary();
+  }
+
+  async diagnosticsFsck() {
+    return this.#repo.diagnostics.fsck();
+  }
+
+  async diagnosticsStaleRefs() {
+    return this.#repo.diagnostics.staleRemoteRefs();
+  }
+
+  async diagnosticsPrune({ remote } = {}) {
+    const name = await this.#repo.diagnostics.pruneRemote({ remote });
+    return done(`Removed the remote-tracking branches that no longer exist on ${name}.`);
+  }
+
+  async diagnosticsGc() {
+    const { before, after } = await this.#repo.diagnostics.gc();
+    return done('Git cleaned up and compressed the repository.', { before, after });
+  }
+
+  async backupCreate({ kind = 'full', parent } = {}) {
+    const result = await this.#repo.backup.create({ kind, parent });
+    return done(result.verification.ok ? `Saved and verified the backup at ${result.path}.` : `Saved the backup at ${result.path}, but its check found problems.`, { backup: result });
+  }
+
+  async backupInspect({ path: source } = {}) {
+    return this.#repo.backup.inspect({ path: source });
+  }
+
+  async backupRestore({ source, parent, name } = {}) {
+    const result = await this.#repo.backup.restore({ source, parent, name });
+    return done(`Restored the backup to ${result.path}.`, { restored: result });
+  }
+
   async noteGet({ sha } = {}) {
     return this.#repo.notes.get(sha);
   }

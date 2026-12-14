@@ -258,7 +258,19 @@ async function chooseArchiveFile(name, extension) {
   return result.canceled ? null : result.filePath ?? null;
 }
 
+async function chooseBackupFolder(purpose, current) {
+  const titles = { save: 'Choose where to save the backup', source: 'Choose the backup to restore', restore: 'Choose where to restore the backup' };
+  const result = await dialog.showOpenDialog(window, {
+    title: titles[purpose] ?? titles.save,
+    buttonLabel: 'Choose',
+    defaultPath: typeof current === 'string' && path.isAbsolute(current) ? current : undefined,
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  return result.canceled ? null : result.filePaths[0] ?? null;
+}
+
 const CLONE_METHODS = {
+  'backup.chooseFolder': (args) => chooseBackupFolder(args?.purpose, args?.current),
   'archive.chooseFile': (args) => chooseArchiveFile(args?.name, args?.extension),
   'clone.defaults': () => ({ parent: defaultCloneParent() }),
   'clone.chooseFolder': (args) => chooseCloneParent(args?.current),
@@ -407,6 +419,10 @@ function buildMenu() {
         { label: 'Edit .gitattributes…', click: () => send('edit-gitattributes') },
         { label: 'Hooks…', click: () => send('hooks') },
         { label: 'Submodules…', click: () => send('submodules') },
+        { label: 'Git LFS…', click: () => send('lfs') },
+        { type: 'separator' },
+        { label: 'Diagnostics…', click: () => send('diagnostics') },
+        { label: 'Back Up or Restore…', click: () => send('backup') },
         { label: 'Export Archive…', click: () => send('archive') },
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Recovery Center…', click: () => send('recovery') },
