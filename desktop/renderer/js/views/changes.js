@@ -577,6 +577,7 @@ export class ChangesView {
     const commit = async () => {
       if (commitButton.disabled) return;
       if (!(await this.#secretCheck(draft.amend ? {} : current()?.request ?? {}))) return;
+      if (!(await this.#app.automation.gate('pre-commit'))) return;
       if (draft.amend) {
         const ok = await this.#app.act(() => this.#app.call('amend', { message: message() }), 'Amended.');
         if (ok) Object.assign(draft, EMPTY_DRAFT);
@@ -618,6 +619,22 @@ export class ChangesView {
       : null;
     const undoButton = state.repository.head && !draft.amend ? button('', { small: true, kind: 'ghost', iconName: 'arrowLeft', title: 'Undo the last commit (its changes go back to Staged)', onClick: () => this.#app.git.undoLastCommit() }) : null;
 
+    const templateButton = draft.amend
+      ? null
+      : button('Template', {
+          small: true,
+          kind: 'ghost',
+          title: 'Fill the commit form from a template',
+          onClick: (event) =>
+            this.#app.automation.pickTemplate(event.currentTarget, (filled) => {
+              if (filled.type && (types.some((entry) => entry.type === filled.type) || state.commit.allowCustomType)) draft.type = filled.type;
+              if (filled.scope) Object.assign(draft, { scope: filled.scope, noScope: false });
+              if (filled.description) draft.description = filled.description;
+              if (filled.body) Object.assign(draft, { body: filled.body, showDetails: true });
+              if (filled.footer) Object.assign(draft, { footer: filled.footer, showDetails: true });
+              this.#app.show('changes');
+            }),
+        });
     const targetPicker =
       targets.length > 1
         ? h(
@@ -630,7 +647,7 @@ export class ChangesView {
     const box = h(
       'div',
       { class: 'commit-box' },
-      h('div', { class: 'commit-head' }, icon(draft.amend ? 'edit' : 'sparkle', 'commit-head-icon'), h('span', { class: 'pane-title' }, draft.amend ? 'Amend last commit' : `Commit to ${branch}`), draft.amend ? null : targetPicker, h('span', { class: 'commit-head-tools' }, amendToggle, undoButton)),
+      h('div', { class: 'commit-head' }, icon(draft.amend ? 'edit' : 'sparkle', 'commit-head-icon'), h('span', { class: 'pane-title' }, draft.amend ? 'Amend last commit' : `Commit to ${branch}`), draft.amend ? null : targetPicker, h('span', { class: 'commit-head-tools' }, templateButton, amendToggle, undoButton)),
       amendNote,
       h('div', { class: 'commit-line' }, typeButton, h('div', { class: 'scope-wrap', title: 'Scope: the part of the project this change is about' }, h('span', { class: 'scope-label' }, 'scope'), scopeInput, scopeToggle, scopeList), h('div', { class: 'summary-wrap' }, summary, counter)),
       tips,
