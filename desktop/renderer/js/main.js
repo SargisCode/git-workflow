@@ -16,6 +16,7 @@ import { BisectDialog } from './bisect.js';
 import { confirmWithPreview } from './impact.js';
 import { BlameDialog, CompareDialog, FileHistoryDialog } from './inspect.js';
 import { RecoveryDialog } from './recovery.js';
+import { SigningDialog } from './signing.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -67,6 +68,7 @@ class App {
   blamer = new BlameDialog(this);
   comparer = new CompareDialog(this);
   recovery = new RecoveryDialog(this);
+  signing = new SigningDialog(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -358,6 +360,8 @@ class App {
         return this.state ? this.worktreeList.open() : null;
       case 'bisect':
         return this.state ? this.bisector.open() : null;
+      case 'signing':
+        return this.state ? this.signing.open() : null;
       case 'recovery':
         return this.state ? this.recovery.open() : null;
       case 'compare':

@@ -1365,3 +1365,6 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .recovery-row .list-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recovery-row .list-meta { display: flex; gap: 8px; font-size: 11.5px; color: var(--text-muted); }
 .recovery-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.signing-keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.signature .tag { display: inline-flex; align-items: center; gap: 4px; }
+.signature .tag [data-icon] { width: 12px; height: 12px; }
