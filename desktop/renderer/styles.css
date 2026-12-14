@@ -1368,3 +1368,8 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .signing-keys { display: flex; flex-wrap: wrap; gap: 6px; }
 .signature .tag { display: inline-flex; align-items: center; gap: 4px; }
 .signature .tag [data-icon] { width: 12px; height: 12px; }
+.note-card .card-head { display: flex; align-items: center; justify-content: space-between; }
+.note-actions { display: inline-flex; gap: 4px; }
+.note-body { margin: 0; padding: 10px 14px 14px; white-space: pre-wrap; }
+.note-card .field-note { padding: 4px 14px 12px; }
+.field .segmented { align-self: flex-start; }

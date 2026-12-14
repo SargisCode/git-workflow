@@ -1,6 +1,7 @@
 import { diffView } from '../diff.js';
 import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { colorFor, fullDate, initials, plural, statusLetter, timeAgo } from '../format.js';
+import { noteCard } from '../notes-archive.js';
 import { signatureBadge } from '../signing.js';
 import { popover } from '../ui.js';
 
@@ -179,6 +180,7 @@ export class HistoryView {
       file ? { icon: 'history', label: 'File history', title: 'List every commit that changed this file', run: () => this.#app.fileHistory.open({ path: file, ref: viewingOther ? commit.sha : 'HEAD' }) } : null,
       { icon: 'fit', label: 'Compare…', title: 'See everything that differs between this commit and another branch, tag or commit', run: () => this.#app.comparer.open({ from: commit.sha, to: this.#app.state.repository.branch ?? 'HEAD' }) },
       { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha, commit: { sha: commit.sha, short: target.short, subject: target.subject, date: commit.date ?? null } }) },
+      { icon: 'fetch', label: 'Export archive…', title: 'Save the files of this commit as a ZIP or tar archive', run: () => this.#app.archiver.open({ ref: commit.sha, label: `${target.short} “${target.subject}”` }) },
       { icon: 'tag', label: 'Tag…', title: 'Give this commit a name such as a version number', run: () => git.createTag(commit.sha, `${target.short} “${target.subject}”`) },
     ].filter(Boolean);
   }
@@ -268,6 +270,7 @@ export class HistoryView {
           h('dt', {}, 'Commit'), h('dd', { class: 'mono' }, commit.sha),
           commit.parents.length ? [h('dt', {}, commit.parents.length > 1 ? 'Parents' : 'Parent'), h('dd', { class: 'mono' }, commit.parents.map((parent) => parent.slice(0, 10)).join('  '))] : null,
         ),
+        noteCard(this.#app, commit),
         files,
         diffBox,
       ),

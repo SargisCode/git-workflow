@@ -246,7 +246,20 @@ async function chooseWorktreeParent(current) {
   return result.canceled ? null : result.filePaths[0] ?? null;
 }
 
+async function chooseArchiveFile(name, extension) {
+  const safe = typeof name === 'string' && /^[\w.-]{1,120}$/.test(name) ? name : 'archive';
+  const ext = ['.zip', '.tar.gz', '.tar'].includes(extension) ? extension : '.zip';
+  const result = await dialog.showSaveDialog(window, {
+    title: 'Save archive',
+    buttonLabel: 'Save',
+    defaultPath: path.join(app.getPath('downloads'), `${safe}${ext}`),
+    filters: [{ name: ext.slice(1).toUpperCase(), extensions: [ext.split('.').pop()] }],
+  });
+  return result.canceled ? null : result.filePath ?? null;
+}
+
 const CLONE_METHODS = {
+  'archive.chooseFile': (args) => chooseArchiveFile(args?.name, args?.extension),
   'clone.defaults': () => ({ parent: defaultCloneParent() }),
   'clone.chooseFolder': (args) => chooseCloneParent(args?.current),
   'worktree.chooseFolder': (args) => chooseWorktreeParent(args?.current),
@@ -388,6 +401,7 @@ function buildMenu() {
         { label: 'New Tag…', click: () => send('new-tag') },
         { label: 'Remotes…', click: () => send('remotes') },
         { label: 'Commit Signing…', click: () => send('signing') },
+        { label: 'Export Archive…', click: () => send('archive') },
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Recovery Center…', click: () => send('recovery') },
         { label: 'Clean Untracked Files…', click: () => send('clean') },

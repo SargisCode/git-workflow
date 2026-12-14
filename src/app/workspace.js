@@ -234,6 +234,29 @@ export class AppWorkspace {
     return this.#run('commit', options);
   }
 
+  async noteGet({ sha } = {}) {
+    return this.#repo.notes.get(sha);
+  }
+
+  async noteSet({ sha, text } = {}) {
+    const note = await this.#repo.notes.set(sha, text);
+    return done('Saved the note.', { note });
+  }
+
+  async noteRemove({ sha } = {}) {
+    await this.#repo.notes.remove(sha);
+    return done('Removed the note.');
+  }
+
+  async archiveName({ ref = 'HEAD' } = {}) {
+    return { name: await this.#repo.archive.suggestName(ref) };
+  }
+
+  async exportArchive({ ref, format = 'zip', destination, prefix = null } = {}) {
+    const result = await this.#repo.archive.create({ ref, format, destination, prefix: optionalText(prefix, 'prefix') ?? null });
+    return done(`Saved ${result.destination}.`, { archive: result });
+  }
+
   async signingStatus() {
     return this.#repo.signing.status();
   }

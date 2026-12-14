@@ -15,6 +15,8 @@ import { SecretScanService } from './secrets.js';
 import { ImpactService } from './impact.js';
 import { RecoveryService } from './recovery.js';
 import { SigningService } from './signing.js';
+import { NotesService } from './notes.js';
+import { ArchiveService } from './archive.js';
 import { BlobService } from './blobs.js';
 import { PartialStagingService } from './partial.js';
 import { CleanService } from './clean.js';
@@ -79,6 +81,8 @@ export class Repository {
   #impact;
   #recovery;
   #signing;
+  #notes;
+  #archive;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -173,6 +177,14 @@ export class Repository {
 
   get blobs() {
     return (this.#blobs ??= new BlobService(this));
+  }
+
+  get notes() {
+    return (this.#notes ??= new NotesService(this));
+  }
+
+  get archive() {
+    return (this.#archive ??= new ArchiveService(this));
   }
 
   get signing() {
