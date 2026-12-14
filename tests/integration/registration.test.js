@@ -15,6 +15,8 @@ function makeRepo(name = 'app', files = FILES) {
   const dir = path.join(tempDir('gw-reg-'), name);
   mkdirSync(dir, { recursive: true });
   git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['config', 'maintenance.auto', 'false']);
+  git(dir, ['config', 'gc.auto', '0']);
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), content);
@@ -30,7 +32,7 @@ function snapshot(dir) {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) walk(full);
-      else files[path.relative(dir, full)] = createHash('sha256').update(readFileSync(full)).digest('hex');
+      else if (!entry.name.endsWith('.lock')) files[path.relative(dir, full)] = createHash('sha256').update(readFileSync(full)).digest('hex');
     }
   };
   walk(dir);

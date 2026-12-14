@@ -388,6 +388,7 @@ function buildMenu() {
         { label: 'New Tag…', click: () => send('new-tag') },
         { label: 'Remotes…', click: () => send('remotes') },
         { label: 'Reflog…', click: () => send('reflog') },
+        { label: 'Recovery Center…', click: () => send('recovery') },
         { label: 'Clean Untracked Files…', click: () => send('clean') },
         { label: 'Worktrees…', click: () => send('worktrees') },
         { label: 'Bisect…', click: () => send('bisect') },

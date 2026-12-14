@@ -234,6 +234,15 @@ export class AppWorkspace {
     return this.#run('commit', options);
   }
 
+  async recoveryList() {
+    return this.#repo.recovery.list();
+  }
+
+  async recoverStash({ sha, message = null } = {}) {
+    const stash = await this.#repo.recovery.restoreStash({ sha, message: optionalText(message, 'message') ?? null });
+    return done(`Restored “${stash.subject}” to the stash list. Apply it from Stashes when you are ready.`);
+  }
+
   async previewImpact(request = {}) {
     return this.#repo.impact.preview(request);
   }
