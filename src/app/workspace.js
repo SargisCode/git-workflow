@@ -103,7 +103,8 @@ export class AppWorkspace {
     };
   }
 
-  async diff({ path: file, kind, area }) {
+  async diff({ path: file, kind, area, ignoreWhitespace = false }) {
+    const space = ignoreWhitespace === true ? ['-w'] : [];
     const repo = this.#repo;
     if (kind === 'area') {
       if (typeof area !== 'string' || !area) throw new UsageError('Pass the component of the staging area.');
@@ -112,14 +113,14 @@ export class AppWorkspace {
     }
     const [checked] = requirePaths([file]);
     if (kind === 'staged') {
-      return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '--cached', '-M', '--', checked], { trim: false }));
+      return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '--cached', '-M', ...space, '--', checked], { trim: false }));
     }
     const [entry] = await repo.index.status([`:(top,literal)${checked}`]);
     if (entry?.kind === 'untracked' && entry.path.text === checked && !isNestedRepository(entry)) {
       const result = await repo.git.run(['diff', '--no-index', '--', '/dev/null', checked]);
       return truncate(result.stdout);
     }
-    return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '-M', '--', checked], { trim: false }));
+    return truncate(await repo.git.output(['--literal-pathspecs', 'diff', '-M', ...space, '--', checked], { trim: false }));
   }
 
   async stage({ paths, to }) {
@@ -246,8 +247,8 @@ export class AppWorkspace {
     return this.#repo.history.show(sha);
   }
 
-  async commitDiff({ sha, path: file = null }) {
-    return this.#repo.history.diff(sha, optionalText(file, 'path') ?? null);
+  async commitDiff({ sha, path: file = null, ignoreWhitespace = false }) {
+    return this.#repo.history.diff(sha, optionalText(file, 'path') ?? null, { ignoreWhitespace: ignoreWhitespace === true });
   }
 
   async stashes() {
@@ -274,8 +275,8 @@ export class AppWorkspace {
     return done(`Dropped ${ref}.`);
   }
 
-  async stashDiff({ ref }) {
-    return this.#repo.stashes.diff(ref);
+  async stashDiff({ ref, ignoreWhitespace = false }) {
+    return this.#repo.stashes.diff(ref, { ignoreWhitespace: ignoreWhitespace === true });
   }
 
   async conflicts() {
@@ -411,8 +412,12 @@ export class AppWorkspace {
     return this.#repo.restore.preview({ sha, paths, target: await this.#restoreTarget(target) });
   }
 
-  async restoreDiff({ sha, path: file, target = 'worktree' } = {}) {
-    return this.#repo.restore.diff({ sha, path: file, target });
+  async restoreDiff({ sha, path: file, target = 'worktree', ignoreWhitespace = false } = {}) {
+    return this.#repo.restore.diff({ sha, path: file, target, ignoreWhitespace: ignoreWhitespace === true });
+  }
+
+  async diffBlob({ rev, path: file } = {}) {
+    return this.#repo.blobs.read({ rev, path: file });
   }
 
   async restore({ sha, paths, target = 'worktree', acknowledged = [] } = {}) {

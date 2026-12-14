@@ -1241,3 +1241,34 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
   .app { background: var(--window); }
 }
 .choice-card .list-meta { white-space: normal; overflow: visible; text-overflow: clip; }
+.diff-view { display: flex; flex-direction: column; min-width: 0; }
+.diff-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--hairline); }
+.diff-toolbar > .seg { height: 26px; padding: 0 12px; border: 0; border-radius: 7px; background: var(--surface-hover); color: var(--text-muted); font-size: 12px; font-weight: 520; cursor: pointer; box-shadow: 0 0 0 1px var(--border) inset; }
+.diff-toolbar > .seg.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px var(--accent-line) inset; }
+.card .diff-toolbar { background: transparent; }
+.diff-body { min-width: 0; overflow-x: auto; }
+.diff-file { gap: 8px; }
+.diff-file-name { overflow: hidden; text-overflow: ellipsis; }
+.diff .word.add { background: rgba(62, 207, 142, 0.28); border-radius: 2px; }
+.diff .word.del { background: rgba(255, 95, 109, 0.28); border-radius: 2px; }
+.diff.side-by-side { min-width: 0; width: 100%; }
+.diff-split-row { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px minmax(0, 1fr); white-space: pre-wrap; word-break: break-all; }
+.diff-split-row .ln { color: var(--text-faint); text-align: right; padding-right: 8px; opacity: 0.75; user-select: none; font-size: 11px; font-variant-numeric: tabular-nums; }
+.diff-split-row .code { padding: 0 12px 0 6px; border-right: 1px solid var(--hairline); }
+.diff-split-row .code:last-child { border-right: 0; }
+.diff-split-row .del { background: var(--diff-del); }
+.diff-split-row .ln.del { color: var(--red); box-shadow: 3px 0 0 var(--red) inset; }
+.diff-split-row .add { background: var(--diff-add); }
+.diff-split-row .ln.add { color: var(--green); box-shadow: 3px 0 0 var(--green) inset; }
+.diff-split-row .ctx.code { color: var(--text-muted); }
+.diff-split-row .empty { background: var(--surface-hover); opacity: 0.5; }
+.diff-split-row.hunk { grid-template-columns: 1fr; color: var(--accent); background: linear-gradient(90deg, var(--accent-soft), transparent 70%); margin: 10px 0 2px; font-size: 11px; }
+.diff-split-row.hunk .code { padding: 2px 0 2px 10px; border: 0; }
+.diff-binary { margin: 0 16px 8px; }
+.diff-images { display: flex; gap: 16px; flex-wrap: wrap; padding: 8px 18px; }
+.diff-image { margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.diff-image img { max-width: 320px; max-height: 240px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius-sm); background: repeating-conic-gradient(var(--surface-hover) 0 25%, transparent 0 50%) 50% / 16px 16px; }
+.diff-image.before img { box-shadow: 0 0 0 2px var(--red-soft); }
+.diff-image.after img { box-shadow: 0 0 0 2px var(--green-soft); }
+.diff-image figcaption { font-size: 11px; color: var(--text-faint); }
+.diff-raw { padding: 8px 18px; white-space: pre-wrap; }

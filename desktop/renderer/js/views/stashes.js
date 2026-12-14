@@ -1,4 +1,4 @@
-import { renderDiff } from '../diff.js';
+import { diffView } from '../diff.js';
 import { button, h, icon, replace } from '../dom.js';
 import { fullDate, timeAgo } from '../format.js';
 import { confirm } from '../ui.js';
@@ -6,7 +6,6 @@ import { confirm } from '../ui.js';
 export class StashesView {
   #app;
   #selected = null;
-  #token = 0;
 
   constructor(app) {
     this.#app = app;
@@ -76,10 +75,6 @@ export class StashesView {
       diff.append(h('div', { class: 'empty-state' }, icon('stash'), h('strong', {}, 'Nothing selected')));
       return;
     }
-    const token = ++this.#token;
-    this.#app
-      .call('stashDiff', { ref: selected.ref })
-      .then((result) => token === this.#token && replace(diff, renderDiff(result)))
-      .catch((error) => token === this.#token && replace(diff, h('div', { class: 'diff-note' }, error.message)));
+    replace(diff, diffView({ load: (options) => this.#app.call('stashDiff', { ref: selected.ref, ...options }), images: { old: `${selected.ref}^1`, new: selected.ref } }));
   }
 }

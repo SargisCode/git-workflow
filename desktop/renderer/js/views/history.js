@@ -1,4 +1,4 @@
-import { renderDiff } from '../diff.js';
+import { diffView } from '../diff.js';
 import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { colorFor, fullDate, initials, plural, statusLetter, timeAgo } from '../format.js';
 import { popover } from '../ui.js';
@@ -267,12 +267,7 @@ export class HistoryView {
       ),
     );
     if (commit.files.length === 0) return;
-    const token = ++this.#token;
-    try {
-      const diff = await this.#app.call('commitDiff', { sha: commit.sha, path: this.#file });
-      if (token === this.#token) replace(diffBox, h('div', { class: 'card' }, renderDiff(diff)));
-    } catch (error) {
-      if (token === this.#token) replace(diffBox, h('div', { class: 'diff-note' }, error.message));
-    }
+    const file = this.#file;
+    replace(diffBox, h('div', { class: 'card' }, diffView({ load: (options) => this.#app.call('commitDiff', { sha: commit.sha, path: file, ...options }), images: { old: commit.parents[0] ?? null, new: commit.sha } })));
   }
 }

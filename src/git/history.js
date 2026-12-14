@@ -125,9 +125,9 @@ export class HistoryService {
     };
   }
 
-  async diff(sha, path = null) {
+  async diff(sha, path = null, { ignoreWhitespace = false } = {}) {
     requireSha(sha);
-    const args = ['show', '--format=', '-M', '--diff-merges=first-parent', sha, '--'];
+    const args = ['show', '--format=', '-M', ...(ignoreWhitespace ? ['-w'] : []), '--diff-merges=first-parent', sha, '--'];
     if (path) args.push(`:(top,literal)${path}`);
     const text = await this.#git.output(args, { trim: false });
     return text.length > DIFF_LIMIT ? { text: text.slice(0, DIFF_LIMIT), truncated: true } : { text, truncated: false };

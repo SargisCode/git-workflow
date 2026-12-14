@@ -100,10 +100,10 @@ export class RestoreService {
     return { sha, target, files: result };
   }
 
-  async diff({ sha, path: file, target }) {
+  async diff({ sha, path: file, target, ignoreWhitespace = false }) {
     await this.#commit(sha);
     const [checked] = requireRestorePaths([file]);
-    const args = ['--literal-pathspecs', 'diff', '-R', ...(target === 'index' ? ['--cached'] : []), sha, '--', checked];
+    const args = ['--literal-pathspecs', 'diff', '-R', ...(ignoreWhitespace ? ['-w'] : []), ...(target === 'index' ? ['--cached'] : []), sha, '--', checked];
     const text = await this.#git.output(args, { trim: false });
     return text.length > DIFF_LIMIT ? { text: text.slice(0, DIFF_LIMIT), truncated: true } : { text, truncated: false };
   }

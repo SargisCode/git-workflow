@@ -1,4 +1,4 @@
-import { renderDiff } from '../diff.js';
+import { diffView } from '../diff.js';
 import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { plural, statusLetter } from '../format.js';
 import { popover } from '../ui.js';
@@ -110,13 +110,9 @@ export class ChangesView {
         ? h('span', { class: 'pane-title diff-path' }, `Staging area · ${selection.area}`)
         : h('span', { class: 'pane-title diff-path', title: selection.path }, slash >= 0 ? h('span', { class: 'diff-dir' }, selection.path.slice(0, slash + 1)) : null, h('span', { class: 'diff-base' }, selection.path.slice(slash + 1)));
     replace(this.#diffHead, label, tag);
-    try {
-      const result = await this.#app.call('diff', selection);
-      if (token !== this.#diffToken) return;
-      replace(this.#diffBody, renderDiff(result));
-    } catch (error) {
-      if (token !== this.#diffToken) return;
-      replace(this.#diffBody, h('div', { class: 'diff-note' }, error.message));
+    const images = selection.kind === 'staged' ? { old: 'HEAD', new: ':' } : selection.kind === 'worktree' ? { old: ':', new: 'worktree' } : null;
+    if (token === this.#diffToken) {
+      replace(this.#diffBody, diffView({ load: (options) => this.#app.call('diff', { ...selection, ...options }), images, whitespace: selection.kind !== 'area' }));
     }
   }
 
