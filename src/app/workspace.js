@@ -135,6 +135,17 @@ export class AppWorkspace {
     return inspectPatch(text);
   }
 
+  async rewritePlan({ base } = {}) {
+    return this.#repo.rewrite.plan({ base });
+  }
+
+  async rewriteHistory({ base, head, steps, backup = true } = {}) {
+    const result = await this.#repo.rewrite.apply({ base, head, steps, backup: backup !== false });
+    if (!result.changed) return done('Nothing changed: the new history is the same as before.', { rewrite: result });
+    const kept = result.backup ? ` The previous history is kept on ${result.backup}.` : '';
+    return done(`Rewrote ${result.branch}: it now has ${result.commits === 1 ? '1 commit' : `${result.commits} commits`} after the starting point.${kept}`, { rewrite: result });
+  }
+
   async bisectStatus() {
     return this.#repo.bisect.status();
   }

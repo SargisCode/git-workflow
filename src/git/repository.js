@@ -9,6 +9,7 @@ import { ConflictResolver } from './conflicts.js';
 import { GitIndex } from './git-index.js';
 import { HistoryService } from './history.js';
 import { BisectService } from './bisect.js';
+import { HistoryRewriteService } from './rewrite.js';
 import { BlobService } from './blobs.js';
 import { PartialStagingService } from './partial.js';
 import { CleanService } from './clean.js';
@@ -67,6 +68,7 @@ export class Repository {
   #blobs;
   #partial;
   #bisect;
+  #rewrite;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -161,6 +163,10 @@ export class Repository {
 
   get blobs() {
     return (this.#blobs ??= new BlobService(this));
+  }
+
+  get rewrite() {
+    return (this.#rewrite ??= new HistoryRewriteService(this));
   }
 
   get bisect() {

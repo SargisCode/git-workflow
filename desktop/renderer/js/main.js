@@ -13,6 +13,7 @@ import { ReflogDialog } from './reflog.js';
 import { RestoreDialog } from './restore.js';
 import { WorktreesDialog } from './worktrees.js';
 import { BisectDialog } from './bisect.js';
+import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
 import { ChangesView } from './views/changes.js';
@@ -58,6 +59,7 @@ class App {
   restorer = new RestoreDialog(this);
   worktreeList = new WorktreesDialog(this);
   bisector = new BisectDialog(this);
+  rewriter = new RewriteDialog(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';

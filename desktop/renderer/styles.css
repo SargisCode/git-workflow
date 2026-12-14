@@ -1297,3 +1297,18 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .bisect-log summary { cursor: pointer; color: var(--text-muted); font-size: 12px; }
 .bisect-log pre { margin: 8px 0 0; padding: 10px 12px; font-size: 11px; white-space: pre-wrap; word-break: break-all; background: var(--surface-hover); border-radius: var(--radius-sm); }
 .bisect-start .input-row > span { width: 210px; flex: none; color: var(--text-muted); font-size: 12px; }
+.rewrite { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rewrite-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow: auto; }
+.rewrite-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-hover); }
+.rewrite-row.drop { opacity: 0.55; }
+.rewrite-row.drop .rewrite-subject { text-decoration: line-through; }
+.rewrite-row.squash, .rewrite-row.fixup { margin-left: 28px; border-style: dashed; }
+.rewrite-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rewrite-move { display: inline-flex; gap: 2px; }
+.rewrite-action { width: 190px; flex: none; }
+.rewrite-sha { color: var(--text-muted); font-size: 12px; }
+.rewrite-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rewrite-hint { padding-left: 4px; }
+.rewrite-message { width: 100%; box-sizing: border-box; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; resize: vertical; }
+.rewrite-summary { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.rewrite > p.list-meta { white-space: normal; line-height: 1.45; }

@@ -30,6 +30,8 @@ export const WORKSPACE_MODES = Object.freeze({
   stage: WRITE,
   stageLines: WRITE,
   bisectStatus: READ,
+  rewritePlan: READ,
+  rewriteHistory: DESTRUCTIVE,
   bisectStart: WRITE,
   bisectMark: WRITE,
   bisectReset: WRITE,
@@ -101,7 +103,7 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['rewriteHistory', 'bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 
@@ -109,6 +111,7 @@ const LABELS = {
   stage: 'Stage',
   stageLines: 'Stage lines',
   bisectStart: 'Start bisect',
+  rewriteHistory: 'Edit history',
   bisectMark: 'Mark commit',
   bisectReset: 'End bisect',
   unstageLines: 'Unstage lines',
