@@ -21,6 +21,9 @@ import { ConfigEditorService } from './config-editor.js';
 import { RepoFilesService } from './repo-files.js';
 import { HooksService } from './hooks.js';
 import { SubmodulesService } from './submodules.js';
+import { LfsService } from './lfs.js';
+import { DiagnosticsService } from './diagnostics.js';
+import { BackupService } from './backup.js';
 import { BlobService } from './blobs.js';
 import { PartialStagingService } from './partial.js';
 import { CleanService } from './clean.js';
@@ -91,6 +94,9 @@ export class Repository {
   #repoFiles;
   #hooks;
   #submodules;
+  #lfs;
+  #diagnostics;
+  #backup;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -197,6 +203,18 @@ export class Repository {
 
   get hooks() {
     return (this.#hooks ??= new HooksService(this));
+  }
+
+  get lfs() {
+    return (this.#lfs ??= new LfsService(this));
+  }
+
+  get diagnostics() {
+    return (this.#diagnostics ??= new DiagnosticsService(this));
+  }
+
+  get backup() {
+    return (this.#backup ??= new BackupService(this));
   }
 
   get submodules() {

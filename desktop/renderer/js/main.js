@@ -368,6 +368,12 @@ class App {
         return this.state ? this.bisector.open() : null;
       case 'hooks':
         return this.state ? this.tools.hooks() : null;
+      case 'lfs':
+        return this.state ? this.tools.lfs() : null;
+      case 'diagnostics':
+        return this.state ? this.tools.diagnostics() : null;
+      case 'backup':
+        return this.state ? this.tools.backup() : null;
       case 'submodules':
         return this.state ? this.tools.submodules() : null;
       case 'git-config':
