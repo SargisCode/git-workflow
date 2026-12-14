@@ -9,6 +9,7 @@ const PATHS = {
   pull: '<path d="M8 2.5v9M4.5 8l3.5 3.5L11.5 8"/><circle cx="8" cy="14" r=".6"/>',
   push: '<path d="M8 13.5v-9M4.5 8 8 4.5 11.5 8"/><path d="M3 2.5h10"/>',
   refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.5v3h-3"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>',
   check: '<path d="m3.5 8.5 3 3 6-7"/>',
   alert: '<path d="M8 2.5 14 13H2L8 2.5Z"/><path d="M8 6.5v3M8 11.5v.2"/>',
   info: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.5v3.5M8 5v.2"/>',
