@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCloneSource, RepositoryCloner, repositoryName } from '../src/app/clone.js';
 import { GITHUB } from '../src/app/github.js';
+import { GitHubProvider, hostingTarget, isGitHubWebUrl } from '../src/app/hosting.js';
+import { UsageError } from '../src/utils/errors.js';
 import { initRepository } from '../src/app/init.js';
 import { classifyError } from '../src/engine/classify.js';
 import { AuthController } from './auth.js';
@@ -273,7 +275,78 @@ async function chooseBackupFolder(purpose, current) {
   return result.canceled ? null : result.filePaths[0] ?? null;
 }
 
+async function hostingContext() {
+  const repo = desktop.repository;
+  if (!repo) throw new UsageError('Open a repository first.');
+  const target = await hostingTarget(repo);
+  const access = await auth.githubAccess();
+  return { repo, target, access };
+}
+
+async function hostingProvider() {
+  const { repo, target, access } = await hostingContext();
+  if (!target) throw new UsageError('This repository has no remote.');
+  if (!target.provider) throw new UsageError(`The remote ${target.remote} is not on GitHub, GitLab or Bitbucket.`);
+  if (!target.supported) throw new UsageError(`${target.providerName} is detected, but only GitHub is supported so far.`);
+  if (!access.token) throw new UsageError('Link your GitHub account first, in Account Settings.');
+  return { repo, target, access, provider: new GitHubProvider({ token: access.token, fetch: access.fetch, owner: target.owner, repo: target.repo }) };
+}
+
+async function hostingInfo() {
+  const { repo, target, access } = await hostingContext();
+  const head = (await repo.git.run(['rev-parse', 'HEAD'])).stdout.trim() || null;
+  return { target, linked: Boolean(access.token), login: access.login, head };
+}
+
+const HOSTED = {
+  pulls: (provider, args) => provider.pulls(args),
+  pull: (provider, args) => provider.pull(args),
+  createPull: (provider, args) => provider.createPull(args),
+  mergePull: (provider, args) => provider.mergePull(args),
+  issues: (provider, args, access) => provider.issues({ state: args.state, assignee: args.mine ? access.login : null }),
+  issue: (provider, args) => provider.issue(args),
+  createIssue: (provider, args) => provider.createIssue(args),
+  comment: (provider, args) => provider.comment(args),
+  setIssueState: (provider, args) => provider.setIssueState(args),
+  status: (provider, args) => provider.status(args),
+  workflowRuns: (provider, args) => provider.workflowRuns(args),
+  rerunFailed: (provider, args) => provider.rerunFailed(args),
+  releases: (provider) => provider.releases(),
+  generateNotes: (provider, args) => provider.generateNotes(args),
+  createRelease: (provider, args) => provider.createRelease(args),
+};
+
+async function hostingCall(args) {
+  const action = HOSTED[args?.action];
+  if (!action) throw new UsageError('Unknown GitHub action.');
+  const { provider, access } = await hostingProvider();
+  return action(provider, args?.args ?? {}, access);
+}
+
+async function githubNotifications(args) {
+  const access = await auth.githubAccess();
+  if (!access.token) throw new UsageError('Link your GitHub account first, in Account Settings.');
+  return GitHubProvider.notifications({ token: access.token, fetch: access.fetch, all: args?.all === true });
+}
+
+async function githubMarkRead(args) {
+  const access = await auth.githubAccess();
+  if (!access.token) throw new UsageError('Link your GitHub account first, in Account Settings.');
+  return GitHubProvider.markRead({ token: access.token, fetch: access.fetch, id: args?.id });
+}
+
+function openGitHubPage(url) {
+  if (!isGitHubWebUrl(url)) throw new UsageError('Only github.com pages can be opened.');
+  shell.openExternal(url);
+  return true;
+}
+
 const CLONE_METHODS = {
+  'hosting.info': () => hostingInfo(),
+  'hosting.call': (args) => hostingCall(args),
+  'github.notifications': (args) => githubNotifications(args),
+  'github.markRead': (args) => githubMarkRead(args),
+  'github.open': (args) => openGitHubPage(args?.url),
   'backup.chooseFolder': (args) => chooseBackupFolder(args?.purpose, args?.current),
   'archive.chooseFile': (args) => chooseArchiveFile(args?.name, args?.extension),
   'clone.defaults': () => ({ parent: defaultCloneParent() }),
@@ -438,6 +511,17 @@ function buildMenu() {
         { label: 'Compare…', click: () => send('compare') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
+      ],
+    },
+    {
+      label: 'GitHub',
+      submenu: [
+        { label: 'Pull Requests…', click: () => send('github-pulls') },
+        { label: 'Issues…', click: () => send('github-issues') },
+        { label: 'CI Status…', click: () => send('github-ci') },
+        { label: 'Releases…', click: () => send('github-releases') },
+        { type: 'separator' },
+        { label: 'Notifications…', click: () => send('github-notifications') },
       ],
     },
     { role: 'windowMenu' },
