@@ -41,7 +41,7 @@ function messyRepo() {
   repo.git(['commit', '-q', '-m', 'chore: ignore']);
   write(repo, 'notes ñ.txt', 'scratch\n');
   write(repo, 'drafts/a b.md', 'a\n');
-  write(repo, 'drafts/[x]*.md', 'x\n');
+  write(repo, 'drafts/[x] {y}.md', 'x\n');
   write(repo, 'build/out.js', 'out\n');
   write(repo, 'debug.log', 'log\n');
   write(repo, 'mixed/keep.txt', 'keep\n');
@@ -153,7 +153,7 @@ describe('cleaning untracked files', () => {
   it('lists the files inside a folder before it is removed', async () => {
     const repo = messyRepo();
     const contents = await (await workspaceFor(repo.dir)).cleanContents({ path: 'drafts' });
-    expect(contents).toEqual({ path: 'drafts', files: ['drafts/[x]*.md', 'drafts/a b.md'], truncated: false });
+    expect(contents).toEqual({ path: 'drafts', files: ['drafts/[x] {y}.md', 'drafts/a b.md'], truncated: false });
     await expect((await workspaceFor(repo.dir)).cleanContents({ path: '../outside' })).rejects.toThrow(/outside the repository/);
   });
 });
