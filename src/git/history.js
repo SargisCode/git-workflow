@@ -7,6 +7,8 @@ const LOG_FORMAT = ['%H', '%h', '%P', '%an', '%ae', '%at', '%D', '%s'].join(FIEL
 const SHOW_FORMAT = ['%H', '%h', '%P', '%an', '%ae', '%at', '%cn', '%ct', '%D', '%B'].join(FIELD);
 const SHA = /^[0-9a-f]{4,64}$/i;
 const DIFF_LIMIT = 512 * 1024;
+const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
+const PUBLISHED_LIMIT = 1000;
 
 function parseRefs(text) {
   return text
@@ -67,6 +69,32 @@ export class HistoryService {
       for (const commit of page) commit.onCurrent = !own.has(commit.sha);
     }
     return { commits: page, more: commits.length > count };
+  }
+
+  async publishedCommits(shas) {
+    if (!Array.isArray(shas) || shas.some((sha) => typeof sha !== 'string' || !FULL_SHA.test(sha))) throw new UsageError('Pass full commit IDs.');
+    const unique = [...new Set(shas.map((sha) => sha.toLowerCase()))];
+    if (unique.length > PUBLISHED_LIMIT) throw new UsageError(`Check at most ${PUBLISHED_LIMIT} commits at once.`);
+    if (unique.length === 0) return { published: [], unpublished: [] };
+    const local = await this.#git.output(['rev-list', '--stdin', '--not', '--remotes'], { input: `${unique.join('\n')}\n`, trim: false });
+    const notOnRemote = new Set(local.split('\n').filter(Boolean));
+    const published = [];
+    const unpublished = [];
+    for (const sha of unique) {
+      if (notOnRemote.has(sha)) {
+        unpublished.push(sha);
+        continue;
+      }
+      const refs = await this.#git.output(['for-each-ref', '--format=%(refname:short)%00%(symref)', '--contains', sha, 'refs/remotes'], { trim: false });
+      const remoteBranches = refs
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.split('\0'))
+        .filter(([, symref]) => !symref)
+        .map(([name]) => name);
+      published.push({ sha, remoteBranches });
+    }
+    return { published, unpublished };
   }
 
   async show(sha) {
