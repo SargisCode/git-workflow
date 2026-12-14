@@ -1272,3 +1272,16 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .diff-image.after img { box-shadow: 0 0 0 2px var(--green-soft); }
 .diff-image figcaption { font-size: 11px; color: var(--text-faint); }
 .diff-raw { padding: 8px 18px; white-space: pre-wrap; }
+.diff-pick-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 16px; border-bottom: 1px solid var(--hairline); font-size: 12px; }
+.diff-pick-bar:empty { display: none; }
+.diff-pick-bar .muted { color: var(--text-muted); }
+.hunk-actions { display: inline-flex; gap: 6px; margin-left: 14px; font-family: var(--font-sans, inherit); }
+.hunk-action { height: 20px; padding: 0 8px; border: 0; border-radius: 5px; background: var(--surface-hover); color: var(--text); font-size: 11px; font-weight: 560; cursor: pointer; box-shadow: 0 0 0 1px var(--border) inset; }
+.hunk-action:hover { background: var(--accent-soft); color: var(--accent); }
+.hunk-action.danger:hover { background: var(--red-soft); color: var(--red); }
+.diff .pickable { cursor: pointer; }
+.diff-line.pickable:hover { filter: brightness(1.18); }
+.diff-line.picked { box-shadow: 4px 0 0 var(--accent) inset; outline: 1px solid var(--accent-line); outline-offset: -1px; }
+.diff-split-row .pickable:hover { filter: brightness(1.18); }
+.diff-split-row .code.picked { outline: 1px solid var(--accent-line); outline-offset: -1px; }
+.diff-split-row .ln.picked { box-shadow: 3px 0 0 var(--accent) inset; color: var(--accent); }

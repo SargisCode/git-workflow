@@ -1,6 +1,6 @@
 import { call } from './api.js';
 import { pairChanges, parseDiff } from './diff-model.js';
-import { h, replace } from './dom.js';
+import { button, h, replace } from './dom.js';
 
 const PREFS = { layout: 'diffLayout', whitespace: 'diffIgnoreWhitespace' };
 const UNITS = ['B', 'KB', 'MB', 'GB'];
@@ -41,8 +41,25 @@ function unifiedRow(kind, oldNumber, newNumber, sign, code) {
   return h('div', { class: `diff-line ${kind}` }, h('span', { class: 'ln' }, oldNumber ?? ''), h('span', { class: 'ln' }, newNumber ?? ''), h('span', { class: 'sign' }, sign), h('span', { class: 'code' }, code));
 }
 
-function unifiedHunk(hunk) {
-  const rows = [unifiedRow('hunk', '', '', '', hunk.header)];
+function pickable(node, pick, hunkIndex, lineIndex) {
+  if (!pick) return node;
+  node.classList.add('pickable');
+  if (pick.isPicked(hunkIndex, lineIndex)) node.classList.add('picked');
+  node.title = 'Click to pick this line, Shift-click to pick a range';
+  node.addEventListener('click', (event) => pick.toggle(hunkIndex, lineIndex, event.shiftKey));
+  return node;
+}
+
+function hunkHeader(hunk, hunkIndex, pick, split) {
+  const actions = pick ? h('span', { class: 'hunk-actions' }, pick.hunkActions(hunkIndex)) : null;
+  if (split) return h('div', { class: 'diff-split-row hunk' }, h('span', { class: 'code' }, hunk.header, actions));
+  const row = unifiedRow('hunk', '', '', '', hunk.header);
+  if (actions) row.lastChild.append(actions);
+  return row;
+}
+
+function unifiedHunk(hunk, hunkIndex, pick) {
+  const rows = [hunkHeader(hunk, hunkIndex, pick, false)];
   const lines = hunk.lines.filter((line) => line.kind !== 'note');
   const paired = new Map();
   for (const pair of pairChanges(lines)) {
@@ -51,22 +68,29 @@ function unifiedHunk(hunk) {
       paired.set(pair.right, words(pair.words.after, 'add'));
     }
   }
-  for (const line of hunk.lines) {
+  hunk.lines.forEach((line, index) => {
     if (line.kind === 'note') rows.push(h('div', { class: 'diff-note' }, line.text));
-    else if (line.kind === 'add') rows.push(unifiedRow('add', null, line.new, '+', paired.get(line) ?? line.text));
-    else if (line.kind === 'del') rows.push(unifiedRow('del', line.old, null, '−', paired.get(line) ?? line.text));
+    else if (line.kind === 'add') rows.push(pickable(unifiedRow('add', null, line.new, '+', paired.get(line) ?? line.text), pick, hunkIndex, index));
+    else if (line.kind === 'del') rows.push(pickable(unifiedRow('del', line.old, null, '−', paired.get(line) ?? line.text), pick, hunkIndex, index));
     else rows.push(unifiedRow('ctx', line.old, line.new, '', line.text));
-  }
+  });
   return rows;
 }
 
-function splitCell(line, kind, content) {
+function splitCell(line, kind, content, target) {
   if (!line) return [h('span', { class: 'ln empty' }), h('span', { class: 'code empty' })];
-  return [h('span', { class: `ln ${kind}` }, (kind === 'add' ? line.new : line.old) ?? ''), h('span', { class: `code ${kind}` }, content ?? line.text)];
+  const cells = [h('span', { class: `ln ${kind}` }, (kind === 'add' ? line.new : line.old) ?? ''), h('span', { class: `code ${kind}` }, content ?? line.text)];
+  if (target && kind !== 'ctx') {
+    const [hunkIndex, pick, hunk] = target;
+    const index = hunk.lines.indexOf(line);
+    for (const cell of cells) pickable(cell, pick, hunkIndex, index);
+  }
+  return cells;
 }
 
-function splitHunk(hunk) {
-  const rows = [h('div', { class: 'diff-split-row hunk' }, h('span', { class: 'code' }, hunk.header))];
+function splitHunk(hunk, hunkIndex, pick) {
+  const target = pick ? [hunkIndex, pick, hunk] : null;
+  const rows = [hunkHeader(hunk, hunkIndex, pick, true)];
   for (const pair of pairChanges(hunk.lines.filter((line) => line.kind !== 'note'))) {
     const leftKind = pair.kind === 'ctx' ? 'ctx' : 'del';
     const rightKind = pair.kind === 'ctx' ? 'ctx' : 'add';
@@ -74,8 +98,8 @@ function splitHunk(hunk) {
       h(
         'div',
         { class: 'diff-split-row' },
-        splitCell(pair.left, leftKind, pair.words ? words(pair.words.before, 'del') : null),
-        splitCell(pair.right, rightKind, pair.words ? words(pair.words.after, 'add') : null),
+        splitCell(pair.left, leftKind, pair.words ? words(pair.words.before, 'del') : null, target),
+        splitCell(pair.right, rightKind, pair.words ? words(pair.words.after, 'add') : null, target),
       ),
     );
   }
@@ -113,28 +137,78 @@ function binaryBlock(file, images) {
   return box;
 }
 
-export function renderDiff(result, { empty = 'No differences.', layout = diffPrefs().layout, images = null } = {}) {
+export function renderDiff(result, { empty = 'No differences.', layout = diffPrefs().layout, images = null, pick = null } = {}) {
   const text = result?.text ?? '';
   if (!text.trim()) return h('div', { class: 'diff-note' }, empty);
   const files = parseDiff(text);
   const root = h('div', { class: `diff ${layout === 'split' ? 'side-by-side' : 'unified'}` });
   if (!files.length) root.append(h('pre', { class: 'diff-raw' }, text));
+  const picking = files.length === 1 ? pick : null;
   for (const file of files) {
     root.append(fileHead(file));
     for (const note of file.notes) root.append(h('div', { class: 'diff-note' }, note));
     if (file.binary) root.append(binaryBlock(file, images));
     else if (!file.hunks.length && file.status === 'renamed') root.append(h('div', { class: 'diff-note' }, 'Moved without changes.'));
-    for (const hunk of file.hunks) root.append(...(layout === 'split' ? splitHunk(hunk) : unifiedHunk(hunk)));
+    file.hunks.forEach((hunk, index) => root.append(...(layout === 'split' ? splitHunk(hunk, index, picking) : unifiedHunk(hunk, index, picking))));
   }
   if (result.truncated) root.append(h('div', { class: 'diff-note' }, 'The diff is too large and was cut off here.'));
   return root;
 }
 
-export function diffView({ load, empty, images = null, whitespace = true }) {
+function changedLines(result) {
+  const [file] = parseDiff(result.text);
+  return (file?.hunks ?? []).map((hunk) => hunk.lines.flatMap((line, index) => (line.kind === 'add' || line.kind === 'del' ? [index] : [])));
+}
+
+export function diffView({ load, empty, images = null, whitespace = true, pick = null }) {
   const prefs = diffPrefs();
   const body = h('div', { class: 'diff-body' });
+  const tray = h('div', { class: 'diff-pick-bar' });
   let token = 0;
   let last = null;
+  let changed = [];
+  let anchor = null;
+  const picked = new Map();
+  const count = () => [...picked.values()].reduce((sum, lines) => sum + lines.size, 0);
+  const enabled = () => Boolean(pick && last?.partial?.allowed && last.fingerprint);
+  const run = async (action, selection) => {
+    const fingerprint = last.fingerprint;
+    const ok = await pick.run(action, selection, fingerprint);
+    if (ok) {
+      picked.clear();
+      anchor = null;
+      fetch();
+    }
+  };
+  const picker = {
+    isPicked: (hunk, line) => picked.get(hunk)?.has(line) ?? false,
+    toggle: (hunk, line, range) => {
+      const lines = picked.get(hunk) ?? new Set();
+      if (range && anchor?.hunk === hunk) {
+        const [from, to] = [Math.min(anchor.line, line), Math.max(anchor.line, line)];
+        for (const index of changed[hunk] ?? []) if (index >= from && index <= to) lines.add(index);
+      } else if (lines.has(line)) lines.delete(line);
+      else lines.add(line);
+      anchor = { hunk, line };
+      if (lines.size) picked.set(hunk, lines);
+      else picked.delete(hunk);
+      draw();
+    },
+    hunkActions: (hunk) => pick.actions.map((entry) => h('button', { type: 'button', class: `hunk-action${entry.danger ? ' danger' : ''}`, onClick: (event) => (event.stopPropagation(), run(entry.action, [{ hunk, lines: null }])) }, `${entry.label} hunk`)),
+  };
+  const drawTray = () => {
+    if (!pick || !last || !last.text?.trim()) return replace(tray);
+    if (!enabled()) return replace(tray, last.partial?.reason ? h('span', { class: 'muted' }, last.partial.reason) : null);
+    const total = count();
+    if (!total) return replace(tray, h('span', { class: 'muted' }, 'Click changed lines to pick them, or use the buttons on each hunk.'));
+    const selection = [...picked.entries()].sort((a, b) => a[0] - b[0]).map(([hunk, lines]) => ({ hunk, lines: [...lines].sort((a, b) => a - b) }));
+    replace(
+      tray,
+      h('strong', {}, total === 1 ? '1 line picked' : `${total} lines picked`),
+      pick.actions.map((entry) => button(`${entry.label} lines`, { small: true, kind: entry.danger ? 'ghost danger' : 'primary', onClick: () => run(entry.action, selection) })),
+      button('Clear', { small: true, kind: 'ghost', onClick: () => (picked.clear(), (anchor = null), draw()) }),
+    );
+  };
   const toggle = (label, active, onClick, title) => h('button', { type: 'button', class: `seg${active ? ' active' : ''}`, title, 'aria-pressed': String(active), onClick }, label);
   const bar = h('div', { class: 'diff-toolbar' });
   const draw = () => {
@@ -148,7 +222,8 @@ export function diffView({ load, empty, images = null, whitespace = true }) {
       ),
       whitespace ? toggle('Ignore whitespace', prefs.ignoreWhitespace, () => setWhitespace(!prefs.ignoreWhitespace), 'Hide changes that only add or remove spaces, tabs or line breaks') : null,
     );
-    if (last) replace(body, renderDiff(last, { empty: prefs.ignoreWhitespace ? 'Only whitespace changed.' : empty, layout: prefs.layout, images }));
+    drawTray();
+    if (last) replace(body, renderDiff(last, { empty: prefs.ignoreWhitespace ? 'Only whitespace changed.' : empty, layout: prefs.layout, images, pick: enabled() ? picker : null }));
   };
   const fetch = async () => {
     const mine = ++token;
@@ -156,6 +231,9 @@ export function diffView({ load, empty, images = null, whitespace = true }) {
       const result = await load({ ignoreWhitespace: whitespace && prefs.ignoreWhitespace });
       if (mine !== token) return;
       last = result;
+      picked.clear();
+      anchor = null;
+      changed = enabled() ? changedLines(result) : [];
       draw();
     } catch (error) {
       if (mine === token) replace(body, h('div', { class: 'diff-note' }, error.message));
@@ -174,5 +252,5 @@ export function diffView({ load, empty, images = null, whitespace = true }) {
   };
   draw();
   fetch();
-  return h('div', { class: 'diff-view' }, bar, body);
+  return h('div', { class: 'diff-view' }, bar, pick ? tray : null, body);
 }

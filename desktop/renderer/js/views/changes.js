@@ -1,7 +1,7 @@
 import { diffView } from '../diff.js';
 import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { plural, statusLetter } from '../format.js';
-import { popover } from '../ui.js';
+import { confirm, popover } from '../ui.js';
 
 const draft = { type: null, scope: '', noScope: false, description: '', body: '', footer: '', breaking: false, breakingDescription: '', target: null, showDetails: false, amend: null };
 
@@ -112,8 +112,28 @@ export class ChangesView {
     replace(this.#diffHead, label, tag);
     const images = selection.kind === 'staged' ? { old: 'HEAD', new: ':' } : selection.kind === 'worktree' ? { old: ':', new: 'worktree' } : null;
     if (token === this.#diffToken) {
-      replace(this.#diffBody, diffView({ load: (options) => this.#app.call('diff', { ...selection, ...options }), images, whitespace: selection.kind !== 'area' }));
+      replace(this.#diffBody, diffView({ load: (options) => this.#app.call('diff', { ...selection, ...options }), images, whitespace: selection.kind !== 'area', pick: this.#picker(selection) }));
     }
+  }
+
+  #picker(selection) {
+    if (selection.kind === 'area') return null;
+    const actions = selection.kind === 'staged' ? [{ action: 'unstageLines', label: 'Unstage' }] : [{ action: 'stageLines', label: 'Stage' }, { action: 'discardLines', label: 'Discard', danger: true }];
+    const run = async (action, picked, fingerprint) => {
+      if (action === 'discardLines') {
+        const whole = picked.every((entry) => entry.lines === null);
+        const ok = await confirm({
+          title: whole ? `Discard ${picked.length === 1 ? 'this hunk' : `${picked.length} hunks`}?` : 'Discard the picked lines?',
+          description: `They are removed from ${selection.path} in your working tree. Staged changes are kept. This cannot be undone.`,
+          confirmLabel: 'Discard',
+          danger: true,
+        });
+        if (!ok) return false;
+      }
+      const verb = { stageLines: 'Staged.', unstageLines: 'Unstaged.', discardLines: 'Discarded.' }[action];
+      return this.#app.act(() => this.#app.call(action, { path: selection.path, selection: picked, fingerprint }), verb);
+    };
+    return { actions, run };
   }
 
   #unstagedSection(files) {
