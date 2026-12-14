@@ -17,7 +17,7 @@ async function linkedWorktrees(main, oldPaths, root) {
   const listed = result.stdout
     .split('\n')
     .filter((line) => line.startsWith('worktree '))
-    .map((line) => line.slice('worktree '.length));
+    .map((line) => path.resolve(line.slice('worktree '.length)));
   const found = [];
   for (const from of listed.slice(1)) {
     for (const oldRoot of oldPaths) {

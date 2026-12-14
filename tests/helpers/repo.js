@@ -36,7 +36,7 @@ export function cleanupTemp() {
 }
 
 export function tempDir(prefix = 'gw-') {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
   created.push(dir);
   return dir;
 }
@@ -257,3 +257,7 @@ export async function stagingDiff(dir, name) {
   const store = new StagingStore(repo);
   return store.diff(name, await store.head());
 }
+
+export const POSIX_MODES = process.platform !== 'win32';
+
+export const asConfigText = (value) => value.replaceAll('\\', '\\\\');

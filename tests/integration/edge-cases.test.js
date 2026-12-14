@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanupTemp, createRemote, createRepo, git, run, scriptedUi, stagingAreas, tempDir } from '../helpers/repo.js';
+import { asConfigText, cleanupTemp, createRemote, createRepo, git, run, scriptedUi, stagingAreas, tempDir } from '../helpers/repo.js';
 import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
@@ -128,7 +128,7 @@ describe('moved repository', () => {
     const result = await run('repo', { subcommand: 'register', from: name, yes: true }, { cwd: moved });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('Staged changes kept for: back');
-    expect(readFileSync(repo.configFile(), 'utf8')).toContain(`path:${moved}`);
+    expect(readFileSync(repo.configFile(), 'utf8')).toContain(`path:${asConfigText(moved)}`);
     const staged = { areas: await stagingAreas(moved) };
     expect(staged.areas.find((area) => area.name === 'back').files).toEqual(['back/a.txt']);
 
@@ -160,7 +160,7 @@ describe('moved repository', () => {
     const result = await run('repo', { subcommand: 'register', from: name }, { cwd: moved, ui });
     expect(result.code).not.toBe(0);
     expect(ui.called('confirmMoveRegistration')).toHaveLength(1);
-    expect(readFileSync(repo.configFile(), 'utf8')).not.toContain(`path:${moved}`);
+    expect(readFileSync(repo.configFile(), 'utf8')).not.toContain(`path:${asConfigText(moved)}`);
   });
 
   it("keeps a linked worktree's staged changes and says how to repair the worktree", async () => {
@@ -210,7 +210,7 @@ describe('moved repository', () => {
     const result = await run('repo', { subcommand: 'register', from: name, areas: ['web=web/'] }, { cwd: moved });
     expect(result.code).not.toBe(0);
     expect(result.output).toContain('cannot be combined with areas');
-    expect(readFileSync(repo.configFile(), 'utf8')).not.toContain(`path:${moved}`);
+    expect(readFileSync(repo.configFile(), 'utf8')).not.toContain(`path:${asConfigText(moved)}`);
   });
 });
 

@@ -81,14 +81,16 @@ describe('repository detection', () => {
 describe('Git executable resolution', () => {
   it('resolves to an absolute path and ignores relative PATH entries', () => {
     const dir = tempDir('gw-bin-');
-    const fake = path.join(dir, 'git');
-    writeFileSync(fake, '#!/bin/sh\nexit 0\n');
+    const windows = process.platform === 'win32';
+    const fake = path.join(dir, windows ? 'git.cmd' : 'git');
+    writeFileSync(fake, windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
     chmodSync(fake, 0o755);
+    const env = (entries) => ({ PATH: entries.join(path.delimiter), PATHEXT: '.CMD' });
 
-    expect(resolveGitBinary({ PATH: `.:bin:${dir}` })).toBe(fake);
-    expect(resolveGitBinary({ PATH: '.' })).toBeNull();
-    expect(resolveGitBinary({ PATH: dir, GIT_WORKFLOW_GIT_BINARY: '/opt/git' })).toBe('/opt/git');
-    expect(findAllOnPath('git', { PATH: `${dir}:${dir}` })).toEqual([fake]);
+    expect(resolveGitBinary(env(['.', 'bin', dir]))).toBe(fake);
+    expect(resolveGitBinary(env(['.']))).toBeNull();
+    expect(resolveGitBinary({ ...env([dir]), GIT_WORKFLOW_GIT_BINARY: '/opt/git' })).toBe('/opt/git');
+    expect(findAllOnPath('git', env([dir, dir]))).toEqual([fake]);
   });
 });
 

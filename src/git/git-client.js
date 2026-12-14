@@ -158,12 +158,17 @@ export class GitClient {
         err.push(chunk);
         onStderr?.(chunk);
       });
+      let settled = false;
       child.on('error', (error) => {
+        if (settled) return;
+        settled = true;
         unwatch();
         supervision.release();
         reject(toSpawnError(this.#binary, error));
       });
-      child.on('close', (code, exitSignal) => {
+      const settle = (code, exitSignal) => {
+        if (settled) return;
+        settled = true;
         unwatch();
         supervision.release();
         const stdout = Buffer.concat(out);
@@ -176,7 +181,14 @@ export class GitClient {
         supervision.operation?.record?.({ args, cwd: this.#cwd, startedAt, finishedAt: Date.now(), code: result.code, stdout: encoding === 'buffer' ? `<${stdout.length} bytes>` : result.stdout, stderr: result.stderr, stopped: stopped?.name ?? null });
         if (stopped) reject(stopped);
         else resolve(result);
+      };
+      child.on('exit', (code, exitSignal) => {
+        if (!stopped) return;
+        child.stdout.destroy();
+        child.stderr.destroy();
+        settle(code, exitSignal);
       });
+      child.on('close', settle);
       if (input !== undefined) {
         child.stdin.on('error', () => {});
         child.stdin.end(input);
@@ -259,6 +271,12 @@ export class GitClient {
         callback();
       };
       child.on('error', (error) => finish(() => reject(toSpawnError(this.#binary, error))));
+      child.on('exit', () => {
+        if (!stopped) return;
+        child.stdout?.destroy();
+        child.stderr.destroy();
+        finish(() => reject(stopped));
+      });
       child.on('close', (code, exitSignal) =>
         finish(() => {
           const exit = code ?? exitCodeFromSignal(exitSignal);

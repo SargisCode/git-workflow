@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import path from 'node:path';
-import { cleanupTemp, createRepo, run, scriptedUi } from '../helpers/repo.js';
+import { asConfigText, cleanupTemp, createRepo, run, scriptedUi } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
+
+const NTFS_FORBIDDEN = /[*?"<>|:\n]/;
 
 function touchEverything(repo) {
   repo.write('frontend/app.js', 'export const app = 2;\n');
@@ -160,7 +162,7 @@ describe('git add . — configuration', () => {
     const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('web') });
 
     expect(result.code).toBe(2);
-    expect(result.output).toMatch(/Invalid ~\/\.git-workflow\/config\/repositories\/.*\.conf \(3 problems\)/);
+    expect(result.output).toMatch(/Invalid ~[\\/]\.git-workflow[\\/]config[\\/]repositories[\\/].*\.conf \(3 problems\)/);
     expect(result.output).toContain('areas.all: "all" is reserved');
     expect(result.output).toContain('areas.web.paths[0]: must be relative to the repository root');
     expect(result.output).toContain('push.confirm: must be true or false');
@@ -170,7 +172,7 @@ describe('git add . — configuration', () => {
   it('reports a configuration file with a syntax error and its line', async () => {
     const repo = createRepo({ config: null });
     repo.write('frontend/app.js', 'changed\n');
-    repo.writeConfigText(`[repository]\n\tmatch = "path:${repo.dir}"\n[area "web\n`);
+    repo.writeConfigText(`[repository]\n\tmatch = "path:${asConfigText(repo.dir)}"\n[area "web\n`);
 
     const result = await run('add', {}, { cwd: repo.dir, ui: stageArea('frontend') });
 
@@ -267,6 +269,7 @@ describe('git add . — kinds of changes', () => {
     const repo = createRepo();
     const names = [
       'frontend/my file (1).js',
+      'frontend/glob[1]name.js',
       'frontend/weird*name[1]?.js',
       "frontend/quote\"s and 'apostrophes'.js",
       'frontend/:leading-colon.js',
@@ -274,7 +277,7 @@ describe('git add . — kinds of changes', () => {
       'frontend/ünïcödé ファイル.js',
       'frontend/-dash.js',
       'frontend/$(touch pwned).js',
-    ];
+    ].filter((name) => process.platform !== 'win32' || !NTFS_FORBIDDEN.test(path.posix.basename(name)));
     for (const name of names) repo.write(name, 'x\n');
     repo.write('frontend/weird-not-matched.js', 'must also be staged as its own file\n');
     repo.write('backend/my file (1).js', 'unrelated\n');
