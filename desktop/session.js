@@ -58,6 +58,9 @@ export const WORKSPACE_MODES = Object.freeze({
   cherryPick: WRITE,
   revert: WRITE,
   reset: DESTRUCTIVE,
+  reflog: READ,
+  reflogResetPreview: READ,
+  reflogReset: DESTRUCTIVE,
   lastCommit: READ,
   undoLastCommit: DESTRUCTIVE,
   amend: WRITE,
@@ -78,7 +81,7 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'undoLastCommit', 'discard', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 
@@ -94,6 +97,7 @@ const LABELS = {
   cherryPick: 'Cherry-pick',
   revert: 'Revert',
   reset: 'Reset',
+  reflogReset: 'Reset from the reflog',
   amend: 'Amend',
   discard: 'Discard changes',
   forcePush: 'Force push',

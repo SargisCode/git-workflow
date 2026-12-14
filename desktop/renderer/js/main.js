@@ -8,6 +8,7 @@ import { GitActions } from './git-actions.js';
 import { button, h, icon, replace } from './dom.js';
 import { colorFor, initials, plural, timeAgo } from './format.js';
 import { hydrateIcons } from './icons.js';
+import { ReflogDialog } from './reflog.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
 import { ChangesView } from './views/changes.js';
@@ -48,6 +49,7 @@ class App {
   #fetchRoot = null;
   newRemote = new Set();
   git = new GitActions(this);
+  reflog = new ReflogDialog(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -96,6 +98,10 @@ class App {
     Object.assign(this, { state: null, summary: null, account: null, branches: { local: [], remote: [] }, stashes: [], groups: [] });
     $('app').hidden = true;
     this.#auth.show(await call('auth.status'), { reason });
+  }
+
+  openCommit(sha) {
+    return this.#views.history.openCommit(sha);
   }
 
   async act(task, success) {
@@ -326,6 +332,8 @@ class App {
         return this.git.createTag();
       case 'remotes':
         return this.git.remotesDialog();
+      case 'reflog':
+        return this.state ? this.reflog.open() : null;
     }
   }
 
@@ -851,12 +859,13 @@ class App {
     });
   }
 
-  async newBranch({ name: initial = '', from: initialFrom = null } = {}) {
+  async newBranch({ name: initial = '', from: initialFrom = null, commit = null } = {}) {
     const local = this.branches.local;
     const remote = this.branches.remote;
     const current = local.find((branch) => branch.current);
     const localNames = new Set(local.map((branch) => branch.name));
     const sources = [
+      ...(commit ? [{ ref: commit.sha, label: `${commit.short} ${commit.subject}`, kind: 'commit', branch: { sha: commit.short, subject: commit.subject, date: commit.date } }] : []),
       ...local.map((branch) => ({ ref: branch.name, label: branch.name, kind: 'local', branch })),
       ...remote.map((branch) => ({ ref: branch.name, label: branch.name, kind: 'remote', branch, short: branch.name.slice(branch.remote.length + 1) })),
     ];
@@ -905,7 +914,7 @@ class App {
                 onClick: () => select(entry),
                 onDblclick: () => (select(entry), name.focus()),
               },
-              icon(entry.kind === 'remote' ? 'fetch' : entry.branch.current ? 'check' : 'branch'),
+              icon(entry.kind === 'remote' ? 'fetch' : entry.kind === 'commit' ? 'history' : entry.branch.current ? 'check' : 'branch'),
               h('span', { class: 'grow branch-name' }, entry.label),
               entry.kind === 'local' && entry.branch.current ? h('span', { class: 'tag green' }, 'current') : null,
               this.newRemote.has(entry.ref) ? h('span', { class: 'tag green' }, 'new') : null,
@@ -914,7 +923,7 @@ class App {
           ),
         ];
       };
-      replace(list, group('local', 'Local branches'), group('remote', 'Remote branches'), shown.length ? null : h('div', { class: 'source-empty' }, 'No branch matches.'));
+      replace(list, group('commit', 'Commit'), group('local', 'Local branches'), group('remote', 'Remote branches'), shown.length ? null : h('div', { class: 'source-empty' }, 'No branch matches.'));
     };
     const sync = () => {
       const issue = name.value.trim() ? problem() : null;
@@ -924,7 +933,7 @@ class App {
       replace(
         startsAt,
         source
-          ? [h('span', { class: 'muted' }, 'Starts at '), h('span', { class: 'sha' }, source.branch.sha), ' ', h('span', { class: 'source-subject' }, source.branch.subject), h('span', { class: 'muted' }, ` · ${timeAgo(source.branch.date)}`)]
+          ? [h('span', { class: 'muted' }, 'Starts at '), h('span', { class: 'sha' }, source.branch.sha), ' ', h('span', { class: 'source-subject' }, source.branch.subject), source.branch.date ? h('span', { class: 'muted' }, ` · ${timeAgo(source.branch.date)}`) : null]
           : 'Choose a branch to start from.',
       );
       const remoteSource = source?.kind === 'remote';
@@ -953,7 +962,7 @@ class App {
 
     const shown = dialog({
       title: 'New branch',
-      description: 'Start a branch from any local or remote branch.',
+      description: commit ? 'Start a branch at this commit, or from any local or remote branch.' : 'Start a branch from any local or remote branch.',
       initialFocus: name,
       body: [
         h('label', { class: 'field' }, 'Name', name, nameNote),

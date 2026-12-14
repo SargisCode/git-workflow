@@ -571,6 +571,13 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; c
 .choice-card:hover { border-color: var(--border-strong); }
 .choice-card.selected { border-color: var(--accent-line); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
 .choice-card input { flex: none; }
+.choice-card.disabled { opacity: 0.55; cursor: not-allowed; }
+.reflog-list { max-height: 46vh; overflow: auto; }
+.reflog-row .list-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.reflog-message, .reflog-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reflog-more { align-self: center; margin-top: 6px; }
+.reflog-leaving { max-height: 30vh; overflow: auto; }
+.reflog-leaving .file-row { gap: 8px; cursor: default; }
 .choice-card .list-main { gap: 2px; }
 .choice-list { display: flex; flex-direction: column; gap: 8px; }
 .commit-mini { display: flex; gap: 8px; font-size: 12px; padding: 3px 0; color: var(--text-muted); }

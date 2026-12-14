@@ -151,9 +151,18 @@ const APP_METHODS = {
     return true;
   },
   'engine.capabilities': (args) => desktop.capabilities({ refresh: args?.refresh === true }),
+  'clipboard.writeText': (args) => copyText(args?.text),
 };
 
-const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities']);
+const CLIPBOARD_LIMIT = 1024 * 1024;
+
+function copyText(text) {
+  if (typeof text !== 'string' || !text || text.length > CLIPBOARD_LIMIT) throw new Error('Nothing to copy.');
+  clipboard.writeText(text);
+  return true;
+}
+
+const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities', 'clipboard.writeText']);
 
 const OPERATION_METHODS = {
   'operations.active': () => desktop.operations.active({ repository: desktop.repository?.root ?? null }),
@@ -367,6 +376,7 @@ function buildMenu() {
         { label: 'Tags…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tags') },
         { label: 'New Tag…', click: () => send('new-tag') },
         { label: 'Remotes…', click: () => send('remotes') },
+        { label: 'Reflog…', click: () => send('reflog') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
       ],
@@ -552,6 +562,27 @@ async function runSmoke() {
     send('remotes');
     await wait(1200);
     await shot('remotes-dialog');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    send('reflog');
+    await wait(1500);
+    await shot('reflog-dialog');
+    const reflogRows = await js("document.querySelectorAll('.reflog-row').length");
+    await js("[...document.querySelectorAll('.reflog-row')][1]?.querySelector('button.btn.small:not(.ghost)')?.click()");
+    await wait(800);
+    const recoverySource = await js("document.querySelector('.source-item.active')?.textContent ?? ''");
+    const recoveryName = await js("document.querySelector('.dialog input[placeholder=\"feature/my-change\"]')?.value ?? ''");
+    await shot('reflog-recovery');
+    console.log(`smoke: reflog -> ${reflogRows > 1 && recoveryName.startsWith('recovery/') && recoveryName.endsWith(recoverySource.trim().slice(0, 7)) ? `${reflogRows} entries, recovery branch starts at the entry` : `NOT as expected (${reflogRows} rows, ${recoveryName}, ${recoverySource})`}`);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
+    await js("[...document.querySelectorAll('.reflog-row')].at(-1)?.querySelector('button.danger')?.click()");
+    await wait(1200);
+    await shot('reflog-reset');
+    const resetDialog = await js("[...document.querySelectorAll('.dialog h2')].map((node) => node.textContent).join(' | ')");
+    console.log(`smoke: reflog reset -> ${/Reset .* to [0-9a-f]{7}\?/.test(resetDialog) ? 'preview shown' : resetDialog.includes('already points') ? 'already there' : `NOT shown (${resetDialog})`}`);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await wait(300);
     await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     await wait(300);
     send('view:changes');

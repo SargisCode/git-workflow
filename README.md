@@ -189,6 +189,7 @@ asks for confirmation and explains what will happen.
 | Branches | Right-click a branch, or open its details, to **merge it into** your branch, **rebase** your branch onto it, tag it, or **delete it on the remote**. |
 | Repository menu | **Tags…** lists, pushes and deletes tags, here or on the remote. **Remotes…** adds, renames, re-points and removes remotes. **Force Push…** uses `--force-with-lease` and is refused if someone pushed since your last fetch. **Undo Last Commit…** |
 | Home and File menu | **New repository…** runs `git init` (on `main`) in a folder that isn't under Git yet. |
+| Repository menu | **Reflog…** lists where HEAD and each local branch pointed before every checkout, commit, reset, rebase and merge on this computer. Open an entry's commit in History, copy its ID, create a **recovery branch** there (nothing else changes), or **reset** the current branch to it. The reset first lists the commits that leave the branch, marks those already pushed and those no other branch or tag contains, and offers a recovery branch instead. Soft and mixed keep your uncommitted changes; hard is refused while there are any. Entries whose commit Git has already deleted are counted but cannot be restored. |
 
 When merge, rebase, cherry-pick or revert stop on conflicts, the app opens Changes, where the
 conflict resolver and Continue / Abort take over, just as for pull. A normal Push still never
