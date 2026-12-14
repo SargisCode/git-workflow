@@ -22,6 +22,16 @@ function duration(ms) {
 
 const commandLine = (command) => `git ${command.args.join(' ')}`;
 
+function progressOf({ phase, percent }) {
+  return h(
+    'span',
+    { class: 'activity-progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(percent), 'aria-valuetext': `${phase} ${percent}%` },
+    h('span', { class: 'activity-phase' }, phase),
+    h('span', { class: 'activity-bar' }, h('span', { style: `width: ${percent}%` })),
+    h('span', { class: 'activity-percent' }, `${percent}%`),
+  );
+}
+
 export class ActivityMonitor {
   #root;
   #running = new Map();
@@ -64,6 +74,7 @@ export class ActivityMonitor {
           { class: 'activity-row', role: 'status' },
           icon('refresh', 'spin'),
           h('span', { class: 'activity-label', title: operation.commands.at(-1) ? commandLine(operation.commands.at(-1)) : operation.label }, `${operation.label}…`),
+          operation.progress ? progressOf(operation.progress) : null,
           operation.cancellable
             ? h('button', { type: 'button', class: 'btn small ghost', title: `Stop ${operation.label}`, onClick: () => this.cancel(operation) }, 'Cancel')
             : null,

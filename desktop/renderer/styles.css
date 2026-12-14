@@ -275,6 +275,11 @@ body:not(.has-repository) .repo-switcher .repo-path { display: block; }
 .activity-row .spin { color: var(--accent); width: 12px; height: 12px; }
 .activity-row .btn.small { height: 20px; padding: 0 7px; font-size: 11px; }
 .activity-label { min-width: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-progress { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.activity-phase { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.activity-bar { width: 72px; height: 4px; border-radius: 999px; background: var(--surface-active); overflow: hidden; flex: none; }
+.activity-bar span { display: block; height: 100%; background: var(--accent-gradient); border-radius: inherit; transition: width 0.25s var(--ease); }
+.activity-percent { font-family: var(--mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .activity-log { display: flex; flex-direction: column; gap: 6px; }
 .activity-entry { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; background: var(--bg-sunken); transition: border-color 0.12s; }
 .activity-entry[open] { border-color: var(--border-strong); }

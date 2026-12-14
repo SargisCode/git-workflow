@@ -497,6 +497,9 @@ output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `s
   stage, reset, discard, branch and stash changes, continue and abort) cannot be
   cancelled once started. A cancelled merge, rebase, cherry-pick or revert may leave the
   operation in progress: continue or abort it as usual.
+- **Progress.** Fetch, pull and clone show the phase and percentage Git reports
+  (receiving objects, resolving deltas…) next to the running operation. Progress lines are
+  left out of the output kept in Activity.
 - **Timeouts.** Background fetches stop after two minutes. Other operations have no time
   limit, because hooks and large repositories can take long; cancel them instead.
 - **Concurrency.** Each repository (all of its worktrees together) has a read/write

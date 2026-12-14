@@ -30,6 +30,7 @@ export class Operation {
   stdout = '';
   stderr = '';
   commands = [];
+  progress = null;
   error = null;
   cancellable;
 
@@ -69,6 +70,12 @@ export class Operation {
     this.#onChange(this);
   }
 
+  reportProgress({ phase, percent }) {
+    if (this.finished) return;
+    this.progress = { phase, percent };
+    this.#onChange(this);
+  }
+
   cancel() {
     if (this.finished) return false;
     if (!this.cancellable) throw new UsageError(`"${this.label}" cannot be cancelled once it has started.`);
@@ -83,6 +90,7 @@ export class Operation {
   settle(status, { error = null, now = Date.now } = {}) {
     this.status = status;
     this.finishedAt = now();
+    this.progress = null;
     if (error) {
       const { category, retryable } = classifyError(error);
       this.error = { message: error.message, hint: error.hint ?? null, category, retryable };
@@ -106,6 +114,7 @@ export class Operation {
       stdout: this.stdout,
       stderr: this.stderr,
       commands: this.commands.map((command) => ({ ...command, args: [...command.args] })),
+      progress: this.progress,
       error: this.error,
       cancellable: this.cancellable,
       cancelled: this.cancelled,

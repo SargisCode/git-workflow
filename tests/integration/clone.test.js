@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseCloneSource, parseProgress, RepositoryCloner, repositoryName } from '../../src/app/clone.js';
+import { parseCloneSource, RepositoryCloner, repositoryName } from '../../src/app/clone.js';
+import { parseProgress } from '../../src/engine/progress.js';
 import { cleanupTemp, createRemote, createRepo, git, tempDir } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
