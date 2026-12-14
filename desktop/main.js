@@ -405,6 +405,8 @@ function buildMenu() {
         { label: 'Git Settings…', click: () => send('git-config') },
         { label: 'Edit .gitignore…', click: () => send('edit-gitignore') },
         { label: 'Edit .gitattributes…', click: () => send('edit-gitattributes') },
+        { label: 'Hooks…', click: () => send('hooks') },
+        { label: 'Submodules…', click: () => send('submodules') },
         { label: 'Export Archive…', click: () => send('archive') },
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Recovery Center…', click: () => send('recovery') },

@@ -270,6 +270,63 @@ export class AppWorkspace {
     return this.#repo.repoFiles.checkPath(file);
   }
 
+  async hooksList() {
+    return this.#repo.hooks.list();
+  }
+
+  async hookRead({ name } = {}) {
+    return this.#repo.hooks.read({ name });
+  }
+
+  async hookWrite({ name, text, hash = null } = {}) {
+    const hook = await this.#repo.hooks.write({ name, text, hash });
+    return done(`Saved the ${name} hook.`, { hook });
+  }
+
+  async hookSetEnabled({ name, enabled } = {}) {
+    await this.#repo.hooks.setEnabled({ name, enabled: enabled === true });
+    return done(enabled === true ? `Turned on the ${name} hook.` : `Turned off the ${name} hook. Its contents are kept.`);
+  }
+
+  async hookSetExecutable({ name, executable } = {}) {
+    await this.#repo.hooks.setExecutable({ name, executable: executable === true });
+    return done(executable === true ? `${name} is now executable.` : `${name} is no longer executable.`);
+  }
+
+  async submodules() {
+    return this.#repo.submodules.list();
+  }
+
+  async submoduleAdd({ url, path: target, branch = null } = {}) {
+    const added = await this.#repo.submodules.add({ url, path: target, branch: optionalText(branch, 'branch') ?? null });
+    return done(`Added the submodule ${added.path}. Commit .gitmodules and ${added.path} to record it.`);
+  }
+
+  async submoduleInit({ paths = [], recursive = false } = {}) {
+    await this.#repo.submodules.init({ paths, recursive: recursive === true });
+    return done(recursive === true ? 'Initialized and checked out the submodules, including nested ones.' : 'Initialized the submodules. Update them to check out their files.');
+  }
+
+  async submoduleUpdate({ paths = [], recursive = false } = {}) {
+    await this.#repo.submodules.update({ paths, recursive: recursive === true, init: true });
+    return done('Checked out the commits the repository records for the submodules.');
+  }
+
+  async submoduleSync({ paths = [], recursive = false } = {}) {
+    await this.#repo.submodules.sync({ paths, recursive: recursive === true });
+    return done('Copied the submodule addresses from .gitmodules into the settings.');
+  }
+
+  async submoduleDeinit({ path: target } = {}) {
+    await this.#repo.submodules.deinit({ path: target });
+    return done(`Deinitialized ${target}: its files are removed from the working tree, and it stays in the repository.`);
+  }
+
+  async submoduleRemove({ path: target } = {}) {
+    await this.#repo.submodules.remove({ path: target });
+    return done(`Removed the submodule ${target}. Commit the change to .gitmodules to finish.`);
+  }
+
   async noteGet({ sha } = {}) {
     return this.#repo.notes.get(sha);
   }
