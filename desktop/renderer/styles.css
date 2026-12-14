@@ -1285,3 +1285,15 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .diff-split-row .pickable:hover { filter: brightness(1.18); }
 .diff-split-row .code.picked { outline: 1px solid var(--accent-line); outline-offset: -1px; }
 .diff-split-row .ln.picked { box-shadow: 3px 0 0 var(--accent) inset; color: var(--accent); }
+.banner.success { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 24%, transparent); }
+.banner.success [data-icon] { color: var(--green); }
+.bisect { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bisect-start { display: flex; flex-direction: column; gap: 12px; }
+.bisect-start .input-row select { flex: 1; min-width: 0; }
+.bisect-commit { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-hover); }
+.bisect-commit-title { display: flex; gap: 10px; align-items: baseline; font-weight: 600; min-width: 0; }
+.bisect-commit-title .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bisect-actions { display: flex; gap: 8px; }
+.bisect-log summary { cursor: pointer; color: var(--text-muted); font-size: 12px; }
+.bisect-log pre { margin: 8px 0 0; padding: 10px 12px; font-size: 11px; white-space: pre-wrap; word-break: break-all; background: var(--surface-hover); border-radius: var(--radius-sm); }
+.bisect-start .input-row > span { width: 210px; flex: none; color: var(--text-muted); font-size: 12px; }

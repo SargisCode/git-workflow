@@ -84,6 +84,7 @@ export class AppWorkspace {
         ahead: counts?.ahead ?? null,
         behind: counts?.behind ?? null,
         operation: repo.operationInProgress() ?? null,
+        bisecting: repo.bisect.active(),
         lastFetched: repo.sync.lastFetched(),
         mode: loaded.mode,
         registered: Boolean(loaded.configured),
@@ -132,6 +133,26 @@ export class AppWorkspace {
     if (ignoringWhitespace) return { allowed: false, reason: 'Turn off Ignore whitespace to pick hunks and lines.' };
     if (truncated) return { allowed: false, reason: 'This diff is too large to pick lines from.' };
     return inspectPatch(text);
+  }
+
+  async bisectStatus() {
+    return this.#repo.bisect.status();
+  }
+
+  async bisectStart({ bad, good } = {}) {
+    const status = await this.#repo.bisect.start({ bad, good });
+    return done(`Started the bisect. Checked out ${status.current?.short ?? 'a commit'} to test.`, { status });
+  }
+
+  async bisectMark({ verdict, commit } = {}) {
+    const status = await this.#repo.bisect.mark({ verdict, commit });
+    const text = status.culprit ? `Found it: ${status.culprit.short} is the first bad commit.` : status.suspects?.length ? 'Only skipped commits are left, so the first bad commit cannot be narrowed down further.' : `Marked as ${verdict}. Checked out ${status.current?.short ?? 'the next commit'} to test.`;
+    return done(text, { status });
+  }
+
+  async bisectReset() {
+    await this.#repo.bisect.reset();
+    return done('Ended the bisect and went back to where you started.');
   }
 
   async stageLines(request = {}) {

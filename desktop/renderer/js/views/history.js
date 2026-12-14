@@ -172,6 +172,7 @@ export class HistoryView {
       { icon: 'refresh', label: 'Revert', title: 'Add a new commit that undoes this one', run: () => git.revert(target) },
       viewingOther || isHead ? null : { icon: 'history', label: 'Reset to here…', title: `Move ${branch} back to this commit`, run: () => git.reset(target) },
       { icon: 'history', label: file ? 'Restore this file…' : 'Restore files…', title: 'Make files in your working tree or staging area match this commit', run: () => this.#app.restorer.open(commit, file) },
+      isHead || this.#app.state.repository.bisecting ? null : { icon: 'search', label: 'Bisect from here…', title: 'Find the commit after this one that introduced a problem', run: () => this.#app.bisector.open({ good: commit.sha }) },
       { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha, commit: { sha: commit.sha, short: target.short, subject: target.subject, date: commit.date ?? null } }) },
       { icon: 'tag', label: 'Tag…', title: 'Give this commit a name such as a version number', run: () => git.createTag(commit.sha, `${target.short} “${target.subject}”`) },
     ].filter(Boolean);

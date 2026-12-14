@@ -390,6 +390,7 @@ function buildMenu() {
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Clean Untracked Files…', click: () => send('clean') },
         { label: 'Worktrees…', click: () => send('worktrees') },
+        { label: 'Bisect…', click: () => send('bisect') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
       ],
@@ -475,6 +476,25 @@ async function runSmoke() {
   send('home');
   await wait(2500);
   await shot('home');
+  send('bisect');
+  await wait(1500);
+  await shot('bisect-open');
+  const bisectStart = await window.webContents.executeJavaScript("({ text: document.querySelector('.dialog .bisect')?.textContent.slice(0, 80) ?? '', running: Boolean(document.querySelector('.dialog .bisect-commit')) })");
+  let bisectNote = 'start form shown';
+  if (bisectStart.running) {
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.dialog .bisect-actions button')].find((node) => node.textContent.trim() === 'Good')?.click()");
+    await wait(2500);
+    await shot('bisect-marked');
+    bisectNote = await window.webContents.executeJavaScript("document.querySelector('.dialog .bisect')?.textContent.slice(0, 120) ?? ''");
+  } else {
+    await window.webContents.executeJavaScript("[...document.querySelectorAll('.dialog .bisect-actions button')].find((node) => node.textContent.trim() === 'Start bisect')?.click()");
+    await wait(2000);
+    await shot('bisect-refused');
+    bisectNote = await window.webContents.executeJavaScript("[...document.querySelectorAll('.toast')].map((node) => node.textContent).join(' | ').slice(0, 160)");
+  }
+  await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await wait(600);
+  console.log(`smoke: bisect -> ${bisectStart.running ? 'running' : 'idle'}; ${bisectNote}`);
   const remoteDir = (await desktop.repository?.git.run(['remote', 'get-url', 'origin']))?.stdout.trim();
   const pushedByOthers = `feature/pushed-by-teammate-${Date.now().toString(36)}`;
   if (remoteDir && path.isAbsolute(remoteDir)) await desktop.repository.git.at(remoteDir).run(['branch', pushedByOthers, 'main']);

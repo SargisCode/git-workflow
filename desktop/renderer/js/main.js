@@ -12,6 +12,7 @@ import { CleanDialog } from './clean.js';
 import { ReflogDialog } from './reflog.js';
 import { RestoreDialog } from './restore.js';
 import { WorktreesDialog } from './worktrees.js';
+import { BisectDialog } from './bisect.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
 import { ChangesView } from './views/changes.js';
@@ -56,6 +57,7 @@ class App {
   cleaner = new CleanDialog(this);
   restorer = new RestoreDialog(this);
   worktreeList = new WorktreesDialog(this);
+  bisector = new BisectDialog(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -344,6 +346,8 @@ class App {
         return this.state ? this.cleaner.open() : null;
       case 'worktrees':
         return this.state ? this.worktreeList.open() : null;
+      case 'bisect':
+        return this.state ? this.bisector.open() : null;
     }
   }
 
@@ -521,6 +525,17 @@ class App {
           ),
         );
       }
+    }
+    if (repository.bisecting) {
+      banners.push(
+        h(
+          'div',
+          { class: 'banner' },
+          icon('search'),
+          h('span', { class: 'grow' }, 'A bisect is running. Test the checked-out commit, then mark it good or bad.'),
+          button('Open bisect', { small: true, kind: 'primary', onClick: () => this.bisector.open() }),
+        ),
+      );
     }
     if (!repository.registered && repository.mode === 'configured') {
       banners.push(
