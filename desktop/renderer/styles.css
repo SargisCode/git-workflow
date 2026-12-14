@@ -1430,3 +1430,5 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .commit-row:hover { background: var(--surface-hover); }
 .commit-row .sha { font-family: var(--mono); color: var(--text-muted); font-size: 11.5px; }
 .commit-row .commit-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; max-height: 32vh; overflow: auto; }
+.remote-comment { display: flex; flex-direction: column; gap: 4px; }

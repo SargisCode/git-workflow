@@ -21,6 +21,7 @@ import { ArchiveDialog } from './notes-archive.js';
 import { RepoSettings } from './repo-settings.js';
 import { RepoTools } from './repo-tools.js';
 import { Automation } from './automation.js';
+import { Hosting } from './hosting.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -77,6 +78,7 @@ class App {
   settings = new RepoSettings(this);
   tools = new RepoTools(this);
   automation = new Automation(this);
+  hosting = new Hosting(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -370,6 +372,16 @@ class App {
         return this.state ? this.bisector.open() : null;
       case 'hooks':
         return this.state ? this.tools.hooks() : null;
+      case 'github-pulls':
+        return this.state ? this.hosting.pulls() : null;
+      case 'github-issues':
+        return this.state ? this.hosting.issues() : null;
+      case 'github-ci':
+        return this.state ? this.hosting.ci() : null;
+      case 'github-releases':
+        return this.state ? this.hosting.releases() : null;
+      case 'github-notifications':
+        return this.hosting.notifications();
       case 'automation':
         return this.state ? this.automation.open() : null;
       case 'lfs':

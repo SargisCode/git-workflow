@@ -223,6 +223,12 @@ export class AuthController {
     return { linked: true, login: this.#account.profile().github.login, repositories: await listGitHubRepositories({ token, fetch: this.#fetch }) };
   }
 
+  async githubAccess() {
+    this.#requireUnlocked();
+    const token = this.#vault.stored ? await this.#vault.load() : null;
+    return { token, login: token ? this.#account.profile().github.login : null, fetch: this.#fetch };
+  }
+
   linkCancel() {
     this.#cancelLink();
     return true;
