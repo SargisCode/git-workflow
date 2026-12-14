@@ -39,6 +39,7 @@ export const WORKSPACE_MODES = Object.freeze({
   discardLines: DESTRUCTIVE,
   unstage: WRITE,
   scanSecrets: READ,
+  previewImpact: READ,
   commit: WRITE,
   push: WRITE,
   branches: READ,

@@ -1,7 +1,7 @@
 import { diffView } from '../diff.js';
 import { button, h, icon, replace } from '../dom.js';
 import { fullDate, timeAgo } from '../format.js';
-import { confirm } from '../ui.js';
+import { confirmWithPreview } from '../impact.js';
 
 export class StashesView {
   #app;
@@ -56,7 +56,7 @@ export class StashesView {
             kind: 'ghost danger',
             iconName: 'trash',
             onClick: async () => {
-              const ok = await confirm({ title: `Drop ${selected.ref}?`, description: 'The stashed changes are deleted. Git can only recover them by hand (git fsck), so treat this as permanent.', confirmLabel: 'Drop', danger: true });
+              const ok = await confirmWithPreview({ request: { action: 'stashDrop', ref: selected.ref }, title: `Drop ${selected.ref}?`, description: 'The stashed changes are deleted from the stash list.', confirmLabel: 'Drop' });
               if (ok) await this.#app.act(() => this.#app.call('stashDrop', { ref: selected.ref }), 'Dropped.');
             },
           }),

@@ -13,6 +13,7 @@ import { ReflogDialog } from './reflog.js';
 import { RestoreDialog } from './restore.js';
 import { WorktreesDialog } from './worktrees.js';
 import { BisectDialog } from './bisect.js';
+import { confirmWithPreview } from './impact.js';
 import { BlameDialog, CompareDialog, FileHistoryDialog } from './inspect.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
@@ -274,7 +275,8 @@ class App {
 
   async abortOperation() {
     const operation = this.state?.repository.operation;
-    const ok = await confirm({
+    const ok = await confirmWithPreview({
+      request: { action: 'abortOperation' },
       title: `Abort the ${operation}?`,
       description: `Your conflict resolutions are thrown away and the branch goes back to how it was before the ${operation === 'rebase' ? 'rebase' : 'merge'} started.`,
       confirmLabel: `Abort ${operation}`,
@@ -374,13 +376,14 @@ class App {
 
   async deleteBranch(name) {
     const branch = this.branches.local.find((entry) => entry.name === name);
-    const ok = await confirm({
+    const ok = await confirmWithPreview({
+      request: { action: 'deleteBranch', name },
       title: `Delete “${name}”?`,
       description: branch?.upstream
         ? `Only the local branch is deleted; ${branch.upstream} stays on the remote.`
         : 'This branch exists only on this machine.',
       confirmLabel: 'Delete',
-      danger: true,
+      commitsTitle: 'Only on this branch',
     });
     if (!ok) return;
     this.#setBusy(1);
