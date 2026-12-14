@@ -317,6 +317,26 @@ export class AppWorkspace {
     return this.#repo.history.diff(sha, optionalText(file, 'path') ?? null, { ignoreWhitespace: ignoreWhitespace === true });
   }
 
+  async fileLog({ path: file, ref = 'HEAD', skip = 0, limit = 100 } = {}) {
+    return this.#repo.inspect.fileLog({ path: file, ref: optionalText(ref, 'ref') ?? 'HEAD', skip, limit });
+  }
+
+  async fileDiff({ sha, path: file, original = null, ignoreWhitespace = false } = {}) {
+    return this.#repo.inspect.fileDiff({ sha, path: file, original: optionalText(original, 'original') ?? null, ignoreWhitespace: ignoreWhitespace === true });
+  }
+
+  async blame({ path: file, rev = null, ignoreWhitespace = false, detectMoves = false } = {}) {
+    return this.#repo.inspect.blame({ path: file, rev: optionalText(rev, 'rev') ?? null, ignoreWhitespace: ignoreWhitespace === true, detectMoves: detectMoves === true });
+  }
+
+  async compare({ from, to, mode = 'direct', path: folder = null } = {}) {
+    return this.#repo.inspect.compare({ from, to, mode, path: optionalText(folder, 'path') ?? null });
+  }
+
+  async compareDiff({ base, to, path: file, original = null, ignoreWhitespace = false } = {}) {
+    return this.#repo.inspect.compareDiff({ base, to, path: file, original: optionalText(original, 'original') ?? null, ignoreWhitespace: ignoreWhitespace === true });
+  }
+
   async stashes() {
     return this.#repo.stashes.list();
   }

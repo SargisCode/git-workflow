@@ -109,7 +109,16 @@ export class ChangesView {
       selection.kind === 'area'
         ? h('span', { class: 'pane-title diff-path' }, `Staging area · ${selection.area}`)
         : h('span', { class: 'pane-title diff-path', title: selection.path }, slash >= 0 ? h('span', { class: 'diff-dir' }, selection.path.slice(0, slash + 1)) : null, h('span', { class: 'diff-base' }, selection.path.slice(slash + 1)));
-    replace(this.#diffHead, label, tag);
+    const tools =
+      selection.kind === 'area'
+        ? null
+        : h(
+            'span',
+            { class: 'diff-tools' },
+            button('History', { small: true, kind: 'ghost', iconName: 'history', title: 'List every commit that changed this file', onClick: () => this.#app.fileHistory.open({ path: selection.path }) }),
+            button('Blame', { small: true, kind: 'ghost', iconName: 'eye', title: 'Show who last changed each line of this file', onClick: () => this.#app.blamer.open({ path: selection.path }) }),
+          );
+    replace(this.#diffHead, label, tag, tools);
     const images = selection.kind === 'staged' ? { old: 'HEAD', new: ':' } : selection.kind === 'worktree' ? { old: ':', new: 'worktree' } : null;
     if (token === this.#diffToken) {
       replace(this.#diffBody, diffView({ load: (options) => this.#app.call('diff', { ...selection, ...options }), images, whitespace: selection.kind !== 'area', pick: this.#picker(selection) }));

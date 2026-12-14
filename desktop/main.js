@@ -391,6 +391,7 @@ function buildMenu() {
         { label: 'Clean Untracked Files…', click: () => send('clean') },
         { label: 'Worktrees…', click: () => send('worktrees') },
         { label: 'Bisect…', click: () => send('bisect') },
+        { label: 'Compare…', click: () => send('compare') },
         { type: 'separator' },
         { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
       ],
@@ -492,6 +493,33 @@ async function runSmoke() {
   await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await wait(600);
   console.log(`smoke: rewrite -> ${rewriteRows} commits listed; ${rewriteSummary}`);
+  const press = (label) => window.webContents.executeJavaScript(`[...document.querySelectorAll('.commit-actions button, .dialog button')].find((node) => node.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+  const escape = () => window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await window.webContents.executeJavaScript("document.querySelectorAll('.commit-row')[1]?.click()");
+  await wait(1200);
+  await press('File history');
+  await wait(1800);
+  await shot('file-history');
+  const fileRows = await window.webContents.executeJavaScript("document.querySelectorAll('.dialog .inspect-row').length");
+  await escape();
+  await wait(500);
+  await press('Blame this file');
+  await wait(1800);
+  await window.webContents.executeJavaScript("document.querySelector('.dialog .blame-who')?.click()");
+  await wait(400);
+  await shot('blame');
+  const blameLines = await window.webContents.executeJavaScript("document.querySelectorAll('.dialog .blame-row').length");
+  await escape();
+  await wait(500);
+  send('compare');
+  await wait(1000);
+  await window.webContents.executeJavaScript("(() => { const inputs = document.querySelectorAll('.dialog .compare-form input'); inputs[0].value = 'HEAD~3'; inputs[1].value = 'HEAD'; [...document.querySelectorAll('.dialog .compare-form button')].find((node) => node.textContent.trim() === 'Compare').click(); })()");
+  await wait(1800);
+  await shot('compare');
+  const compareText = await window.webContents.executeJavaScript("document.querySelector('.dialog .compare-summary')?.textContent.slice(0, 140) ?? 'NO COMPARE'");
+  await escape();
+  await wait(500);
+  console.log(`smoke: inspect -> ${fileRows} file commits; ${blameLines} blame lines; ${compareText}`);
   send('bisect');
   await wait(1500);
   await shot('bisect-open');
