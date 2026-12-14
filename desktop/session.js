@@ -71,6 +71,12 @@ export const WORKSPACE_MODES = Object.freeze({
   restorePreview: READ,
   restoreDiff: READ,
   restore: DESTRUCTIVE,
+  worktrees: READ,
+  createWorktree: WRITE,
+  worktreeRemovePreview: READ,
+  removeWorktree: DESTRUCTIVE,
+  worktreePrunePreview: READ,
+  pruneWorktrees: DESTRUCTIVE,
   forcePush: DESTRUCTIVE,
   deleteRemoteBranch: DESTRUCTIVE,
   tags: READ,
@@ -87,7 +93,7 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['stage', 'unstage', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 
@@ -108,6 +114,9 @@ const LABELS = {
   discard: 'Discard changes',
   clean: 'Move untracked files to the Trash',
   restore: 'Restore files from a commit',
+  createWorktree: 'Create a worktree',
+  removeWorktree: 'Remove a worktree',
+  pruneWorktrees: 'Forget stale worktrees',
   forcePush: 'Force push',
   continueOperation: 'Continue',
   abortOperation: 'Abort',

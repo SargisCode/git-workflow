@@ -11,6 +11,7 @@ import { HistoryService } from './history.js';
 import { CleanService } from './clean.js';
 import { ReflogService } from './reflog.js';
 import { RestoreService } from './restore.js';
+import { WorktreeService } from './worktrees.js';
 import { RemoteService } from './remote.js';
 import { StashService } from './stashes.js';
 import { SyncService } from './sync.js';
@@ -59,6 +60,7 @@ export class Repository {
   #reflog;
   #clean;
   #restore;
+  #worktrees;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -149,6 +151,10 @@ export class Repository {
 
   get restore() {
     return (this.#restore ??= new RestoreService(this));
+  }
+
+  get worktrees() {
+    return (this.#worktrees ??= new WorktreeService(this));
   }
 
   get history() {

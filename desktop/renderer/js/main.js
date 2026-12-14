@@ -11,6 +11,7 @@ import { hydrateIcons } from './icons.js';
 import { CleanDialog } from './clean.js';
 import { ReflogDialog } from './reflog.js';
 import { RestoreDialog } from './restore.js';
+import { WorktreesDialog } from './worktrees.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
 import { ChangesView } from './views/changes.js';
@@ -54,6 +55,7 @@ class App {
   reflog = new ReflogDialog(this);
   cleaner = new CleanDialog(this);
   restorer = new RestoreDialog(this);
+  worktreeList = new WorktreesDialog(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -340,6 +342,8 @@ class App {
         return this.state ? this.reflog.open() : null;
       case 'clean':
         return this.state ? this.cleaner.open() : null;
+      case 'worktrees':
+        return this.state ? this.worktreeList.open() : null;
     }
   }
 
