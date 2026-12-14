@@ -26,7 +26,7 @@ describe('GroupStore', () => {
     groups.rename('shop app', 'Shop');
     expect(() => groups.rename('Shop', 'admin')).toThrow('already exists');
     groups.remove('Admin');
-    expect(groups.list()).toEqual([{ name: 'Shop', repositories: [] }]);
+    expect(groups.list()).toEqual([{ name: 'Shop', repositories: [], dependencies: [] }]);
     expect(() => groups.remove('Admin')).toThrow('no group named');
 
     const file = JSON.parse(readFileSync(services().home.groupsFile, 'utf8'));

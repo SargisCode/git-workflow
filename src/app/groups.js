@@ -19,6 +19,50 @@ function normalizeName(name) {
 
 const sameName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0;
 
+const copy = (group) => ({ name: group.name, repositories: [...group.repositories], dependencies: (group.dependencies ?? []).map((entry) => ({ ...entry })) });
+
+export function findCycle(repositories, dependencies) {
+  const edges = new Map(repositories.map((dir) => [dir, []]));
+  for (const { repository, dependsOn } of dependencies) edges.get(repository)?.push(dependsOn);
+  const state = new Map();
+  const stack = [];
+  const visit = (node) => {
+    state.set(node, 'active');
+    stack.push(node);
+    for (const next of edges.get(node) ?? []) {
+      if (state.get(next) === 'active') return [...stack.slice(stack.indexOf(next)), next];
+      if (!state.has(next)) {
+        const found = visit(next);
+        if (found) return found;
+      }
+    }
+    stack.pop();
+    state.set(node, 'done');
+    return null;
+  };
+  for (const node of repositories) {
+    if (!state.has(node)) {
+      const found = visit(node);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export function dependencyOrder(group) {
+  const dependencies = group.dependencies ?? [];
+  const cycle = findCycle(group.repositories, dependencies);
+  if (cycle) throw new UsageError(`The dependencies of "${group.name}" form a loop: ${cycle.map((dir) => path.basename(dir)).join(' → ')}.`);
+  const ordered = [];
+  const placed = new Set();
+  while (ordered.length < group.repositories.length) {
+    const ready = group.repositories.find((dir) => !placed.has(dir) && dependencies.every((entry) => entry.repository !== dir || placed.has(entry.dependsOn) || !group.repositories.includes(entry.dependsOn)));
+    placed.add(ready);
+    ordered.push(ready);
+  }
+  return ordered;
+}
+
 export class GroupStore {
   #file;
   #env;
@@ -33,12 +77,11 @@ export class GroupStore {
   }
 
   list() {
-    return this.#read().groups.map((group) => ({ name: group.name, repositories: [...group.repositories] }));
+    return this.#read().groups.map(copy);
   }
 
   get(name) {
-    const group = this.#find(this.#read(), name);
-    return { name: group.name, repositories: [...group.repositories] };
+    return copy(this.#find(this.#read(), name));
   }
 
   create(name) {
@@ -47,7 +90,7 @@ export class GroupStore {
     if (data.groups.some((group) => sameName(group.name, clean))) throw new UsageError(`A group named "${clean}" already exists.`);
     data.groups.push({ name: clean, repositories: [] });
     this.#write(data);
-    return { name: clean, repositories: [] };
+    return { name: clean, repositories: [], dependencies: [] };
   }
 
   rename(from, to) {
@@ -59,7 +102,7 @@ export class GroupStore {
     }
     group.name = clean;
     this.#write(data);
-    return { name: clean, repositories: [...group.repositories] };
+    return copy(group);
   }
 
   remove(name) {
@@ -84,14 +127,36 @@ export class GroupStore {
     const group = this.#find(data, name);
     if (!group.repositories.includes(dir)) throw new UsageError(`${dir} is not in "${group.name}".`);
     group.repositories = group.repositories.filter((entry) => entry !== dir);
+    group.dependencies = (group.dependencies ?? []).filter((entry) => entry.repository !== dir && entry.dependsOn !== dir);
     this.#write(data);
+  }
+
+  setDependencies(name, dir, dependsOn) {
+    const data = this.#read();
+    const group = this.#find(data, name);
+    if (!group.repositories.includes(dir)) throw new UsageError(`${dir} is not in "${group.name}".`);
+    if (!Array.isArray(dependsOn)) throw new UsageError('Choose the repositories it depends on.');
+    const targets = [...new Set(dependsOn)];
+    for (const target of targets) {
+      if (!group.repositories.includes(target)) throw new UsageError(`${target} is not in "${group.name}".`);
+      if (target === dir) throw new UsageError('A repository cannot depend on itself.');
+    }
+    const dependencies = [...(group.dependencies ?? []).filter((entry) => entry.repository !== dir), ...targets.map((target) => ({ repository: dir, dependsOn: target }))];
+    const cycle = findCycle(group.repositories, dependencies);
+    if (cycle) throw new UsageError(`That would make a loop: ${cycle.map((entry) => path.basename(entry)).join(' → ')}. Nothing was changed.`);
+    group.dependencies = dependencies;
+    this.#write(data);
+    return copy(group);
   }
 
   removeFromAll(dir) {
     const data = this.#read();
     const removed = data.groups.filter((group) => group.repositories.includes(dir));
     if (!removed.length) return [];
-    for (const group of removed) group.repositories = group.repositories.filter((entry) => entry !== dir);
+    for (const group of removed) {
+      group.repositories = group.repositories.filter((entry) => entry !== dir);
+      group.dependencies = (group.dependencies ?? []).filter((entry) => entry.repository !== dir && entry.dependsOn !== dir);
+    }
     this.#write(data);
     return removed.map((group) => group.name);
   }
@@ -134,6 +199,9 @@ export class GroupStore {
         if (typeof group?.name !== 'string' || !group.name.trim()) problems.push(`group ${index + 1} needs a "name"`);
         if (!Array.isArray(group?.repositories) || group.repositories.some((entry) => typeof entry !== 'string' || !path.isAbsolute(entry))) {
           problems.push(`group ${index + 1} needs "repositories" as a list of absolute paths`);
+        }
+        if (group?.dependencies !== undefined && (!Array.isArray(group.dependencies) || group.dependencies.some((entry) => typeof entry?.repository !== 'string' || typeof entry?.dependsOn !== 'string'))) {
+          problems.push(`group ${index + 1} has "dependencies" that are not a list of { repository, dependsOn }`);
         }
       });
     }

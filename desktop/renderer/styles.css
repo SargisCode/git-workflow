@@ -1425,3 +1425,8 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .diag-label { font-size: 12px; color: var(--text-muted); }
 .diag-stat .muted { font-size: 11px; }
 .diag-output { max-height: 24vh; overflow: auto; font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; white-space: pre-wrap; }
+.commit-filters { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr; gap: 8px; }
+.commit-row { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); color: inherit; cursor: pointer; font: inherit; }
+.commit-row:hover { background: var(--surface-hover); }
+.commit-row .sha { font-family: var(--mono); color: var(--text-muted); font-size: 11.5px; }
+.commit-row .commit-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

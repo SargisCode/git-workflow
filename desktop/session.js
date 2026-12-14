@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Registrations } from '../src/actions/repo/index.js';
 import { WorkflowRunner } from '../src/actions/runner.js';
 import { GroupOverview } from '../src/app/group-overview.js';
+import { GroupOperations } from '../src/app/group-operations.js';
 import { GroupStore } from '../src/app/groups.js';
 import { HomeOverview } from '../src/app/home-overview.js';
 import { AppWorkspace } from '../src/app/workspace.js';
@@ -207,6 +208,7 @@ export class DesktopSession {
   #recentFile;
   #groups;
   #overview;
+  #groupOperations;
   #workspace = null;
   #session = new ReadWriteLock();
   #engine = new ExecutionEngine();
@@ -220,6 +222,7 @@ export class DesktopSession {
     this.#recentFile = path.join(dataDir, 'recent-repositories.json');
     this.#groups = new GroupStore({ home: this.#services.home, env });
     this.#overview = new GroupOverview({ env, registry: this.#services.registry });
+    this.#groupOperations = new GroupOperations({ env, overview: this.#overview });
   }
 
   get groups() {
@@ -250,6 +253,22 @@ export class DesktopSession {
 
   groupOverview(name) {
     return this.#overview.describe(this.#groups.get(name));
+  }
+
+  groupPlan(name) {
+    return this.#groupOperations.plan(this.#groups.get(name));
+  }
+
+  groupRun({ name, path: dir, operation, branch = null, base = null } = {}) {
+    return this.#groupOperations.run(this.#groups.get(name), dir, operation, { branch, base });
+  }
+
+  groupCommits({ name, author = null, since = null, until = null, branch = null } = {}) {
+    return this.#groupOperations.commits(this.#groups.get(name), { author, since, until, branch });
+  }
+
+  groupDependencies({ name, path: dir, dependsOn } = {}) {
+    return this.#groups.setDependencies(name, dir, dependsOn);
   }
 
   get repository() {
