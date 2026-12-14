@@ -342,8 +342,8 @@ export class AppWorkspace {
   }
 
   async reflog({ ref = 'HEAD', skip = 0, limit = 100 } = {}) {
-    const [refs, page] = await Promise.all([this.#repo.reflog.refs(), this.#repo.reflog.entries({ ref, skip, limit })]);
-    return { refs, ...page, branch: await this.#repo.currentBranch() };
+    const page = await this.#repo.reflog.entries({ ref, skip, limit });
+    return { refs: await this.#repo.reflog.refs(), ...page, branch: await this.#repo.currentBranch() };
   }
 
   async reflogResetPreview({ sha } = {}) {

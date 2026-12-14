@@ -55,10 +55,8 @@ export class ReflogService {
     const count = Math.min(Math.max(Number(limit) || 100, 1), MAX_PAGE);
     const offset = Math.max(Number(skip) || 0, 0);
     const range = [`--skip=${offset}`, `-n${count + 1}`, ref, '--'];
-    const [described, timed] = await Promise.all([
-      this.#git.output(['log', '-g', `--format=${ENTRY_FORMAT}${RECORD}`, ...range], { trim: false }),
-      this.#git.output(['log', '-g', '--date=unix', `--format=%gd${RECORD}`, ...range], { trim: false }),
-    ]);
+    const described = await this.#git.output(['log', '-g', `--format=${ENTRY_FORMAT}${RECORD}`, ...range], { trim: false });
+    const timed = await this.#git.output(['log', '-g', '--date=unix', `--format=%gd${RECORD}`, ...range], { trim: false });
     const times = parseRecords(timed).map((selector) => Number(SELECTOR.exec(selector.trim())?.[1] ?? 0));
     const all = parseRecords(described).map((record, position) => {
       const [sha, short, selector, subject, commitSubject] = record.split(FIELD);
