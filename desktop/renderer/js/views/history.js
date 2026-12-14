@@ -1,6 +1,7 @@
 import { diffView } from '../diff.js';
 import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { colorFor, fullDate, initials, plural, statusLetter, timeAgo } from '../format.js';
+import { signatureBadge } from '../signing.js';
 import { popover } from '../ui.js';
 
 const PAGE = 100;
@@ -249,7 +250,7 @@ export class HistoryView {
         h(
           'div',
           { class: 'commit-hero' },
-          h('div', { class: 'commit-hero-refs' }, h('span', { class: 'tag mono' }, commit.sha.slice(0, 7)), h('span', { class: 'refs' }, refTags(commit.refs))),
+          h('div', { class: 'commit-hero-refs' }, h('span', { class: 'tag mono' }, commit.sha.slice(0, 7)), signatureBadge(commit.sha), h('span', { class: 'refs' }, refTags(commit.refs))),
           h('h2', {}, subject),
           h(
             'div',

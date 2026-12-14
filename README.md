@@ -195,6 +195,7 @@ asks for confirmation and explains what will happen.
 | Secret check | Before each commit, the lines being committed are checked for things that look like secrets: private keys, AWS, GitHub, GitLab, Slack, Stripe, Google, Anthropic, OpenAI and npm keys or tokens, JSON Web Tokens, passwords in URLs and hard-coded passwords, plus files such as `.env`, `id_rsa` or `*.pem`. Placeholders like `${DB_PASSWORD}` or `<your-api-key>` are ignored. If something is found, a warning lists each file and line with the value masked, and you choose **Go back and fix** or **Commit anyway**; nothing is changed for you. The check reads only what you are about to commit, never sends it anywhere, and is a pattern match, so it can miss secrets or flag harmless text. |
 | Preview before risky actions | Before a hard reset, discarding changes, deleting a local or remote branch, dropping a stash, force pushing or aborting a merge or rebase, the confirmation lists exactly what is affected: the commits that leave the branch or the remote (marked when already pushed), the files whose changes are lost for good, new files that go to the Trash, and how anything can be recovered. The Reset dialog also lists the commits leaving the branch for every mode. Nothing happens until you confirm. |
 | Recovery Center | **Repository → Recovery Center…** lists what Git still has that is no longer on a branch: backup branches kept by Edit history, stashes that were dropped or popped, and commits left on no branch by a reset, undo, deleted branch or rebase (only the newest commit of each lost line). Restoring never resets or overwrites anything: a lost commit becomes a new recovery branch, and a dropped stash goes back into the stash list without touching your files. Backup branches can be opened or deleted (with the deletion preview). Git removes unreachable objects after a while, so recover what you need soon. |
+| Commit signing | **Repository → Commit Signing…** shows how signing is set up and where each setting comes from (this repository or all your repositories). It sets up SSH, GPG (OpenPGP) or X.509 signing for this repository only, offering the public keys in `~/.ssh` and the secret keys in your GPG keyring, and can sign every new commit and annotated tag. The exact Git config changes are shown for confirmation before saving; your key itself is never read or copied. History shows a badge on signed commits: Signed (verified), expired, revoked, bad, or signed with a key not known here. SSH signatures can only be verified when `gpg.ssh.allowedSignersFile` is set. |
 | History | Pick any branch in the header. A commit can be cherry-picked onto your branch (commits already on it are marked *on current*), reverted, reset to (soft, mixed or hard), branched from or tagged. Right-click a commit for the same menu. |
 | Branches | Right-click a branch, or open its details, to **merge it into** your branch, **rebase** your branch onto it, tag it, or **delete it on the remote**. |
 | Repository menu | **Tags…** lists, pushes and deletes tags, here or on the remote. **Remotes…** adds, renames, re-points and removes remotes. **Force Push…** uses `--force-with-lease` and is refused if someone pushed since your last fetch. **Undo Last Commit…** |
@@ -563,7 +564,10 @@ output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `s
 
 CI runs the automated tests (unit and integration, including process-tree cancellation)
 on Ubuntu, Windows and macOS for every pull request and every push to `main`
-(`.github/workflows/ci.yml`). Only what those tests exercise counts as verified:
+(`.github/workflows/ci.yml`). CI tests macOS on GitHub's Intel
+runner (`macos-15-intel`), because jobs on GitHub's Apple Silicon runners were often
+cancelled before a runner picked them up; on Apple Silicon the same tests are run by
+hand before a merge. Only what those tests exercise counts as verified:
 
 | Area | macOS | Linux | Windows |
 |---|---|---|---|

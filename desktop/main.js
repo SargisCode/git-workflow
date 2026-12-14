@@ -387,6 +387,7 @@ function buildMenu() {
         { label: 'Tags…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tags') },
         { label: 'New Tag…', click: () => send('new-tag') },
         { label: 'Remotes…', click: () => send('remotes') },
+        { label: 'Commit Signing…', click: () => send('signing') },
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Recovery Center…', click: () => send('recovery') },
         { label: 'Clean Untracked Files…', click: () => send('clean') },

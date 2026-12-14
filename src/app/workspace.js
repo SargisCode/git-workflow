@@ -234,6 +234,24 @@ export class AppWorkspace {
     return this.#run('commit', options);
   }
 
+  async signingStatus() {
+    return this.#repo.signing.status();
+  }
+
+  async signingConfigure({ format, key, signCommits = true, signTags = false } = {}) {
+    const status = await this.#repo.signing.configure({ format, key, signCommits: signCommits === true, signTags: signTags === true });
+    return done(`Signing is set up for this repository${status.signCommits?.value === 'true' ? ': new commits will be signed' : ''}.`, { status });
+  }
+
+  async signingDisable() {
+    const status = await this.#repo.signing.disable();
+    return done('New commits and tags in this repository are no longer signed.', { status });
+  }
+
+  async verifySignature({ sha } = {}) {
+    return this.#repo.signing.verify(sha);
+  }
+
   async recoveryList() {
     return this.#repo.recovery.list();
   }
