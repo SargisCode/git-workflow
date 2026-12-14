@@ -1,3 +1,4 @@
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { WorkflowRunner } from '../actions/runner.js';
 import { componentGroups } from '../actions/commit.js';
@@ -8,6 +9,9 @@ import { describeChange, isStaged } from '../git/status.js';
 import { StagingStore } from '../staging/isolated.js';
 import { UsageError, WorkflowError } from '../utils/errors.js';
 import { parseCloneSource } from './clone.js';
+import { AutomationStore, fillTemplate } from './automation.js';
+import { AutomationRunner } from './automation-runner.js';
+import { SHELL_WARNING } from '../engine/command-runner.js';
 import { createMemoryLogger } from '../utils/logger.js';
 import { analyzeStaged, analyzeWorkingTree, isNestedRepository } from '../workflow/area-detector.js';
 import { suggestCommitType } from '../workflow/commit-suggester.js';
@@ -50,6 +54,7 @@ export class AppWorkspace {
   #env;
   #operations;
   #trash;
+  #automation;
 
   constructor({ repo, services, env, trash = null }) {
     this.#repo = repo;
@@ -325,6 +330,102 @@ export class AppWorkspace {
   async submoduleRemove({ path: target } = {}) {
     await this.#repo.submodules.remove({ path: target });
     return done(`Removed the submodule ${target}. Commit the change to .gitmodules to finish.`);
+  }
+
+  get #automationStore() {
+    return (this.#automation ??= new AutomationStore({ home: this.#services.home }));
+  }
+
+  #automationRunner() {
+    return new AutomationRunner({ repo: this.#repo, env: this.#env });
+  }
+
+  #automationConfig() {
+    return this.#automationStore.forRepository(mainDirectory(this.#repo));
+  }
+
+  async automation() {
+    const config = this.#automationConfig();
+    const runner = this.#automationRunner();
+    const gitTemplate = await this.#gitCommitTemplate();
+    return {
+      ...config,
+      commands: config.commands.map((command) => ({ ...command, ...runner.describe(command) })),
+      file: this.#services.home.display(this.#automationStore.file),
+      shellWarning: SHELL_WARNING,
+      gitTemplate,
+    };
+  }
+
+  async #gitCommitTemplate() {
+    const configured = await this.#repo.git.run(['config', '--path', '--get', 'commit.template']);
+    if (configured.code !== 0 || !configured.stdout.trim()) return null;
+    const file = path.resolve(this.#repo.root, configured.stdout.trim());
+    try {
+      if (statSync(file).size > 64 * 1024) return { path: file, text: null, error: 'The file is larger than 64 KB.' };
+      return { path: file, text: readFileSync(file, 'utf8').split('\n').filter((line) => !line.startsWith('#')).join('\n').trim(), error: null };
+    } catch (error) {
+      return { path: file, text: null, error: error.code === 'ENOENT' ? 'The file does not exist.' : error.message };
+    }
+  }
+
+  async automationSave({ kind, item } = {}) {
+    const saved = this.#automationStore.save(mainDirectory(this.#repo), kind, item ?? {});
+    return done(`Saved “${saved.name}”.`, { item: saved });
+  }
+
+  async automationRemove({ kind, id } = {}) {
+    const removed = this.#automationStore.remove(mainDirectory(this.#repo), kind, id);
+    return done(`Deleted “${removed.name}”.`);
+  }
+
+  async commandRun({ id } = {}) {
+    const command = this.#automationConfig().commands.find((entry) => entry.id === id);
+    if (!command) throw new UsageError('That command no longer exists.');
+    const result = await this.#automationRunner().runCommand(command);
+    return { name: command.name, ...result };
+  }
+
+  async checksRun({ stage } = {}) {
+    return this.#automationRunner().runChecks(stage, this.#automationConfig());
+  }
+
+  async templateFill({ id } = {}) {
+    const template = this.#automationConfig().templates.find((entry) => entry.id === id);
+    if (!template) throw new UsageError('That template no longer exists.');
+    return fillTemplate(template, { branch: (await this.#repo.currentBranch()) ?? '' });
+  }
+
+  async workflowStep({ id, index } = {}) {
+    const config = this.#automationConfig();
+    const workflow = config.workflows.find((entry) => entry.id === id);
+    if (!workflow) throw new UsageError('That workflow no longer exists.');
+    const step = workflow.steps[index];
+    if (!step) throw new UsageError('That step does not exist.');
+    const runner = this.#automationRunner();
+    if (step.kind === 'command') {
+      const command = config.commands.find((entry) => entry.id === step.commandId);
+      if (!command) return { status: 'failed', message: 'Its command no longer exists.' };
+      const result = await runner.runCommand(command);
+      return { status: result.ok ? 'ok' : 'failed', message: result.ok ? `${command.name} finished.` : `${command.name} exited with code ${result.code}.`, output: `${result.stdout}\n${result.stderr}`.trim().split('\n').slice(-60).join('\n') };
+    }
+    if (step.kind === 'checks') {
+      const checks = await runner.runChecks(step.stage, config);
+      const failed = checks.results.filter((entry) => entry.status === 'failed');
+      return { status: checks.blocked ? 'failed' : 'ok', message: checks.results.length ? `${checks.results.length - failed.length} of ${checks.results.length} checks passed${failed.length ? `; failed: ${failed.map((entry) => entry.name).join(', ')}` : ''}.` : 'No checks are turned on for this stage.', checks };
+    }
+    if (step.kind === 'fetch') {
+      const result = await this.fetch({});
+      return { status: 'ok', message: result.lines?.[0]?.text ?? 'Fetched.' };
+    }
+    if (step.kind === 'pull') {
+      const result = await this.pull({ mode: 'ff-only' });
+      return { status: result.ok === false ? 'failed' : 'ok', message: result.lines?.[0]?.text ?? 'Pulled.' };
+    }
+    const checks = await runner.runChecks('pre-push', config);
+    if (checks.blocked) return { status: 'failed', message: `Not pushed: pre-push checks failed (${checks.results.filter((entry) => entry.status === 'failed').map((entry) => entry.name).join(', ')}).`, checks };
+    const result = await this.push({});
+    return { status: result.ok === false ? 'failed' : 'ok', message: result.lines?.map((line) => line.text).join(' ') || 'Pushed.' };
   }
 
   async lfsStatus() {

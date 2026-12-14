@@ -149,6 +149,7 @@ export class GitActions {
     const repository = this.#app.state?.repository;
     if (!repository?.branch) return toast('error', 'Switch to a branch first');
     if (!repository.upstream) return toast('error', 'This branch is not published yet', { detail: 'Use Push to publish it.' });
+    if (!(await this.#app.automation.gate('pre-push'))) return;
     const ok = await confirmWithPreview({
       request: { action: 'forcePush' },
       title: `Force push “${repository.branch}”?`,

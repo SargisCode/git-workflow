@@ -20,6 +20,7 @@ import { SigningDialog } from './signing.js';
 import { ArchiveDialog } from './notes-archive.js';
 import { RepoSettings } from './repo-settings.js';
 import { RepoTools } from './repo-tools.js';
+import { Automation } from './automation.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -75,6 +76,7 @@ class App {
   archiver = new ArchiveDialog(this);
   settings = new RepoSettings(this);
   tools = new RepoTools(this);
+  automation = new Automation(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -368,6 +370,8 @@ class App {
         return this.state ? this.bisector.open() : null;
       case 'hooks':
         return this.state ? this.tools.hooks() : null;
+      case 'automation':
+        return this.state ? this.automation.open() : null;
       case 'lfs':
         return this.state ? this.tools.lfs() : null;
       case 'diagnostics':
@@ -864,6 +868,7 @@ class App {
     });
     if (!confirmed) return;
     if (confirmed === 'force') return this.git.forcePush();
+    if (!(await this.automation.gate('pre-push'))) return;
     const request = { ...(choice === 'all' ? (choices.length ? { all: true } : {}) : { area: choice }), ...(setUpstream ? { setUpstream: true, remote: push.remote } : {}) };
     await this.act(() => call('push', request), 'Pushed.');
   }

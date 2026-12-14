@@ -63,6 +63,13 @@ export const WORKSPACE_MODES = Object.freeze({
   submoduleSync: WRITE,
   submoduleDeinit: DESTRUCTIVE,
   submoduleRemove: DESTRUCTIVE,
+  automation: READ,
+  automationSave: WRITE,
+  automationRemove: WRITE,
+  commandRun: WRITE,
+  checksRun: WRITE,
+  templateFill: READ,
+  workflowStep: WRITE,
   lfsStatus: READ,
   lfsInstall: WRITE,
   lfsTrack: WRITE,
@@ -157,11 +164,14 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['lfsInstall', 'lfsTrack', 'lfsUntrack', 'diagnosticsPrune', 'diagnosticsGc', 'backupCreate', 'backupRestore', 'hookWrite', 'hookSetEnabled', 'hookSetExecutable', 'submoduleDeinit', 'submoduleRemove', 'submoduleSync', 'configAdd', 'configSet', 'configUnset', 'repoFileWrite', 'rewriteHistory', 'recoverStash', 'signingConfigure', 'signingDisable', 'noteSet', 'noteRemove', 'bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['automationSave', 'automationRemove', 'lfsInstall', 'lfsTrack', 'lfsUntrack', 'diagnosticsPrune', 'diagnosticsGc', 'backupCreate', 'backupRestore', 'hookWrite', 'hookSetEnabled', 'hookSetExecutable', 'submoduleDeinit', 'submoduleRemove', 'submoduleSync', 'configAdd', 'configSet', 'configUnset', 'repoFileWrite', 'rewriteHistory', 'recoverStash', 'signingConfigure', 'signingDisable', 'noteSet', 'noteRemove', 'bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 
 const LABELS = {
+  commandRun: 'Run command',
+  checksRun: 'Run checks',
+  workflowStep: 'Workflow step',
   lfsFetch: 'Download LFS files',
   lfsPull: 'Pull LFS files',
   lfsPush: 'Upload LFS files',

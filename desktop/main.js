@@ -427,6 +427,8 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Diagnostics…', click: () => send('diagnostics') },
         { label: 'Back Up or Restore…', click: () => send('backup') },
+        { type: 'separator' },
+        { label: 'Automation…', click: () => send('automation') },
         { label: 'Export Archive…', click: () => send('archive') },
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Recovery Center…', click: () => send('recovery') },
