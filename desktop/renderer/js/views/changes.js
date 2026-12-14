@@ -1,7 +1,7 @@
 import { diffView } from '../diff.js';
 import { button, fileLabel, h, icon, replace } from '../dom.js';
 import { plural, statusLetter } from '../format.js';
-import { confirm, popover } from '../ui.js';
+import { confirm, dialog, popover } from '../ui.js';
 
 const draft = { type: null, scope: '', noScope: false, description: '', body: '', footer: '', breaking: false, breakingDescription: '', target: null, showDetails: false, amend: null };
 
@@ -123,6 +123,43 @@ export class ChangesView {
     if (token === this.#diffToken) {
       replace(this.#diffBody, diffView({ load: (options) => this.#app.call('diff', { ...selection, ...options }), images, whitespace: selection.kind !== 'area', pick: this.#picker(selection) }));
     }
+  }
+
+  async #secretCheck(request) {
+    let result;
+    try {
+      result = await this.#app.call('scanSecrets', request);
+    } catch (error) {
+      return confirm({ title: 'Could not check for secrets', description: `${error.message} Commit without checking?`, confirmLabel: 'Commit anyway' });
+    }
+    if (!result.findings.length) return true;
+    const byFile = Map.groupBy(result.findings, (finding) => finding.path);
+    const body = h(
+      'div',
+      { class: 'secret-list' },
+      [...byFile].map(([file, findings]) =>
+        h(
+          'div',
+          { class: 'secret-file' },
+          h('div', { class: 'secret-path' }, fileLabel(file)),
+          findings.map((finding) =>
+            h('div', { class: 'secret-row' }, h('span', { class: 'tag red' }, finding.label), finding.line ? h('span', { class: 'muted' }, `line ${finding.line}`) : null, h('code', {}, finding.preview)),
+          ),
+        ),
+      ),
+      result.truncated ? h('div', { class: 'muted' }, 'There may be more: only the first findings are listed.') : null,
+    );
+    const choice = await dialog({
+      title: result.findings.length === 1 ? 'This commit may contain a secret' : `This commit may contain ${result.findings.length} secrets`,
+      description: 'Anything committed stays in the history, and anyone who can fetch the repository can read it. Remove the secret and unstage it, or use an environment variable or a secrets manager instead. If a real key was already pushed, revoke it.',
+      body,
+      wide: true,
+      actions: [
+        { label: 'Commit anyway', kind: 'ghost danger', value: () => 'commit' },
+        { label: 'Go back and fix', primary: true, value: () => 'back' },
+      ],
+    });
+    return choice === 'commit';
   }
 
   #picker(selection) {
@@ -539,6 +576,7 @@ export class ChangesView {
 
     const commit = async () => {
       if (commitButton.disabled) return;
+      if (!(await this.#secretCheck(draft.amend ? {} : current()?.request ?? {}))) return;
       if (draft.amend) {
         const ok = await this.#app.act(() => this.#app.call('amend', { message: message() }), 'Amended.');
         if (ok) Object.assign(draft, EMPTY_DRAFT);

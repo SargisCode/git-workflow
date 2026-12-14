@@ -1345,3 +1345,8 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .compare-form .btn.ghost { margin-bottom: 2px; }
 .compare-summary { display: flex; flex-direction: column; gap: 2px; min-height: 20px; }
 .diff-tools { display: inline-flex; gap: 4px; margin-left: auto; }
+.secret-list { display: flex; flex-direction: column; gap: 12px; }
+.secret-file { display: flex; flex-direction: column; gap: 6px; }
+.secret-path { font-weight: 600; }
+.secret-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.secret-row code { font-family: var(--mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--text-muted); }
