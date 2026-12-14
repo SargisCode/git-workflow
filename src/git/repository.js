@@ -19,6 +19,8 @@ import { NotesService } from './notes.js';
 import { ArchiveService } from './archive.js';
 import { ConfigEditorService } from './config-editor.js';
 import { RepoFilesService } from './repo-files.js';
+import { HooksService } from './hooks.js';
+import { SubmodulesService } from './submodules.js';
 import { BlobService } from './blobs.js';
 import { PartialStagingService } from './partial.js';
 import { CleanService } from './clean.js';
@@ -87,6 +89,8 @@ export class Repository {
   #archive;
   #configEditor;
   #repoFiles;
+  #hooks;
+  #submodules;
 
   constructor({ root, gitDir, commonDir, prefix, id, git }) {
     Object.assign(this, { root, gitDir, commonDir, prefix, id, git });
@@ -189,6 +193,14 @@ export class Repository {
 
   get configEditor() {
     return (this.#configEditor ??= new ConfigEditorService(this));
+  }
+
+  get hooks() {
+    return (this.#hooks ??= new HooksService(this));
+  }
+
+  get submodules() {
+    return (this.#submodules ??= new SubmodulesService(this));
   }
 
   get repoFiles() {

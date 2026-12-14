@@ -1409,3 +1409,11 @@ input.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px var(-
 .hl-value { color: var(--green); }
 .hl-unset { color: var(--red); }
 .config-key, .config-value, .field-note.mono, .repo-file-help .mono, .repo-file-suggestions .mono, .repo-file-preview .mono { font-family: var(--mono); }
+.tool-head { display: flex; flex-direction: column; gap: 6px; }
+.tool-list { display: flex; flex-direction: column; max-height: 56vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; margin-top: 8px; }
+.tool-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.tool-row:last-child { border-bottom: 0; }
+.tool-row.nested { padding-left: 32px; background: var(--surface-hover); }
+.tool-row .list-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tool-row .list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-muted); }
+.tool-actions { display: inline-flex; gap: 2px; flex: none; }
