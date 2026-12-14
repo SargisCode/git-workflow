@@ -356,6 +356,45 @@ linked worktree adds the repository itself. Removing a repository from a group, 
 deleting a group, never changes the repositories. A damaged file is reported and never
 overwritten.
 
+### Group operations
+
+**Run…** on a group runs one operation in every repository, one at a time, with a row per
+repository showing waiting, running, done, skipped or failed and the reason:
+
+- **Status**: branch, uncommitted changes, commits to push or pull, operations in progress.
+- **Fetch**: fetches every remote (repositories without a remote are skipped).
+- **Pull**: fast-forwards the current branch to its upstream. Repositories with a merge or
+  rebase in progress, a detached HEAD or no upstream are skipped; a diverged branch fails
+  with an explanation and is left alone.
+- **Push**: pushes the current branch to its upstream. Skipped when there is nothing to
+  push or the upstream has commits the branch lacks. **Nothing is ever force-pushed.**
+- **Health check**: operation in progress, conflicts, detached HEAD, divergence, and
+  `git fsck --connectivity-only`.
+- **Compare branch…**: for a branch name and a base (default `main`), whether the branch
+  exists in each repository (locally, on `origin`, or as a tag) and how far ahead of and
+  behind the base it is.
+
+Pull and push ask for confirmation first. **Group operations are not atomic**: each
+repository succeeds or fails on its own, a failure does not stop the others, and
+repositories that finished are not rolled back. **Stop after this one** lets the current
+repository finish and runs no more. A summary counts done, skipped, failed and not run.
+
+### Dependencies
+
+**Dependencies** records which repositories each one builds on (for example, the web app
+depends on the shared library). Group operations then run dependencies first. Dependencies
+are only what you enter; nothing is detected automatically. A change that would make a loop
+is refused, and a hand-edited file with a loop is reported instead of being run. They are
+stored with the group as `"dependencies": [{ "repository": "…", "dependsOn": "…" }]`;
+removing a repository from the group removes its dependencies.
+
+### Commits across the group
+
+**Commits** lists recent commits from all repositories in the group, newest first, with
+the repository, author and date. Filter by author (name or email, case-insensitive),
+by date range, and by branch (repositories without that branch are listed as skipped).
+Click a commit to open it in its repository.
+
 ## 6. Configuration
 
 Configuration lives only in `~/.git-workflow/config/`. The files use **Git's config

@@ -1,5 +1,7 @@
 import { button, h, icon, replace } from '../dom.js';
 import { colorFor, initials, plural } from '../format.js';
+import { GroupTools } from '../group-tools.js';
+import { popover } from '../ui.js';
 import { STATES, changeChips, repoCard } from '../repo-card.js';
 
 export { STATES, changeChips };
@@ -9,9 +11,11 @@ export class GroupView {
   #overview = null;
   #loadedFor = null;
   #token = 0;
+  #tools;
 
   constructor(app) {
     this.#app = app;
+    this.#tools = new GroupTools(app);
   }
 
   title() {
@@ -61,6 +65,20 @@ export class GroupView {
       h(
         'div',
         { class: 'toolbar-right' },
+        overview.repositories.length
+          ? button('Run…', {
+              iconName: 'refresh',
+              title: 'Run an operation in every repository of the group',
+              onClick: (event) => {
+                const anchor = event.currentTarget;
+                popover(anchor, (node, close) =>
+                  node.append(h('div', { class: 'popover-list' }, this.#tools.menu(overview.name).map((item) => h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), item.run().then(() => this.invalidate())) }, icon(item.icon), h('span', { class: 'grow' }, item.label))))),
+                );
+              },
+            })
+          : null,
+        overview.repositories.length ? button('Commits', { iconName: 'history', onClick: () => this.#tools.commits(overview.name) }) : null,
+        overview.repositories.length > 1 ? button('Dependencies', { iconName: 'apps', onClick: () => this.#tools.dependencies(overview.name).then(() => this.#app.refresh()) }) : null,
         canAddCurrent ? button(`Add ${this.#app.state.repository.name}`, { iconName: 'plus', onClick: () => this.#app.addToGroup(overview.name, current) }) : null,
         button('Add repositories…', { kind: 'primary', iconName: 'folder', onClick: () => this.#app.chooseGroupRepositories(overview.name) }),
         button('', { kind: 'ghost', iconName: 'edit', title: 'Rename group', onClick: () => this.#app.renameGroup(overview.name) }),

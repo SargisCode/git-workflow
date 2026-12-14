@@ -145,6 +145,10 @@ const APP_METHODS = {
   'groups.removeRepository': (args) => desktop.groups.removeRepository(args?.group, args?.path),
   'groups.overview': (args) => desktop.groupOverview(args?.name),
   'groups.reveal': (args) => revealGroupRepository(args?.group, args?.path),
+  'groups.plan': (args) => desktop.groupPlan(args?.name),
+  'groups.run': (args) => desktop.groupRun(args ?? {}),
+  'groups.commits': (args) => desktop.groupCommits(args ?? {}),
+  'groups.dependencies': (args) => desktop.groupDependencies(args ?? {}),
   'repositories.reveal': (args) => revealKnownRepository(args?.path),
   'shell.reveal': () => {
     if (desktop.repository) shell.showItemInFolder(desktop.repository.root);
@@ -162,7 +166,7 @@ function copyText(text) {
   return true;
 }
 
-const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities', 'clipboard.writeText']);
+const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'groups.plan', 'groups.commits', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities', 'clipboard.writeText']);
 
 const OPERATION_METHODS = {
   'operations.active': () => desktop.operations.active({ repository: desktop.repository?.root ?? null }),
