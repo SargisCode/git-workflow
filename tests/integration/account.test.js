@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AccountStore, LOCKOUT, passwordProblems } from '../../src/app/account.js';
 import { CREDENTIAL_KEY, GitCredentialBridge } from '../../src/app/credentials.js';
 import { GITHUB, GitHubDeviceFlow, normalizeClientId } from '../../src/app/github.js';
-import { cleanupTemp, tempDir } from '../helpers/repo.js';
+import { cleanupTemp, POSIX_MODES, tempDir } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
 
@@ -30,7 +30,7 @@ describe('AccountStore', () => {
     expect(text).not.toContain(PASSWORD);
     expect(data).toMatchObject({ version: 1, username: 'alex', failures: 0, password: { algorithm: 'scrypt', N: FAST.N, keyLength: 64 } });
     expect(Buffer.from(data.password.salt, 'base64')).toHaveLength(16);
-    expect(statSync(accounts.file).mode & 0o777).toBe(0o600);
+    if (POSIX_MODES) expect(statSync(accounts.file).mode & 0o777).toBe(0o600);
 
     const other = store();
     await other.create({ username: 'alex', password: PASSWORD });
@@ -224,8 +224,10 @@ describe('GitCredentialBridge', () => {
     expect(other.stdout.trim()).toBe('');
 
     const dir = path.dirname(env.GIT_CONFIG_VALUE_1.match(/'(.+)'/)[1]);
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
-    expect(statSync(path.join(dir, 'token')).mode & 0o777).toBe(0o600);
+    if (POSIX_MODES) {
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(path.join(dir, 'token')).mode & 0o777).toBe(0o600);
+    }
     bridge.disable();
     expect(existsSync(dir)).toBe(false);
     expect(Object.keys(env).filter((key) => key.startsWith('GIT_CONFIG'))).toEqual([]);

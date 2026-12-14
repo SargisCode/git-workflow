@@ -257,3 +257,7 @@ export async function stagingDiff(dir, name) {
   const store = new StagingStore(repo);
   return store.diff(name, await store.head());
 }
+
+export const POSIX_MODES = process.platform !== 'win32';
+
+export const asConfigText = (value) => value.replaceAll('\\', '\\\\');

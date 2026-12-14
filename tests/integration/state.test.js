@@ -7,14 +7,7 @@ import { GitClient } from '../../src/git/git-client.js';
 import { Repository } from '../../src/git/repository.js';
 import { SelectionStore, STATE_VERSION } from '../../src/state/manager.js';
 import { validateState } from '../../src/state/validator.js';
-import {
-  DEFAULT_CONFIG,
-  cleanupTemp,
-  createRepo,
-  run,
-  scriptedUi,
-  tempDir,
-} from '../helpers/repo.js';
+import { cleanupTemp, createRepo, DEFAULT_CONFIG, POSIX_MODES, run, scriptedUi, tempDir } from '../helpers/repo.js';
 
 afterEach(cleanupTemp);
 
@@ -67,7 +60,7 @@ describe('state persistence', () => {
     expect(file).toBe(
       path.join(process.env.HOME, '.git-workflow', 'state', `${handle.id}.json`),
     );
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (POSIX_MODES) expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(repo.git(['status', '--porcelain', '--ignored'])).toBe('');
     expect(existsSync(path.join(repo.dir, '.git', 'git-workflow'))).toBe(false);
   });

@@ -546,6 +546,14 @@ on Ubuntu, Windows and macOS for every push and pull request
 On Windows, Git hooks, `ext::` remotes and the GitHub credential helper run through the
 `sh` that Git for Windows installs.
 
+Windows differences:
+
+- **File permissions.** Windows has no owner-only file modes, so `account.json`, saved
+  selections and the GitHub token file of the credential helper rely on the default
+  permissions of your user profile folders instead of mode `0600`.
+- **File names.** Windows cannot store names containing `* ? " < > | :` or line breaks,
+  so repositories that contain such names cannot be checked out there at all.
+
 ## 10. Upgrading from the command-line version
 
 The `git-workflow` command and the shell integration (`git add .`, `git commit` and

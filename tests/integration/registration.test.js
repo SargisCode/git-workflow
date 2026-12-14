@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Registrations } from '../../src/actions/repo/index.js';
 import { WorkflowServices } from '../../src/config/services.js';
-import { cleanupTemp, effectiveConfig, git, run, scriptedUi, tempDir } from '../helpers/repo.js';
+import { asConfigText, cleanupTemp, effectiveConfig, git, run, scriptedUi, tempDir } from '../helpers/repo.js';
 import { WorkflowHome } from '../../src/config/home.js';
 
 afterEach(cleanupTemp);
@@ -64,7 +64,7 @@ describe('repo register', () => {
     const files = confFiles();
     expect(files).toHaveLength(1);
     const text = readFileSync(confPath(files[0]), 'utf8');
-    expect(text).toContain(`path:${dir}`);
+    expect(text).toContain(`path:${asConfigText(dir)}`);
     expect(text).toContain('[area "web"]');
     expect(text).toContain('[area "api"]');
     expect(snapshot(dir)).toEqual(before);
@@ -80,7 +80,7 @@ describe('repo register', () => {
     const result = await register(undefined, {}, path.join(dir, 'web'));
 
     expect(result.code).toBe(0);
-    expect(readFileSync(confPath(confFiles()[0]), 'utf8')).toContain(`path:${dir}`);
+    expect(readFileSync(confPath(confFiles()[0]), 'utf8')).toContain(`path:${asConfigText(dir)}`);
   });
 
   it('accepts explicit areas and settings in the existing configuration format', async () => {
@@ -237,7 +237,7 @@ describe('repository detection', () => {
     const result = await register(worktree, { areas: ['web=web/'] });
     expect(result.code).toBe(0);
     expect(result.output).toContain('linked worktree');
-    expect(readFileSync(confPath(confFiles()[0]), 'utf8')).toContain(`path:${dir}`);
+    expect(readFileSync(confPath(confFiles()[0]), 'utf8')).toContain(`path:${asConfigText(dir)}`);
 
     expect(areaNames(await effective(worktree))).toEqual(['web']);
     expect(areaNames(await effective(dir))).toEqual(['web']);
@@ -297,7 +297,7 @@ describe('repo update', () => {
     expect(updated.push.confirm).toBe(false);
     expect(updated.state.ttlHours).toBe(6);
     expect(updated.commit.types.map((entry) => entry.type)).toEqual(['feat', 'fix']);
-    expect(readFileSync(file, 'utf8')).toContain(`path:${dir}`);
+    expect(readFileSync(file, 'utf8')).toContain(`path:${asConfigText(dir)}`);
 
     const third = await run('repo', { subcommand: 'update', unset: ['commit.type', 'push.confirm'] }, { cwd: dir });
     expect(third.code).toBe(0);
