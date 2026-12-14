@@ -562,7 +562,7 @@ output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `s
 ### Platform support
 
 CI runs the automated tests (unit and integration, including process-tree cancellation)
-on Ubuntu, Windows and macOS for every push and pull request
+on Ubuntu, Windows and macOS for every pull request and every push to `main`
 (`.github/workflows/ci.yml`). Only what those tests exercise counts as verified:
 
 | Area | macOS | Linux | Windows |
