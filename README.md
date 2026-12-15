@@ -77,10 +77,12 @@ npm run dist:win      # Windows: dist/git-workflow Setup <version>.exe
 ```
 
 - **macOS:** open the `.dmg` and drag **git-workflow** to Applications. The app is not
-  signed with an Apple Developer ID, so the first time, right-click it in Applications
-  and choose **Open**, then **Open** again. If macOS still refuses, run
-  `xattr -cr /Applications/git-workflow.app` once. After that it opens normally from
-  Launchpad, Spotlight or the Dock.
+  signed with an Apple Developer ID, so the first time macOS says it "could not verify"
+  the app. Click **Done**, open **System Settings → Privacy & Security**, click
+  **Open Anyway** next to the git-workflow message, confirm with your password and click
+  **Open Anyway** again. Or run `xattr -dr com.apple.quarantine /Applications/git-workflow.app`
+  once in Terminal. After that it opens normally, and later versions install through the
+  app's own update notification without this warning.
 - **Ubuntu / Debian:** `sudo apt install ./dist/git-workflow-desktop_<version>_amd64.deb`
   adds it to the applications menu. Remove it with `sudo apt remove git-workflow-desktop`.
   Alternatively, `chmod +x` the `.AppImage` and run it directly; it needs no installation.
