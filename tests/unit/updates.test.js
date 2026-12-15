@@ -166,6 +166,51 @@ describe('UpdateService', () => {
     await expect(source.download()).rejects.toThrow(/cannot install updates/);
   });
 
+  it('retries a download interrupted by the network and keeps it when it then completes', async () => {
+    const fake = fakeFetch(release());
+    const name = assetName('1.2.0', 'mac-x64');
+    let failures = 2;
+    const flaky = async (url, init) => {
+      const response = await fake.fetch(url, init);
+      if (!url.endsWith(name) || failures === 0) return response;
+      failures -= 1;
+      return {
+        ...response,
+        body: (async function* broken() {
+          yield new Uint8Array([1, 2, 3]);
+          throw new TypeError('net::ERR_NETWORK_CHANGED');
+        })(),
+      };
+    };
+    const waits = [];
+    const updates = new UpdateService({ fetch: flaky, version: '1.0.0', kind: 'mac-x64', dir: tempDir('gw-updates-'), wait: async (ms) => waits.push(ms) });
+    await updates.check();
+    const file = await updates.download();
+    expect(readFileSync(file)).toEqual(Buffer.from('new app bytes'));
+    expect(waits).toEqual([2000, 5000]);
+    expect(updates.status()).toMatchObject({ phase: 'downloaded', retry: null });
+  });
+
+  it('gives up after repeated interruptions without keeping a partial file', async () => {
+    const fake = fakeFetch(release());
+    const name = assetName('1.2.0', 'mac-x64');
+    const broken = async (url, init) => {
+      const response = await fake.fetch(url, init);
+      if (!url.endsWith(name)) return response;
+      return {
+        ...response,
+        body: (async function* failing() {
+          yield new Uint8Array([1]);
+          throw new TypeError('net::ERR_NETWORK_CHANGED');
+        })(),
+      };
+    };
+    const updates = new UpdateService({ fetch: broken, version: '1.0.0', kind: 'mac-x64', dir: tempDir('gw-updates-'), wait: async () => {} });
+    await updates.check();
+    await expect(updates.download()).rejects.toThrow(/kept being interrupted \(net::ERR_NETWORK_CHANGED\)/);
+    expect(readdirSync(updates.downloads)).toEqual([]);
+  });
+
   it('stops when the download is shorter or longer than GitHub said', async () => {
     const installer = Buffer.from('twelve bytes');
     const short = release({ installer });

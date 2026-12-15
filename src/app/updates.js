@@ -12,6 +12,8 @@ const CHECKSUMS = 'SHA256SUMS.txt';
 const MAX_ASSET = 600 * 1024 * 1024;
 const MAX_CHECKSUMS = 64 * 1024;
 const MAX_NOTES = 20000;
+const ATTEMPTS = 4;
+const RETRY_DELAYS = [2000, 5000, 10000];
 
 const SUFFIX = Object.freeze({
   'mac-arm64': 'macos-apple-silicon.dmg',
@@ -92,12 +94,23 @@ function apiError(response) {
   return new UsageError(`GitHub answered ${response.status} while checking for updates.`);
 }
 
+function isInterruption(error) {
+  if (error?.interrupted) return true;
+  return !(error instanceof UsageError);
+}
+
+function describe(error) {
+  return String(error?.message ?? error).split('\n')[0].slice(0, 160);
+}
+
 export class UpdateService {
   #fetch;
   #dir;
   #file;
   #now;
+  #wait;
   #busy = false;
+  retry = null;
   current;
   kind;
   latest = null;
@@ -105,9 +118,10 @@ export class UpdateService {
   progress = null;
   error = null;
 
-  constructor({ fetch, version, kind, dir, now = () => Date.now() }) {
+  constructor({ fetch, version, kind, dir, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
     if (!parseVersion(version)) throw new UsageError(`Not a version number: ${version}`);
     this.#fetch = fetch;
+    this.#wait = wait;
     this.#dir = dir;
     this.#file = path.join(dir, 'updates.json');
     this.#now = now;
@@ -160,6 +174,7 @@ export class UpdateService {
       latest,
       phase: this.phase,
       progress: this.progress,
+      retry: this.retry,
       error: this.error,
       installable: Boolean(this.kind && latest?.newer && latest.asset && latest.checksums),
     };
@@ -197,6 +212,7 @@ export class UpdateService {
     this.phase = 'downloading';
     this.error = null;
     this.progress = { received: 0, total: latest.asset.size };
+    this.retry = null;
     rmSync(this.downloads, { recursive: true, force: true });
     mkdirSync(this.downloads, { recursive: true });
     const file = path.join(this.downloads, latest.asset.name);
@@ -204,7 +220,7 @@ export class UpdateService {
       const sums = await this.#text(latest.checksums.url);
       const expected = parseChecksums(sums).get(latest.asset.name);
       if (!expected) throw new UsageError(`${CHECKSUMS} has no checksum for ${latest.asset.name}.`);
-      const actual = await this.#receive(latest.asset, file);
+      const actual = await this.#receiveWithRetries(latest.asset, file);
       if (actual !== expected) throw new UsageError('The downloaded update does not match its published checksum, so it was not installed.', { hint: 'Try again later. If it keeps happening, download the installer from the release page.' });
       this.phase = 'downloaded';
       return file;
@@ -215,6 +231,25 @@ export class UpdateService {
       throw error;
     } finally {
       this.#busy = false;
+    }
+  }
+
+  async #receiveWithRetries(asset, file) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const digest = await this.#receive(asset, file);
+        this.retry = null;
+        return digest;
+      } catch (error) {
+        rmSync(file, { force: true });
+        if (!isInterruption(error)) throw error;
+        if (attempt >= ATTEMPTS) {
+          throw new UsageError(`The download of ${asset.name} kept being interrupted (${describe(error)}), so nothing was installed.`, { hint: 'Check that the connection is steady (Wi-Fi, VPN) and try again.' });
+        }
+        this.retry = { attempt: attempt + 1, of: ATTEMPTS, reason: describe(error) };
+        this.progress = { received: 0, total: asset.size };
+        await this.#wait(RETRY_DELAYS[attempt - 1] ?? RETRY_DELAYS.at(-1));
+      }
     }
   }
 
@@ -246,7 +281,7 @@ export class UpdateService {
       out.end();
       await closed;
     }
-    if (received !== asset.size) throw new UsageError(`The download of ${asset.name} stopped early.`, { hint: 'Check the connection and try again.' });
+    if (received !== asset.size) throw Object.assign(new UsageError(`The download of ${asset.name} stopped early.`, { hint: 'Check the connection and try again.' }), { interrupted: true });
     return hash.digest('hex');
   }
 }

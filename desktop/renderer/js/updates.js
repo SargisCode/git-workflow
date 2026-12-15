@@ -163,6 +163,7 @@ export class Updates {
     const progress = status.progress;
     if (!progress) return 'Downloading…';
     const amount = `${megabytes(progress.received)} of ${megabytes(progress.total)}`;
+    if (status.retry) return `Connection interrupted, retrying (${status.retry.attempt} of ${status.retry.of}): ${amount}`;
     return `Downloading ${amount}`;
   }
 
