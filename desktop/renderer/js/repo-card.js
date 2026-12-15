@@ -32,17 +32,17 @@ function cardActions(item, { isCurrent, open, reveal, move, remove }) {
   return h(
     'div',
     { class: 'repo-card-actions' },
-    usable ? button(isCurrent ? 'Opened' : 'Open', { small: true, kind: isCurrent ? '' : 'primary', disabled: isCurrent, onClick: quiet(open) }) : null,
+    usable ? button(isCurrent ? 'Show' : 'Open', { small: true, kind: 'primary', title: isCurrent ? 'Go to this repository' : 'Open this repository', onClick: quiet(open) }) : null,
     !item.missing && reveal ? button('', { small: true, kind: 'ghost', iconName: 'folder', title: 'Show in the file manager', onClick: quiet(reveal) }) : null,
     move ? button('', { small: true, kind: 'ghost', iconName: 'move', title: move.title, onClick: quiet(move.run) }) : null,
     remove ? button('', { small: true, kind: 'ghost danger', iconName: remove.icon ?? 'trash', title: remove.title, onClick: quiet(remove.run) }) : null,
   );
 }
 
-export function repoCard(app, item, { reveal, remove, move = null, missingNote, reasons = null, label = null } = {}) {
+export function repoCard(app, item, { reveal, remove, move = null, missingNote, reasons = null, label = null, labelTitle = 'Registration' } = {}) {
   const state = STATES[item.state] ?? STATES.error;
   const isCurrent = item.path === app.state?.repository.root;
-  const open = () => !item.missing && !isCurrent && app.openRepository(item.path);
+  const open = () => !item.missing && app.openRepository(item.path);
   const actions = cardActions(item, { isCurrent, open, reveal, move, remove });
   const head = h(
     'div',
@@ -57,7 +57,7 @@ export function repoCard(app, item, { reveal, remove, move = null, missingNote, 
   }
   return h(
     'div',
-    { class: `repo-card ${item.state}${isCurrent ? ' current' : ''}`, onClick: open, title: isCurrent ? 'This repository is open' : 'Open this repository' },
+    { class: `repo-card ${item.state}${isCurrent ? ' current' : ''}`, onClick: open, title: isCurrent ? 'This repository is open. Click to go to it' : 'Open this repository' },
     head,
     reasonRow,
     h(
@@ -75,7 +75,7 @@ export function repoCard(app, item, { reveal, remove, move = null, missingNote, 
       { class: 'repo-card-changes' },
       changeChips(item.changes ?? {}),
       item.stashes ? h('span', { class: 'tag violet' }, plural(item.stashes, 'stash', 'stashes')) : null,
-      label ? h('span', { class: 'tag mono', title: 'Registration' }, label) : item.registered === false ? h('span', { class: 'tag', title: 'Not registered with git-workflow' }, 'not registered') : null,
+      label ? h('span', { class: 'tag mono', title: labelTitle }, label) : item.registered === false ? h('span', { class: 'tag', title: 'Not registered with git-workflow' }, 'not registered') : null,
     ),
     item.lastCommit
       ? h(

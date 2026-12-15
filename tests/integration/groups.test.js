@@ -185,5 +185,10 @@ describe('HomeOverview', () => {
       [gone.dir, ['Folder missing']],
       [web.dir, ['1 commit to push']],
     ]);
+    expect(home.repositories.map((item) => [item.path, item.groups])).toEqual([
+      [api.dir, ['Shop']],
+      [web.dir, ['Shop']],
+      [gone.dir, ['Shop']],
+    ]);
   });
 });

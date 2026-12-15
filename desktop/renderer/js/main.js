@@ -192,6 +192,12 @@ class App {
     if (view === 'branches' && this.autoFetch) this.fetchNow({ background: true, minAgeMs: 30_000 });
   }
 
+  async searchRepositories() {
+    if (this.locked) return;
+    if (this.view !== 'home') await this.show('home');
+    this.#views.home.focusSearch();
+  }
+
   async showGroup(name) {
     if (this.locked || !this.groups.some((group) => group.name === name)) return;
     closePopover();
@@ -204,6 +210,7 @@ class App {
   }
 
   openRepository(dir) {
+    if (this.state && dir === this.state.repository.root) return this.show('changes');
     return this.#openPath(dir);
   }
 
@@ -322,6 +329,7 @@ class App {
     }
     if (this.locked) return;
     if (command === 'home') return this.show('home');
+    if (command === 'search-repositories') return this.searchRepositories();
     if (command === 'account') return new AccountSettings(this).open();
     if (command.startsWith('view:')) return this.show(command.slice(5));
     if (command.startsWith('group:')) return this.showGroup(command.slice(6));
