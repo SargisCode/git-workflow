@@ -15,7 +15,8 @@ export class Updater {
   #onChange;
   #notified = null;
   #notification = null;
-  #timers = [];
+  #timeout = null;
+  #interval = null;
 
   constructor({ fetch, dataDir, send, focus, busyReason, onChange = () => {} }) {
     const arch = app.runningUnderARM64Translation ? 'arm64' : process.arch;
@@ -34,13 +35,19 @@ export class Updater {
 
   start() {
     if (!app.isPackaged) return;
-    this.#timers.push(setTimeout(() => this.#automatic(), FIRST_CHECK));
-    this.#timers.push(setInterval(() => this.#automatic(), INTERVAL));
+    this.#timeout = setTimeout(() => {
+      void this.#automatic();
+    }, FIRST_CHECK);
+    this.#interval = setInterval(() => {
+      void this.#automatic();
+    }, INTERVAL);
   }
 
   stop() {
-    for (const timer of this.#timers) clearTimeout(timer);
-    this.#timers = [];
+    clearTimeout(this.#timeout);
+    clearInterval(this.#interval);
+    this.#timeout = null;
+    this.#interval = null;
   }
 
   async #automatic() {

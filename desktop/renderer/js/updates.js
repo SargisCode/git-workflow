@@ -47,7 +47,11 @@ export class Updates {
     if (node) {
       node.hidden = !latest;
       node.title = latest ? `git-workflow ${latest.version} is available` : '';
-      if (latest) node.onclick = () => this.open();
+      if (latest) {
+        node.onclick = () => {
+          void this.open();
+        };
+      }
     }
     if (!latest) {
       this.#card?.remove();
@@ -161,7 +165,10 @@ export class Updates {
         finish = close;
       },
     });
-    timer = setInterval(async () => show(await call('updates.status').catch(() => null)), 400);
+    const poll = async () => show(await call('updates.status').catch(() => null));
+    timer = setInterval(() => {
+      void poll();
+    }, 400);
     try {
       const result = await call('updates.install');
       clearInterval(timer);
