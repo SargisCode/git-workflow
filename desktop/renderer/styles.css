@@ -1460,3 +1460,13 @@ body.dragging-repository .rail-item:not(.active) .rail-tile { outline: 1px dashe
 .home-search [data-icon] { width: 16px; height: 16px; flex: none; color: var(--text-faint); }
 .home-search .home-search-input { flex: 1; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 13.5px; outline: none; }
 .home-search-empty { padding: 40px 20px; }
+
+.theme-row { padding: 2px 5px 6px; border-bottom: 1px solid var(--hairline); }
+.theme-row .popover-label { display: block; padding-left: 4px; }
+.theme-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-hover); box-shadow: 0 0 0 1px var(--border) inset; }
+.theme-choice { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 520; cursor: pointer; transition: background 0.12s, color 0.12s; }
+.theme-choice [data-icon] { width: 14px; height: 14px; }
+.theme-choice:hover { color: var(--text); }
+.theme-choice.active { background: var(--bg-elevated); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm), 0 0 0 1px var(--border) inset; }
+.group-tool #group-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-actions { display: flex; gap: 8px; justify-content: center; }

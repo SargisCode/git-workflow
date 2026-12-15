@@ -80,6 +80,7 @@ export class GroupView {
         overview.repositories.length ? button('Commits', { iconName: 'history', onClick: () => this.#tools.commits(overview.name) }) : null,
         overview.repositories.length > 1 ? button('Dependencies', { iconName: 'apps', onClick: () => this.#tools.dependencies(overview.name).then(() => this.#app.refresh()) }) : null,
         canAddCurrent ? button(`Add ${this.#app.state.repository.name}`, { iconName: 'plus', onClick: () => this.#app.addToGroup(overview.name, current) }) : null,
+        button('Clone…', { iconName: 'fetch', title: 'Clone a repository into this group', onClick: () => this.#app.cloneRepository('', { group: overview.name }) }),
         button('Add repositories…', { kind: 'primary', iconName: 'folder', onClick: () => this.#app.chooseGroupRepositories(overview.name) }),
         this.#app.groups.length > 1 ? button('', { kind: 'ghost', iconName: 'move', title: 'Move group', onClick: (event) => this.#app.moveGroupMenu(event.currentTarget, overview.name) }) : null,
         button('', { kind: 'ghost', iconName: 'edit', title: 'Rename group', onClick: () => this.#app.renameGroup(overview.name) }),
@@ -95,7 +96,12 @@ export class GroupView {
           icon('apps'),
           h('strong', {}, 'This group has no repositories yet'),
           'Add the repositories that make up this application: frontend, backend, services…',
-          button('Add repositories…', { kind: 'primary', iconName: 'folder', onClick: () => this.#app.chooseGroupRepositories(overview.name) }),
+          h(
+            'div',
+            { class: 'empty-actions' },
+            button('Clone…', { iconName: 'fetch', onClick: () => this.#app.cloneRepository('', { group: overview.name }) }),
+            button('Add repositories…', { kind: 'primary', iconName: 'folder', onClick: () => this.#app.chooseGroupRepositories(overview.name) }),
+          ),
         );
 
     const stats = overview.repositories.length

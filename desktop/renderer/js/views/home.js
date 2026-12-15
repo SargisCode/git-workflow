@@ -1,7 +1,7 @@
 import { h, icon, replace } from '../dom.js';
 import { plural } from '../format.js';
 import { STATES, repoCard } from '../repo-card.js';
-import { searchGroups, searchRepositories } from '../repo-search.js';
+import { groupNameMatches, searchGroups, searchRepositories } from '../repo-search.js';
 
 const SEGMENTS = ['attention', 'error', 'missing', 'sync', 'changes', 'clean'];
 
@@ -98,7 +98,7 @@ export class HomeView {
       );
       return;
     }
-    this.#input = h('input', { type: 'search', class: 'home-search-input', placeholder: 'Search repositories by name, folder, branch or group', value: this.#query, 'aria-label': 'Search repositories', spellcheck: 'false', autocomplete: 'off' });
+    this.#input = h('input', { type: 'search', class: 'home-search-input', placeholder: 'Search repositories and groups', value: this.#query, 'aria-label': 'Search repositories and groups', spellcheck: 'false', autocomplete: 'off' });
     this.#input.addEventListener('input', () => {
       this.#query = this.#input.value;
       this.#drawBody();
@@ -110,8 +110,7 @@ export class HomeView {
         this.#query = '';
         this.#drawBody();
       } else if (event.key === 'Enter') {
-        const first = searchRepositories(this.#data.repositories ?? [], this.#query).find((item) => !item.missing && !item.error);
-        if (first) this.#app.openRepository(first.path);
+        this.#openFirst();
       }
     });
     this.#body = h('div', { class: 'home-body' });
@@ -151,17 +150,29 @@ export class HomeView {
     );
   }
 
+  #openFirst() {
+    const group = searchGroups(this.#data.groups, this.#query)[0];
+    if (group && groupNameMatches(group, this.#query)) return this.#app.showGroup(group.name);
+    const first = searchRepositories(this.#data.repositories ?? [], this.#query).find((item) => !item.missing && !item.error);
+    if (first) return this.#app.openRepository(first.path);
+    if (group) return this.#app.showGroup(group.name);
+    return null;
+  }
+
   #results(data) {
     const repositories = searchRepositories(data.repositories ?? [], this.#query);
     const groups = searchGroups(data.groups, this.#query);
+    const groupsFirst = groups.length > 0 && groupNameMatches(groups[0], this.#query);
+    const groupSection = groups.length ? this.#section('Groups', 'apps', groups.length, h('div', { class: 'home-groups' }, groups.map((group) => this.#groupCard(group)))) : null;
     if (!repositories.length && !groups.length) {
       return h('div', { class: 'empty-state home-search-empty' }, icon('search'), h('strong', {}, `Nothing matches “${this.#query.trim()}”`), 'Search looks at the repositories and groups git-workflow knows about. To add another one, use Open repository.');
     }
     return h(
       'div',
       { class: 'home-sections' },
+      groupsFirst ? groupSection : null,
       repositories.length ? this.#section('Repositories', 'search', repositories.length, h('div', { class: 'repo-grid' }, repositories.map((item) => this.#repoCard(item, item.groups?.length ? { label: item.groups.join(', '), labelTitle: 'Groups' } : {})))) : null,
-      groups.length ? this.#section('Groups', 'apps', groups.length, h('div', { class: 'home-groups' }, groups.map((group) => this.#groupCard(group)))) : null,
+      groupsFirst ? null : groupSection,
     );
   }
 
@@ -173,6 +184,7 @@ export class HomeView {
     return repoCard(this.#app, item, {
       ...options,
       reveal: () => this.#app.call('repositories.reveal', { path: item.path }),
+      move: item.missing ? null : { title: this.#app.groups.some((group) => group.repositories.includes(item.path)) ? 'Move to another group' : 'Add to a group', run: (anchor) => this.#app.groupMenu(anchor, item.path) },
       remove: { title: 'Remove from git-workflow…', run: () => this.#app.removeRepository(item.path) },
       missingNote: 'The folder no longer exists. Remove it from git-workflow, or restore the folder.',
     });
