@@ -311,6 +311,7 @@ const HOSTED = {
   pull: (provider, args) => provider.pull(args),
   createPull: (provider, args) => provider.createPull(args),
   mergePull: (provider, args) => provider.mergePull(args),
+  updatePullBase: (provider, args) => provider.updatePullBase(args),
   issues: (provider, args, access) => provider.issues({ state: args.state, assignee: args.mine ? access.login : null }),
   issue: (provider, args) => provider.issue(args),
   createIssue: (provider, args) => provider.createIssue(args),

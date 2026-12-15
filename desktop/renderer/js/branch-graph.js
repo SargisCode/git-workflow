@@ -243,7 +243,7 @@ export class BranchGraph {
           }
         },
       },
-      h('div', { class: 'graph-node-head' }, h('span', { class: 'graph-node-name' }, node.short ?? node.name), node.current ? h('span', { class: 'graph-current' }, 'current') : node.isNew ? h('span', { class: 'graph-current new', title: 'Appeared on the remote since the app last fetched' }, 'new') : null),
+      h('div', { class: 'graph-node-head' }, h('span', { class: 'graph-node-name' }, node.short ?? node.name), node.current ? h('span', { class: 'graph-current' }, 'current') : node.isNew ? h('span', { class: 'graph-current new', title: 'Appeared on the remote since the app last fetched' }, 'new') : null, node.stackParent ? h('span', { class: 'graph-stack', title: `Stacked on ${node.stackParent}: Restack keeps it on top` }, 'stack') : null),
       h('div', { class: 'graph-node-role' }, node.remote ? `(${role(kind)} · ${node.remote})` : `(${role(kind)})`),
       h('div', { class: 'graph-node-meta' }, meta.join(' · ')),
       this.#onBranchFrom

@@ -1506,3 +1506,10 @@ body.dragging-repository .rail-item:not(.active) .rail-tile { outline: 1px dashe
 .snapshot-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .snapshot-list-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
 .snapshot-list-head .muted { font-size: 12px; }
+
+.graph-stack { flex: none; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--violet-soft); color: var(--violet); margin-left: auto; }
+.stack-summary { display: inline-flex; gap: 6px; }
+.stack-plan { display: flex; flex-direction: column; gap: 6px; }
+.stack-step { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.stack-step .branch-name { font-weight: 600; flex: none; }
+.stack-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; flex: 1; font-size: 12px; }

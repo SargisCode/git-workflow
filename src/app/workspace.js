@@ -581,10 +581,14 @@ export class AppWorkspace {
     return this.#repo.lineage.details(name);
   }
 
-  async createBranch({ name, from = null, checkout = true, track = false }) {
+  async createBranch({ name, from = null, checkout = true, track = false, stack = false }) {
     const start = optionalText(from, 'from') ?? null;
     await this.#repo.branches.create(name, { from: start, checkout: Boolean(checkout), track: Boolean(track) });
     const base = start ? ` from "${start}"` : '';
+    if (stack === true && start) {
+      await this.#repo.stacks.set({ branch: name, parent: start });
+      return done(checkout ? `Created "${name}" stacked on "${start}" and switched to it.` : `Created "${name}" stacked on "${start}".`);
+    }
     return done(checkout ? `Created "${name}"${base} and switched to it.` : `Created "${name}"${base}.`);
   }
 
@@ -770,6 +774,41 @@ export class AppWorkspace {
   async snapshotRemove({ sha, all = false } = {}) {
     const result = all === true ? await this.#repo.snapshots.removeAll() : await this.#repo.snapshots.remove({ sha });
     return done(result.removed === 1 ? 'Deleted the snapshot.' : `Deleted ${result.removed} snapshots.`, result);
+  }
+
+  async stacks() {
+    return this.#repo.stacks.list();
+  }
+
+  async stackSet({ branch, parent = null } = {}) {
+    const result = await this.#repo.stacks.set({ branch, parent });
+    return done(parent ? `"${branch}" is now stacked on "${parent}".` : `"${branch}" is no longer part of a stack.`, result);
+  }
+
+  async stackPlan({ branch = null } = {}) {
+    return this.#repo.stacks.plan({ branch });
+  }
+
+  async stackRestack({ branch = null } = {}) {
+    await this.#repo.snapshots.createQuietly('rebase');
+    const result = await this.#repo.stacks.restack({ branch });
+    if (result.stopped) {
+      const files = result.conflicts.files.length;
+      return { ok: false, code: 1, ...result, lines: [{ level: 'warn', text: `Restacking stopped at "${result.stopped.branch}": ${files === 1 ? '1 file has' : `${files} files have`} conflicts. Resolve them, continue, then restack again for the rest.` }] };
+    }
+    if (!result.moved.length) return done('The stack is already up to date.', result);
+    return done(`Restacked ${result.moved.length === 1 ? '1 branch' : `${result.moved.length} branches`}: ${result.moved.map((entry) => entry.branch).join(', ')}.`, result);
+  }
+
+  async stackPush({ branches } = {}) {
+    const result = await this.#repo.stacks.push({ branches });
+    const pushed = result.results.filter((entry) => entry.pushed);
+    const failed = result.results.filter((entry) => !entry.pushed);
+    const lines = [
+      ...(pushed.length ? [{ level: 'success', text: `Force-pushed ${pushed.map((entry) => entry.branch).join(', ')}.` }] : []),
+      ...failed.map((entry) => ({ level: 'warn', text: `Did not push "${entry.branch}": ${entry.reason}.` })),
+    ];
+    return { ok: failed.length === 0, code: failed.length ? 1 : 0, lines, ...result };
   }
 
   async forecast({ target = null } = {}) {

@@ -188,6 +188,11 @@ export class GitHubProvider {
     return pullSummary(entry);
   }
 
+  async updatePullBase({ number: value, base } = {}) {
+    const entry = await this.request('PATCH', `${this.#base}/pulls/${number(value, 'pull request')}`, { base: ref(base, 'base branch') });
+    return pullSummary(entry);
+  }
+
   async mergePull({ number: value, method = 'merge', sha } = {}) {
     if (!['merge', 'squash', 'rebase'].includes(method)) throw new UsageError('Choose merge, squash or rebase.');
     if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha)) throw new UsageError('The pull request changed; reload it before merging.');

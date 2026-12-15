@@ -127,10 +127,13 @@ export class BranchesView {
   #moreItems(name, { remote }) {
     const app = this.#app;
     const current = app.state?.repository.branch;
-    if (!current || name === current) return remote ? [{ icon: 'trash', label: 'Delete on remote…', danger: true, run: () => app.git.deleteRemoteBranch(name) }] : [];
+    const other = current && name !== current;
+    const stacked = !remote && (app.stackActions.memberOf(name) || app.stackActions.childrenOf(name).length);
     return [
-      { icon: 'pull', label: `Merge into ${current}…`, run: () => app.git.merge(name) },
-      { icon: 'branch', label: `Rebase ${current} onto this…`, run: () => app.git.rebase(name) },
+      other ? { icon: 'pull', label: `Merge into ${current}…`, run: () => app.git.merge(name) } : null,
+      other ? { icon: 'branch', label: `Rebase ${current} onto this…`, run: () => app.git.rebase(name) } : null,
+      remote ? null : { icon: 'branch', label: app.stackActions.memberOf(name) ? 'Change stack parent…' : 'Stack on another branch…', run: () => app.stackActions.setParent(name) },
+      stacked ? { icon: 'refresh', label: 'Restack…', run: () => app.stackActions.restack(name) } : null,
       remote ? { icon: 'trash', label: 'Delete on remote…', danger: true, run: () => app.git.deleteRemoteBranch(name) } : null,
     ].filter(Boolean);
   }
@@ -230,13 +233,16 @@ export class BranchesView {
     const app = this.#app;
     if (!nodes.length) return h('div', { class: 'card' }, h('div', { class: 'diff-note' }, 'No local branches yet: make the first commit.'));
     return new BranchGraph({
-      nodes,
+      nodes: nodes.map((node) => {
+        const member = app.stackActions.memberOf(node.name);
+        return member ? { ...node, stackParent: member.parent } : node;
+      }),
       collapsed: this.#collapsed,
       query,
       zoom: this.#zoom,
       onOpen: (name) => this.openDetails(name),
       onBranchFrom: (name) => app.newBranch({ from: name }),
-      moreItems: (node) => (node.current ? [] : this.#moreItems(node.name, { remote: false })),
+      moreItems: (node) => this.#moreItems(node.name, { remote: false }),
       onSwitch: (name) => app.act(() => app.call('switchBranch', { name }), 'Switched.'),
       onToggle: (name) => this.#toggle(name),
       onZoom: (zoom) => {

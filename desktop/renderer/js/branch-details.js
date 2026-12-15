@@ -1,3 +1,4 @@
+import { stackSummary } from './stacks.js';
 import { button, h, icon, replace } from './dom.js';
 import { colorFor, fullDate, initials, plural, timeAgo } from './format.js';
 import { closePopover, dialog } from './ui.js';
@@ -75,6 +76,7 @@ export class BranchDetails {
           local && details.isDefault ? h('span', { class: 'tag violet' }, 'default branch') : null,
           local ? this.#upstreamTag(details) : h('span', { class: 'tag blue' }, `remote ${details.remote}`),
           local && details.merged ? h('span', { class: 'tag green' }, `merged into ${details.parent}`) : null,
+          local ? stackSummary(app, details.name) : null,
         ),
       ),
       local
@@ -132,6 +134,8 @@ export class BranchDetails {
       { class: 'detail-tools' },
       current && !isCurrent ? button(`Merge into ${current}…`, { small: true, iconName: 'pull', onClick: async () => (await app.git.merge(details.name), after()) }) : null,
       current && !isCurrent ? button(`Rebase ${current} onto it…`, { small: true, iconName: 'branch', onClick: async () => (await app.git.rebase(details.name), after()) }) : null,
+      local ? button(app.stackActions.memberOf(details.name) ? 'Stack parent…' : 'Stack on…', { small: true, iconName: 'branch', onClick: async () => (await app.stackActions.setParent(details.name), after()) }) : null,
+      local && (app.stackActions.memberOf(details.name) || app.stackActions.childrenOf(details.name).length) ? button('Restack…', { small: true, iconName: 'refresh', onClick: async () => (await app.stackActions.restack(details.name), after()) }) : null,
       button('Tag…', { small: true, iconName: 'tag', onClick: () => app.git.createTag(details.name, details.name) }),
       local ? null : button('Delete on remote…', { small: true, kind: 'ghost danger', iconName: 'trash', onClick: async () => { await app.git.deleteRemoteBranch(details.name); if (!app.branches.remote.some((branch) => branch.name === details.name)) replace(this.#body, h('div', { class: 'empty-state small' }, icon('check'), h('strong', {}, `Deleted ${details.name} on the remote`))); } }),
     );

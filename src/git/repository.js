@@ -15,6 +15,7 @@ import { SecretScanService } from './secrets.js';
 import { ImpactService } from './impact.js';
 import { ConflictForecast } from './forecast.js';
 import { SnapshotService } from './snapshots.js';
+import { StackService } from './stacks.js';
 import { RecoveryService } from './recovery.js';
 import { SigningService } from './signing.js';
 import { NotesService } from './notes.js';
@@ -79,6 +80,7 @@ export class Repository {
   #tags;
   #forecast;
   #snapshots;
+  #stacks;
   #reflog;
   #clean;
   #restore;
@@ -295,6 +297,10 @@ export class Repository {
 
   get snapshots() {
     return (this.#snapshots ??= new SnapshotService(this));
+  }
+
+  get stacks() {
+    return (this.#stacks ??= new StackService(this));
   }
 
   async currentBranch() {
