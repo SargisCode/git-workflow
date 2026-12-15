@@ -173,6 +173,7 @@ export class UpdateService {
       const response = await this.#fetch(LATEST_URL, {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'git-workflow', 'X-GitHub-Api-Version': '2022-11-28' },
         redirect: 'error',
+        cache: 'no-store',
       });
       if (!response.ok) throw apiError(response);
       this.latest = readRelease(await response.json(), { current: this.current, kind: this.kind });
