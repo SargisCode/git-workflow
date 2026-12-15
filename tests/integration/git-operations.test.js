@@ -76,6 +76,75 @@ describe('merge, rebase, cherry-pick and revert', () => {
   });
 });
 
+describe('pulling from another branch', () => {
+  function cloneOf(remote) {
+    const dir = tempDir('gw-clone-');
+    git(dir, ['clone', '-q', remote, '.']);
+    git(dir, ['config', 'user.name', 'Other']);
+    git(dir, ['config', 'user.email', 'other@example.com']);
+    return { dir, git: (args) => git(dir, args) };
+  }
+
+  function setUp() {
+    const remote = createRemote();
+    const repo = createRepo();
+    repo.git(['remote', 'add', 'origin', remote]);
+    repo.git(['push', '-q', '-u', 'origin', 'main']);
+    repo.git(['switch', '-q', '-c', 'feature']);
+    commitFile(repo, 'feature.txt', 'feature\n', 'feat: feature work');
+    const other = cloneOf(remote);
+    commitFile(other, 'main.txt', 'main\n', 'feat: main moves on');
+    other.git(['push', '-q', 'origin', 'main']);
+    return { repo, other };
+  }
+
+  it('fetches a remote branch first and merges it into the current branch', async () => {
+    const { repo } = setUp();
+    const workspace = await workspaceFor(repo.dir);
+    expect(repo.git(['rev-parse', 'origin/main']).trim()).toBe(repo.git(['rev-parse', 'main']).trim());
+
+    const result = await workspace.pullFrom({ branch: 'origin/main', mode: 'merge' });
+    expect(result).toMatchObject({ ok: true, fetched: 'origin' });
+    expect(result.lines[0].text).toBe('Fetched the latest "origin/main" from origin.');
+    expect(result.lines[1].text).toBe('Merged "origin/main" into "feature".');
+    expect(repo.git(['branch', '--show-current']).trim()).toBe('feature');
+    expect(readFileSync(path.join(repo.dir, 'main.txt'), 'utf8')).toBe('main\n');
+    expect(repo.git(['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(3);
+    expect((await workspace.pullFrom({ branch: 'origin/main' })).lines[1].text).toMatch(/Already up to date/);
+  });
+
+  it('rebases onto a fetched remote branch and stops on conflicts', async () => {
+    const { repo, other } = setUp();
+    const workspace = await workspaceFor(repo.dir);
+
+    const rebased = await workspace.pullFrom({ branch: 'origin/main', mode: 'rebase' });
+    expect(rebased).toMatchObject({ ok: true, rewritten: true, fetched: 'origin' });
+    expect(subjects(repo, 3)).toEqual(['feat: feature work', 'feat: main moves on', 'chore: initial commit']);
+
+    commitFile(other, 'feature.txt', 'theirs\n', 'feat: clash on main');
+    other.git(['push', '-q', 'origin', 'main']);
+    const conflicted = await workspace.pullFrom({ branch: 'origin/main', mode: 'rebase' });
+    expect(conflicted).toMatchObject({ ok: false, fetched: 'origin', conflicts: { operation: 'rebase' } });
+    await workspace.abortOperation();
+    expect(subjects(repo, 1)).toEqual(['feat: feature work']);
+  });
+
+  it('uses a local branch as it is and refuses bad requests', async () => {
+    const { repo } = setUp();
+    const workspace = await workspaceFor(repo.dir);
+
+    const result = await workspace.pullFrom({ branch: 'main', mode: 'merge' });
+    expect(result).toMatchObject({ ok: true, fetched: null });
+    expect(result.lines[0].text).toMatch(/Already up to date/);
+    expect(existsSync(path.join(repo.dir, 'main.txt'))).toBe(false);
+
+    await expect(workspace.pullFrom({ branch: 'feature' })).rejects.toThrow('"feature" is the branch you are on.');
+    await expect(workspace.pullFrom({ branch: 'origin/nope' })).rejects.toThrow('There is no branch "origin/nope".');
+    await expect(workspace.pullFrom({ branch: '--upload-pack=x' })).rejects.toThrow('Choose a branch to pull from.');
+    await expect(workspace.pullFrom({ branch: 'main', mode: 'squash' })).rejects.toThrow('Choose merge or rebase.');
+  });
+});
+
 describe('undoing work', () => {
   it('undoes the last commit keeping its changes staged, and says where it was pushed', async () => {
     const repo = createRepo();

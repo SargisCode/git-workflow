@@ -513,6 +513,7 @@ function buildMenu() {
       submenu: [
         { label: 'Fetch', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('fetch') },
         { label: 'Pull', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('pull') },
+        { label: 'Pull from Another Branch…', click: () => send('pull-from') },
         { label: 'Push…', accelerator: 'CmdOrCtrl+P', click: () => send('push') },
         { type: 'separator' },
         { label: 'New Branch…', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('new-branch') },
