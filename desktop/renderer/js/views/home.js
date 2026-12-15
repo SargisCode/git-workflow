@@ -1,6 +1,7 @@
 import { h, icon, replace } from '../dom.js';
 import { plural } from '../format.js';
 import { STATES, repoCard } from '../repo-card.js';
+import { searchGroups, searchRepositories } from '../repo-search.js';
 
 const SEGMENTS = ['attention', 'error', 'missing', 'sync', 'changes', 'clean'];
 
@@ -16,6 +17,9 @@ export class HomeView {
   #app;
   #data = null;
   #token = 0;
+  #query = '';
+  #input = null;
+  #body = null;
 
   constructor(app) {
     this.#app = app;
@@ -27,6 +31,11 @@ export class HomeView {
 
   invalidate() {
     this.#data = null;
+  }
+
+  focusSearch() {
+    this.#input?.focus();
+    this.#input?.select();
   }
 
   async render(root) {
@@ -89,13 +98,40 @@ export class HomeView {
       );
       return;
     }
+    this.#input = h('input', { type: 'search', class: 'home-search-input', placeholder: 'Search repositories by name, folder, branch or group', value: this.#query, 'aria-label': 'Search repositories', spellcheck: 'false', autocomplete: 'off' });
+    this.#input.addEventListener('input', () => {
+      this.#query = this.#input.value;
+      this.#drawBody();
+    });
+    this.#input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.#input.value) {
+        event.preventDefault();
+        this.#input.value = '';
+        this.#query = '';
+        this.#drawBody();
+      } else if (event.key === 'Enter') {
+        const first = searchRepositories(this.#data.repositories ?? [], this.#query).find((item) => !item.missing && !item.error);
+        if (first) this.#app.openRepository(first.path);
+      }
+    });
+    this.#body = h('div', { class: 'home-body' });
+    replace(root, h('div', { class: 'group-page home-page' }, header, actions, h('label', { class: 'home-search' }, icon('search'), this.#input), this.#body));
+    this.#drawBody();
+  }
+
+  #drawBody() {
+    const data = this.#data;
+    if (!this.#body || !data) return;
+    if (this.#query.trim()) {
+      replace(this.#body, this.#results(data));
+      return;
+    }
+    const app = this.#app;
     replace(
-      root,
+      this.#body,
       h(
         'div',
-        { class: 'group-page home-page' },
-        header,
-        actions,
+        { class: 'home-sections' },
         data.attention.length ? this.#section('Needs attention', 'alert', data.attention.length, h('div', { class: 'repo-grid' }, data.attention.map((item) => this.#repoCard(item, { reasons: item.reasons })))) : null,
         this.#section(
           'Groups',
@@ -112,6 +148,20 @@ export class HomeView {
         data.recent.length ? this.#section('Recent repositories', 'history', data.recent.length, h('div', { class: 'repo-grid' }, data.recent.map((item) => this.#repoCard(item)))) : null,
         data.registered.length ? this.#section('Registered repositories', 'check', data.registered.length, h('div', { class: 'repo-grid' }, data.registered.map((item) => this.#repoCard(item, { label: item.registration })))) : null,
       ),
+    );
+  }
+
+  #results(data) {
+    const repositories = searchRepositories(data.repositories ?? [], this.#query);
+    const groups = searchGroups(data.groups, this.#query);
+    if (!repositories.length && !groups.length) {
+      return h('div', { class: 'empty-state home-search-empty' }, icon('search'), h('strong', {}, `Nothing matches “${this.#query.trim()}”`), 'Search looks at the repositories and groups git-workflow knows about. To add another one, use Open repository.');
+    }
+    return h(
+      'div',
+      { class: 'home-sections' },
+      repositories.length ? this.#section('Repositories', 'search', repositories.length, h('div', { class: 'repo-grid' }, repositories.map((item) => this.#repoCard(item, item.groups?.length ? { label: item.groups.join(', '), labelTitle: 'Groups' } : {})))) : null,
+      groups.length ? this.#section('Groups', 'apps', groups.length, h('div', { class: 'home-groups' }, groups.map((group) => this.#groupCard(group)))) : null,
     );
   }
 

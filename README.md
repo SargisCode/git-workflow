@@ -366,6 +366,12 @@ linked worktree adds the repository itself. Removing a repository from a group, 
 deleting a group, never changes the repositories. A damaged file is reported and never
 overwritten.
 
+### Finding a repository
+
+The search box on the Home page (**⌘F** / **Ctrl+F**, or **View → Search Repositories…**) filters every repository git-workflow knows about: recent, registered and grouped ones. It matches the repository name, folder path, current branch and the groups it belongs to; with several words, each must match. **Enter** opens the first match and **Esc** clears the search. It does not scan the disk for repositories it has never seen; open those once with **Open repository**.
+
+Clicking the repository that is already open, on the Home page or in a group, takes you back to it.
+
 ### Arranging groups
 
 - **Order of groups:** drag a group up or down in the sidebar, or use the move button

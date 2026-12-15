@@ -1453,3 +1453,10 @@ body.dragging-repository .rail-item:not(.active) .rail-tile { outline: 1px dashe
 .update-dialog h3 { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--text-muted); }
 .update-dialog p { margin: 0; font-size: 12.5px; line-height: 1.5; }
 .update-dialog pre.remote-text { margin: 0; font-family: var(--mono); font-size: 12px; user-select: text; }
+
+.home-body, .home-sections { display: flex; flex-direction: column; gap: 26px; }
+.home-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); box-shadow: var(--shadow-md); transition: border-color 0.15s; cursor: text; }
+.home-search:focus-within { border-color: var(--accent-line); }
+.home-search [data-icon] { width: 16px; height: 16px; flex: none; color: var(--text-faint); }
+.home-search .home-search-input { flex: 1; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 13.5px; outline: none; }
+.home-search-empty { padding: 40px 20px; }

@@ -476,6 +476,7 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Home', accelerator: 'CmdOrCtrl+0', click: () => send('home') },
+        { label: 'Search Repositories…', accelerator: 'CmdOrCtrl+F', click: () => send('search-repositories') },
         { label: 'Changes', accelerator: 'CmdOrCtrl+1', click: () => send('view:changes') },
         { label: 'History', accelerator: 'CmdOrCtrl+2', click: () => send('view:history') },
         { label: 'Branches', accelerator: 'CmdOrCtrl+3', click: () => send('view:branches') },

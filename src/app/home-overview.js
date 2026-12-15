@@ -44,6 +44,7 @@ export class HomeOverview {
       recent: recent.map((dir) => byPath.get(dir)),
       registered: registered.map((entry) => ({ ...byPath.get(entry.path), registration: entry.name })),
       attention,
+      repositories: inspected.map((item) => ({ ...item, groups: groups.filter((group) => group.repositories.includes(item.path)).map((group) => group.name) })),
       totals: {
         repositories: dirs.length,
         groups: groups.length,
