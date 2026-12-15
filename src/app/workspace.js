@@ -794,10 +794,12 @@ export class AppWorkspace {
     const result = await this.#repo.stacks.restack({ branch });
     if (result.stopped) {
       const files = result.conflicts.files.length;
-      return { ok: false, code: 1, ...result, lines: [{ level: 'warn', text: `Restacking stopped at "${result.stopped.branch}": ${files === 1 ? '1 file has' : `${files} files have`} conflicts. Resolve them, continue, then restack again for the rest.` }] };
+      const have = files === 1 ? '1 file has' : `${files} files have`;
+      return { ok: false, code: 1, ...result, lines: [{ level: 'warn', text: `Restacking stopped at "${result.stopped.branch}": ${have} conflicts. Resolve them, continue, then restack again for the rest.` }] };
     }
     if (!result.moved.length) return done('The stack is already up to date.', result);
-    return done(`Restacked ${result.moved.length === 1 ? '1 branch' : `${result.moved.length} branches`}: ${result.moved.map((entry) => entry.branch).join(', ')}.`, result);
+    const count = result.moved.length === 1 ? '1 branch' : `${result.moved.length} branches`;
+    return done(`Restacked ${count}: ${result.moved.map((entry) => entry.branch).join(', ')}.`, result);
   }
 
   async stackPush({ branches } = {}) {

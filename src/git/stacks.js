@@ -16,7 +16,7 @@ export class StackService {
   }
 
   async #config(variable) {
-    const result = await this.#git.run(['config', '--local', '--get-regexp', `^branch\\..*\\.${variable}$`]);
+    const result = await this.#git.run(['config', '--local', '--get-regexp', String.raw`^branch\..*\.${variable}$`]);
     const map = new Map();
     if (result.code !== 0) return map;
     for (const line of result.stdout.split('\n')) {
@@ -98,6 +98,13 @@ export class StackService {
     return { branch: target, current, steps, needsForce: steps.filter((step) => step.needsForce).map((step) => step.branch) };
   }
 
+  async #likelyConflicts(onto, from, branch) {
+    const tip = (await this.#git.output(['rev-parse', onto])).trim();
+    const result = await this.#git.run(['merge-tree', '--write-tree', '--no-messages', '--name-only', `--merge-base=${from}`, tip, branch]);
+    if (result.code !== 1) return [];
+    return result.stdout.split('\n').slice(1).map((line) => line.trim()).filter(Boolean);
+  }
+
   async #step(entry, members) {
     const trunk = entry.base ?? (members.has(entry.parent) ? null : entry.parent);
     const trunkRef = trunk ? await this.#latest(trunk) : null;
@@ -118,12 +125,7 @@ export class StackService {
     const commits = from ? Number(await this.#git.output(['rev-list', '--count', `${from}..${entry.branch}`])) : 0;
     const upToDate = reason === null && (await this.#isAncestor(onto, entry.branch));
     const upstream = (await this.#git.run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${entry.branch}@{upstream}`])).stdout.trim() || null;
-    let conflicts = [];
-    if (!upToDate && from) {
-      const tip = (await this.#git.output(['rev-parse', onto])).trim();
-      const result = await this.#git.run(['merge-tree', '--write-tree', '--no-messages', '--name-only', `--merge-base=${from}`, tip, entry.branch]);
-      if (result.code === 1) conflicts = result.stdout.split('\n').slice(1).map((line) => line.trim()).filter(Boolean);
-    }
+    const conflicts = !upToDate && from ? await this.#likelyConflicts(onto, from, entry.branch) : [];
     return { branch: entry.branch, parent: entry.parent, newParent, onto, from, reason, commits, upToDate, upstream, needsForce: !upToDate && Boolean(upstream), conflicts };
   }
 
@@ -142,6 +144,24 @@ export class StackService {
     return merged === (await this.#git.output(['rev-parse', `${trunkRef}^{tree}`])).trim();
   }
 
+  async #restackOne(branch, members, { git, stamp, backups }) {
+    const entry = (await this.list()).members.find((member) => member.branch === branch);
+    if (!entry) return null;
+    const step = await this.#step(entry, members);
+    if (step.upToDate) return null;
+    const backup = `${step.branch}-backup-${stamp}`;
+    await this.#check(['branch', '--no-track', '--', backup, step.branch], `Could not back up "${step.branch}"`);
+    backups.push(backup);
+    const result = await git.run(['rebase', '--onto', step.onto, step.from, step.branch]);
+    if (result.code !== 0) {
+      if (this.#repo.operationInProgress()) return { stopped: { branch: step.branch, onto: step.onto }, conflicts: await this.#repo.conflicts.summary() };
+      const reason = result.stderr.trim().split('\n').pop() || `exit code ${result.code}`;
+      throw new WorkflowError(`Could not restack "${step.branch}": ${reason}`, { hint: `Its previous version is on ${backup}.` });
+    }
+    if (step.reason) await this.set({ branch: step.branch, parent: step.newParent });
+    return { branch: step.branch, onto: step.onto, reason: step.reason, published: Boolean(step.upstream) };
+  }
+
   async restack({ branch }) {
     if (this.#repo.operationInProgress()) throw new WorkflowError(`A ${this.#repo.operationInProgress()} is in progress.`, { hint: 'Finish or abort it first; then restack again to do the remaining branches.' });
     const dirty = await this.#git.output(['status', '--porcelain', '--untracked-files=no']);
@@ -150,28 +170,15 @@ export class StackService {
     const blocked = plan.steps.find((step) => step.blocked);
     if (blocked) throw new WorkflowError(`Cannot restack "${blocked.branch}": ${blocked.blocked}`);
     const original = plan.current;
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
     const moved = [];
     const backups = [];
     const git = this.#git.withEnv(QUIET_EDITOR);
-    for (const planned of plan.steps) {
-      const entry = (await this.list()).members.find((member) => member.branch === planned.branch);
-      if (!entry) continue;
-      const step = await this.#step(entry, new Set(plan.steps.map((item) => item.branch)));
-      if (step.upToDate) continue;
-      const backup = `${step.branch}-backup-${stamp}`;
-      await this.#check(['branch', '--no-track', '--', backup, step.branch], `Could not back up "${step.branch}"`);
-      backups.push(backup);
-      const result = await git.run(['rebase', '--onto', step.onto, step.from, step.branch]);
-      if (result.code !== 0) {
-        if (this.#repo.operationInProgress()) {
-          const conflicts = await this.#repo.conflicts.summary();
-          return { moved, backups, stopped: { branch: step.branch, onto: step.onto }, conflicts, remaining: plan.steps.slice(plan.steps.indexOf(planned) + 1).map((entry) => entry.branch) };
-        }
-        throw new WorkflowError(`Could not restack "${step.branch}": ${result.stderr.trim().split('\n').pop() || `exit code ${result.code}`}`, { hint: `Its previous version is on ${backup}.` });
-      }
-      if (step.reason) await this.set({ branch: step.branch, parent: step.newParent });
-      moved.push({ branch: step.branch, onto: step.onto, reason: step.reason, published: Boolean(step.upstream) });
+    const members = new Set(plan.steps.map((item) => item.branch));
+    for (const [index, planned] of plan.steps.entries()) {
+      const outcome = await this.#restackOne(planned.branch, members, { git, stamp, backups });
+      if (outcome?.stopped) return { moved, backups, ...outcome, remaining: plan.steps.slice(index + 1).map((entry) => entry.branch) };
+      if (outcome) moved.push(outcome);
     }
     if (original && (await this.#repo.currentBranch()) !== original && (await this.#locals()).has(original)) await this.#check(['switch', original], `Restacked, but could not switch back to "${original}"`);
     return { moved, backups, stopped: null };
@@ -213,7 +220,8 @@ export class StackService {
 
   async #check(args, failure) {
     const result = await this.#git.run(args);
-    if (result.code !== 0) throw new WorkflowError(`${failure}: ${result.stderr.trim() || `exit code ${result.code}`}`);
+    const reason = result.stderr.trim() || `exit code ${result.code}`;
+    if (result.code !== 0) throw new WorkflowError(`${failure}: ${reason}`);
     return result;
   }
 }

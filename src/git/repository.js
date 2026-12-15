@@ -302,7 +302,8 @@ export class Repository {
   }
 
   get stacks() {
-    return (this.#stacks ??= new StackService(this));
+    if (!this.#stacks) this.#stacks = new StackService(this);
+    return this.#stacks;
   }
 
   async currentBranch() {

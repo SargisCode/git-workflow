@@ -1285,7 +1285,10 @@ class App {
     filter.addEventListener('input', renderList);
     checkout.addEventListener('change', sync);
     track.addEventListener('change', () => ((trackTouched = true), sync()));
-    stack.addEventListener('change', () => ((stackTouched = true), sync()));
+    stack.addEventListener('change', () => {
+      stackTouched = true;
+      sync();
+    });
     renderList();
     sync();
     requestAnimationFrame(() => list.querySelector('.source-item.active')?.scrollIntoView({ block: 'nearest' }));
