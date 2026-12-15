@@ -128,6 +128,12 @@ export const WORKSPACE_MODES = Object.freeze({
   rebase: WRITE,
   pullFrom: WRITE,
   forecast: READ,
+  snapshots: READ,
+  snapshotDetails: READ,
+  snapshotDiff: READ,
+  snapshotCreate: WRITE,
+  snapshotSettings: WRITE,
+  snapshotRemove: DESTRUCTIVE,
   cherryPick: WRITE,
   revert: WRITE,
   reset: DESTRUCTIVE,
@@ -197,6 +203,9 @@ const LABELS = {
   merge: 'Merge',
   rebase: 'Rebase',
   pullFrom: 'Pull from a branch',
+  snapshotCreate: 'Snapshot',
+  snapshotSettings: 'Snapshot settings',
+  snapshotRemove: 'Delete snapshots',
   cherryPick: 'Cherry-pick',
   revert: 'Revert',
   reset: 'Reset',
@@ -407,7 +416,7 @@ export class DesktopSession {
       if (!workspace) throw new UsageError('Open a repository first.');
       const { expect = null, ...rest } = args ?? {};
       const mode = WORKSPACE_MODES[method];
-      const background = method === 'fetch' && rest.background === true;
+      const background = (method === 'fetch' && rest.background === true) || (method === 'snapshotCreate' && rest.reason === 'autosave');
       return this.#engine.run(
         {
           repo: workspace.repo,

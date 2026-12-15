@@ -172,7 +172,7 @@ export class RestoreDialog {
     if (lost.length) {
       const sure = await confirm({
         title: `Overwrite uncommitted work in ${plural(lost.length, 'file')}?`,
-        description: `${lost.map((file) => file.path).slice(0, 6).join(', ')}${lost.length > 6 ? ` and ${lost.length - 6} more` : ''}. Git cannot bring this work back. Stash or commit it first if you might need it.`,
+        description: `${lost.map((file) => file.path).slice(0, 6).join(', ')}${lost.length > 6 ? ` and ${lost.length - 6} more` : ''}. ${this.#app.snapshots?.enabledFor(this.#app.state?.repository.root) ? 'A snapshot of it is saved first, so you can bring it back from Repository → Snapshots.' : 'Git cannot bring this work back. Stash or commit it first if you might need it.'}`,
         confirmLabel: 'Overwrite and restore',
         danger: true,
       });
