@@ -732,6 +732,11 @@ export class AppWorkspace {
     }, 'Rebase');
   }
 
+  async forecast({ target = null } = {}) {
+    if (target !== null && target !== undefined) return this.#repo.forecast.check(target);
+    return this.#repo.forecast.scan();
+  }
+
   async pullFrom({ branch, mode = 'merge', noFastForward = false } = {}) {
     if (!['merge', 'rebase'].includes(mode)) throw new UsageError('Choose merge or rebase.');
     if (typeof branch !== 'string' || !branch || branch.startsWith('-')) throw new UsageError('Choose a branch to pull from.');

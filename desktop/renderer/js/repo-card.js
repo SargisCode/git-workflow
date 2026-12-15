@@ -68,6 +68,7 @@ export function repoCard(app, item, { reveal, remove, move = null, missingNote, 
       item.upstream ? h('span', { class: 'tag blue' }, item.upstream) : h('span', { class: 'tag' }, item.head ? 'not published' : 'no commits'),
       item.ahead ? h('span', { class: 'tag accent', title: 'Commits to push' }, `↑${item.ahead}`) : null,
       item.behind ? h('span', { class: 'tag amber', title: 'Commits to pull (as of the last fetch)' }, `↓${item.behind}`) : null,
+      item.forecast ? h('span', { class: 'tag red', title: `Merging ${item.forecast.target} now would conflict in ${item.forecast.files === 1 ? '1 file' : `${item.forecast.files} files`} (as of the last fetch)` }, `conflicts with ${item.forecast.target}`) : null,
     ),
     item.operation && !reasons ? h('div', { class: 'repo-card-note warn' }, icon('alert'), `A ${item.operation} is in progress.`) : null,
     h(

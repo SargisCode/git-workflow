@@ -113,7 +113,7 @@ describe('GroupOverview', () => {
     expect(third).toMatchObject({ state: 'sync', upstream: 'origin/main', ahead: 1, behind: 0 });
     expect(third.lastCommit.subject).toBe('feat: unpublished');
     expect(fourth).toMatchObject({ state: 'missing', missing: true, path: gone.dir });
-    expect(overview.summary).toEqual({ total: 4, clean: 1, changes: 1, sync: 1, attention: 0, missing: 1, error: 0 });
+    expect(overview.summary).toEqual({ total: 4, clean: 1, changes: 1, sync: 1, attention: 0, missing: 1, error: 0, forecast: 0 });
   });
 
   it('flags a repository in the middle of a merge, and one with no commits', async () => {
@@ -170,14 +170,14 @@ describe('HomeOverview', () => {
     expect(home.groups).toEqual([
       {
         name: 'Shop',
-        summary: { total: 3, clean: 0, changes: 1, sync: 1, attention: 0, missing: 1, error: 0 },
+        summary: { total: 3, clean: 0, changes: 1, sync: 1, attention: 0, missing: 1, error: 0, forecast: 0 },
         repositories: [
           { name, path: web.dir, state: 'sync', branch: 'main' },
           { name, path: api.dir, state: 'changes', branch: 'main' },
           { name, path: gone.dir, state: 'missing', branch: null },
         ],
       },
-      { name: 'Empty', summary: { total: 0, clean: 0, changes: 0, sync: 0, attention: 0, missing: 0, error: 0 }, repositories: [] },
+      { name: 'Empty', summary: { total: 0, clean: 0, changes: 0, sync: 0, attention: 0, missing: 0, error: 0, forecast: 0 }, repositories: [] },
     ]);
     expect(home.recent.map((item) => item.path)).toEqual([api.dir, web.dir]);
     expect(home.registered[0]).toMatchObject({ path: web.dir, registration: 'web-1234', state: 'sync' });

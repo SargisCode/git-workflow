@@ -56,6 +56,7 @@ export class GroupView {
       summary.sync ? `${summary.sync} out of sync` : null,
       summary.attention + summary.error ? `${summary.attention + summary.error} need attention` : null,
       summary.missing ? `${summary.missing} missing` : null,
+      summary.forecast ? `${summary.forecast} will conflict with their main branch` : null,
     ].filter(Boolean).join(' · ');
 
     const header = h(

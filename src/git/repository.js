@@ -13,6 +13,7 @@ import { HistoryRewriteService } from './rewrite.js';
 import { InspectService } from './inspect.js';
 import { SecretScanService } from './secrets.js';
 import { ImpactService } from './impact.js';
+import { ConflictForecast } from './forecast.js';
 import { RecoveryService } from './recovery.js';
 import { SigningService } from './signing.js';
 import { NotesService } from './notes.js';
@@ -75,6 +76,7 @@ export class Repository {
   #sync;
   #conflicts;
   #tags;
+  #forecast;
   #reflog;
   #clean;
   #restore;
@@ -283,6 +285,10 @@ export class Repository {
 
   get tags() {
     return (this.#tags ??= new TagService(this));
+  }
+
+  get forecast() {
+    return (this.#forecast ??= new ConflictForecast(this));
   }
 
   async currentBranch() {

@@ -14,6 +14,7 @@ export function attentionReasons(item) {
   if (item.changes?.conflicted) reasons.push(plural(item.changes.conflicted, 'conflict'));
   if (item.ahead) reasons.push(`${plural(item.ahead, 'commit')} to push`);
   if (item.behind) reasons.push(`${plural(item.behind, 'commit')} to pull`);
+  if (item.forecast) reasons.push(`Will conflict with ${item.forecast.target} (${plural(item.forecast.files, 'file')})`);
   return reasons;
 }
 
