@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkflowRunner } from '../actions/runner.js';
 import { componentGroups } from '../actions/commit.js';
@@ -17,6 +17,8 @@ import { analyzeStaged, analyzeWorkingTree, isNestedRepository } from '../workfl
 import { suggestCommitType } from '../workflow/commit-suggester.js';
 import { listUnpushedCommits, groupsOf, planPush, pushChoices } from '../workflow/push-plan.js';
 import { resolveScope } from '../workflow/scope-resolver.js';
+import { compareVersions, parseCommit, parseVersion, prependChangelog, renderNotes, suggestBump } from '../workflow/release-plan.js';
+import { detectHosting } from './hosting.js';
 
 const DIFF_LIMIT = 512 * 1024;
 
@@ -809,6 +811,148 @@ export class AppWorkspace {
       ...failed.map((entry) => ({ level: 'warn', text: `Did not push "${entry.branch}": ${entry.reason}.` })),
     ];
     return { ok: failed.length === 0, code: failed.length ? 1 : 0, lines, ...result };
+  }
+
+  async #releaseContext(component) {
+    const { config } = await this.#services.loader.load(this.#repo);
+    let paths = [];
+    if (component !== null) {
+      const area = config.areas.find((entry) => entry.name === component);
+      if (!area) throw new UsageError(`There is no component "${component}".`);
+      paths = area.paths;
+    }
+    const merged = (await this.#repo.git.output(['tag', '--merged', 'HEAD'])).split('\n').filter(Boolean);
+    const versions = merged.map((tag) => parseVersion(tag, component)).filter(Boolean).sort(compareVersions);
+    const current = versions.at(-1) ?? null;
+    const range = current ? [`refs/tags/${current.tag}..HEAD`] : ['HEAD'];
+    const log = await this.#repo.git.output(['log', '--no-merges', '--format=%H%x1f%h%x1f%B%x1e', ...range, '--', ...paths.map((entry) => `:(top,literal)${entry}`)], { trim: false });
+    const commits = log
+      .split('\x1e')
+      .map((record) => record.replace(/^\n/, ''))
+      .filter(Boolean)
+      .map((record) => {
+        const [sha, short, message] = record.split('\x1f');
+        return parseCommit({ sha, short, message });
+      });
+    return { config, component, paths, current, commits, components: config.areas.map((entry) => entry.name) };
+  }
+
+  async #releaseLinks() {
+    const remotes = await this.#repo.remotes.list();
+    const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+    if (!remote) return null;
+    const url = (await this.#repo.git.run(['remote', 'get-url', remote])).stdout.trim();
+    const target = detectHosting(url);
+    if (!target?.supported) return null;
+    const base = `https://github.com/${target.owner}/${target.repo}`;
+    return { commits: `${base}/commit`, pulls: `${base}/pull`, compare: `${base}/compare` };
+  }
+
+  #packageFile(component, paths) {
+    if (component !== null) {
+      const folder = paths.find((entry) => entry.endsWith('/'));
+      return folder ? `${folder}package.json` : null;
+    }
+    return 'package.json';
+  }
+
+  async releasePlan({ component = null } = {}) {
+    const context = await this.#releaseContext(component);
+    const bump = suggestBump(context.current, context.commits, { prefix: component ? `${component}@v` : 'v' });
+    const links = await this.#releaseLinks();
+    const version = bump.next;
+    const date = new Date().toISOString().slice(0, 10);
+    const notes = version ? renderNotes({ version, date, commits: context.commits, links, previous: context.current?.tag ?? null }) : '';
+    const packageFile = this.#packageFile(component, context.paths);
+    let packageVersion = null;
+    if (packageFile && existsSync(path.join(this.#repo.root, packageFile))) {
+      try {
+        packageVersion = JSON.parse(readFileSync(path.join(this.#repo.root, packageFile), 'utf8')).version ?? null;
+      } catch {
+        packageVersion = null;
+      }
+    }
+    return {
+      component,
+      components: context.components,
+      current: context.current?.tag ?? null,
+      next: bump.next,
+      level: bump.level,
+      preStable: bump.preStable,
+      first: bump.first,
+      reasons: bump.reasons.map(({ short, subject }) => ({ short, subject })),
+      commits: context.commits.map(({ short, subject, type, breaking, conventional }) => ({ short, subject, type, breaking, conventional })),
+      notes,
+      changelog: { path: 'CHANGELOG.md', exists: existsSync(path.join(this.#repo.root, 'CHANGELOG.md')) },
+      packageJson: packageVersion !== null ? { path: packageFile, version: packageVersion } : null,
+      branch: await this.#repo.currentBranch(),
+      github: Boolean(links),
+    };
+  }
+
+  async releaseApply({ component = null, version, notes, changelog = false, packageJson = false, tag = true, push = false } = {}) {
+    const context = await this.#releaseContext(component);
+    const parsed = parseVersion(version, component);
+    if (!parsed) throw new UsageError(component ? `Use a version like ${component}@1.2.0.` : 'Use a version like v1.2.0 or 1.2.0.');
+    if (context.current && compareVersions(parsed, context.current) <= 0) throw new UsageError(`${version} is not newer than ${context.current.tag}.`);
+    if ((await this.#repo.git.run(['show-ref', '--verify', '--quiet', `refs/tags/${version}`])).code === 0) throw new WorkflowError(`The tag ${version} already exists.`);
+    if (typeof notes !== 'string' || !notes.trim()) throw new UsageError('Write the release notes first.');
+    if (this.#repo.operationInProgress()) throw new WorkflowError(`A ${this.#repo.operationInProgress()} is in progress.`);
+    const lines = [];
+    const files = [];
+    if (changelog === true) {
+      const file = path.join(this.#repo.root, 'CHANGELOG.md');
+      writeFileSync(file, prependChangelog(existsSync(file) ? readFileSync(file, 'utf8') : '', `${notes.trim()}\n`));
+      files.push('CHANGELOG.md');
+    }
+    if (packageJson === true) {
+      const relative = this.#packageFile(component, context.paths);
+      const file = relative ? path.join(this.#repo.root, relative) : null;
+      if (!file || !existsSync(file)) throw new UsageError('There is no package.json to update.');
+      const text = readFileSync(file, 'utf8');
+      const plain = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
+      const updated = text.replace(/("version"\s*:\s*")[^"]*(")/, `$1${plain}$2`);
+      if (updated === text && !text.includes(`"version": "${plain}"`)) throw new WorkflowError(`${relative} has no "version" field to update.`);
+      writeFileSync(file, updated);
+      files.push(relative);
+    }
+    if (files.length) {
+      const literal = files.map((file) => `:(top,literal)${file}`);
+      const added = await this.#repo.git.run(['add', '--', ...literal]);
+      if (added.code !== 0) throw new WorkflowError(`Could not stage ${files.join(', ')}: ${added.stderr.trim()}`);
+      const message = `chore(release): ${version}`;
+      const committed = await this.#repo.git.run(['commit', '-m', message, '--', ...literal]);
+      if (committed.code !== 0) throw new WorkflowError(`Could not commit the release files: ${(committed.stderr || committed.stdout).trim().split('\n').pop()}`, { hint: `${files.join(' and ')} ${files.length === 1 ? 'was' : 'were'} updated on disk; commit ${files.length === 1 ? 'it' : 'them'} yourself, or discard the change.` });
+      lines.push({ level: 'success', text: `Committed ${files.join(' and ')} as “${message}”.` });
+    }
+    if (tag === true) {
+      await this.#repo.tags.create({ name: version, target: 'HEAD', message: notes.trim(), keepHashLines: true });
+      lines.push({ level: 'success', text: `Tagged ${version}.` });
+    }
+    let pushed = null;
+    if (push === true) {
+      const branch = await this.#repo.currentBranch();
+      const target = branch ? await this.#repo.remotes.pushTarget(branch) : null;
+      if (files.length) {
+        if (!target) lines.push({ level: 'warn', text: `Did not push ${branch ?? 'HEAD'}: it has no upstream. Push it first, then the tag.` });
+        else {
+          const result = await this.#repo.git.run(['push', '--porcelain', target.remote, `HEAD:${target.ref}`]);
+          if (result.code !== 0) lines.push({ level: 'warn', text: `Did not push ${branch}: ${(result.stderr || result.stdout).trim().split('\n').pop()}` });
+          else lines.push({ level: 'success', text: `Pushed ${branch}.` });
+        }
+      }
+      if (tag === true) {
+        const remotes = await this.#repo.remotes.list();
+        const remote = target?.remote ?? (remotes.includes('origin') ? 'origin' : remotes[0]);
+        if (!remote) lines.push({ level: 'warn', text: 'Did not push the tag: no remote is configured.' });
+        else {
+          await this.#repo.tags.push({ name: version, remote });
+          pushed = remote;
+          lines.push({ level: 'success', text: `Pushed the tag ${version} to ${remote}.` });
+        }
+      }
+    }
+    return { ok: !lines.some((line) => line.level === 'warn'), code: 0, lines, version, files, tagged: tag === true, pushed, branch: await this.#repo.currentBranch() };
   }
 
   async forecast({ target = null } = {}) {

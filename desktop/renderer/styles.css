@@ -1513,3 +1513,13 @@ body.dragging-repository .rail-item:not(.active) .rail-tile { outline: 1px dashe
 .stack-step { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .stack-step .branch-name { font-weight: 600; flex: none; }
 .stack-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; flex: 1; font-size: 12px; }
+
+.release-head { display: flex; gap: 14px; align-items: flex-end; }
+.release-version { width: 220px; flex: none; }
+.release-reason { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; padding-bottom: 6px; }
+.release-reason [data-icon] { color: var(--accent); margin-top: 2px; }
+.release-reason .muted { font-size: 12px; }
+.release-notes { font-size: 12px; line-height: 1.5; }
+.release-options { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.release-summary { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; }
+.release-summary ol { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }

@@ -525,6 +525,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Tags…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tags') },
         { label: 'New Tag…', click: () => send('new-tag') },
+        { label: 'Prepare Release…', click: () => send('prepare-release') },
         { label: 'Remotes…', click: () => send('remotes') },
         { label: 'Commit Signing…', click: () => send('signing') },
         { type: 'separator' },

@@ -18,6 +18,7 @@ import { BlameDialog, CompareDialog, FileHistoryDialog } from './inspect.js';
 import { RecoveryDialog } from './recovery.js';
 import { SnapshotsDialog } from './snapshots.js';
 import { StackActions } from './stacks.js';
+import { ReleasePlanner } from './release-plan.js';
 import { SigningDialog } from './signing.js';
 import { ArchiveDialog } from './notes-archive.js';
 import { RepoSettings } from './repo-settings.js';
@@ -81,6 +82,7 @@ class App {
   recovery = new RecoveryDialog(this);
   snapshots = new SnapshotsDialog(this);
   stackActions = new StackActions(this);
+  releasePlanner = new ReleasePlanner(this);
   signing = new SigningDialog(this);
   archiver = new ArchiveDialog(this);
   settings = new RepoSettings(this);
@@ -434,6 +436,8 @@ class App {
         return this.state ? this.recovery.open() : null;
       case 'snapshots':
         return this.state ? this.snapshots.open() : null;
+      case 'prepare-release':
+        return this.state ? this.releasePlanner.open() : null;
       case 'compare':
         return this.state ? this.comparer.open() : null;
     }
