@@ -17,6 +17,7 @@ import { confirmWithPreview } from './impact.js';
 import { BlameDialog, CompareDialog, FileHistoryDialog } from './inspect.js';
 import { RecoveryDialog } from './recovery.js';
 import { SnapshotsDialog } from './snapshots.js';
+import { StackActions } from './stacks.js';
 import { SigningDialog } from './signing.js';
 import { ArchiveDialog } from './notes-archive.js';
 import { RepoSettings } from './repo-settings.js';
@@ -44,6 +45,7 @@ const PULL_MODES = {
 class App {
   state = null;
   branches = { local: [], remote: [] };
+  stacks = [];
   stashes = [];
   summary = null;
   view = 'home';
@@ -78,6 +80,7 @@ class App {
   forecast = new ForecastBadge(this);
   recovery = new RecoveryDialog(this);
   snapshots = new SnapshotsDialog(this);
+  stackActions = new StackActions(this);
   signing = new SigningDialog(this);
   archiver = new ArchiveDialog(this);
   settings = new RepoSettings(this);
@@ -167,8 +170,8 @@ class App {
     }
     if (this.summary?.repository) {
       try {
-        const [state, branches, stashes] = await Promise.all([call('state'), call('branches'), call('stashes')]);
-        Object.assign(this, { state, branches, stashes });
+        const [state, branches, stashes, stacks] = await Promise.all([call('state'), call('branches'), call('stashes'), call('stacks').catch(() => ({ members: [] }))]);
+        Object.assign(this, { state, branches, stashes, stacks: stacks.members });
       } catch (error) {
         showError(error);
         if (!this.state) {
@@ -1200,6 +1203,10 @@ class App {
     const track = h('input', { type: 'checkbox' });
     const trackLabel = h('span', {});
     const trackRow = h('label', { class: 'check' }, track, trackLabel);
+    const stack = h('input', { type: 'checkbox' });
+    const stackLabel = h('span', {});
+    const stackRow = h('label', { class: 'check' }, stack, stackLabel);
+    let stackTouched = false;
     const dirtyNote = h('div', { class: 'field-note' });
     const dirty = (this.state?.files ?? []).length;
 
@@ -1258,6 +1265,12 @@ class App {
         if (!trackTouched) track.checked = name.value.trim() === source.short;
         replace(trackLabel, `Track ${source.ref}`, h('span', { class: 'muted' }, track.checked ? ' · Pull gets its new commits' : ' · the new branch has no upstream until you push it'));
       }
+      const localSource = source?.kind === 'local';
+      stackRow.hidden = !localSource;
+      if (localSource) {
+        if (!stackTouched) stack.checked = this.stacks.some((entry) => entry.branch === source.ref);
+        replace(stackLabel, `Stack on ${source.ref}`, h('span', { class: 'muted' }, ' · Restack keeps it on top when that branch changes'));
+      }
       dirtyNote.hidden = !(dirty && checkout.checked);
       dirtyNote.textContent = `Your ${plural(dirty, 'uncommitted change')} come${dirty === 1 ? 's' : ''} along to the new branch.`;
     };
@@ -1272,6 +1285,10 @@ class App {
     filter.addEventListener('input', renderList);
     checkout.addEventListener('change', sync);
     track.addEventListener('change', () => ((trackTouched = true), sync()));
+    stack.addEventListener('change', () => {
+      stackTouched = true;
+      sync();
+    });
     renderList();
     sync();
     requestAnimationFrame(() => list.querySelector('.source-item.active')?.scrollIntoView({ block: 'nearest' }));
@@ -1284,6 +1301,7 @@ class App {
         h('label', { class: 'field' }, 'Name', name, nameNote),
         h('div', { class: 'field' }, h('span', {}, 'Start from'), filter, list, startsAt),
         trackRow,
+        stackRow,
         h('label', { class: 'check' }, checkout, 'Switch to the new branch'),
         dirtyNote,
       ],
@@ -1293,7 +1311,10 @@ class App {
           label: 'Create branch',
           primary: true,
           disabled: () => Boolean(problem()),
-          value: () => ({ name: name.value.trim(), from: source.kind === 'local' && source.branch.current ? null : source.ref, checkout: checkout.checked, track: source.kind === 'remote' && track.checked }),
+          value: () => {
+            const stacked = source.kind === 'local' && stack.checked;
+            return { name: name.value.trim(), from: source.kind === 'local' && source.branch.current && !stacked ? null : source.ref, checkout: checkout.checked, track: source.kind === 'remote' && track.checked, stack: stacked };
+          },
         },
       ],
     });

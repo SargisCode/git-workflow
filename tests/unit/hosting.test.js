@@ -76,6 +76,13 @@ describe('GitHubProvider', () => {
     await expect(client.mergePull({ number: 7, method: 'octopus', sha })).rejects.toThrow(/merge, squash or rebase/);
   });
 
+  it('changes the base branch of a pull request', async () => {
+    const { client, calls } = provider({ 'PATCH /repos/acme/shop.web/pulls/8': { body: { number: 8, title: 'Two', state: 'open', user: { login: 'zoe' }, head: { ref: 'feat-2' }, base: { ref: 'main' }, labels: [] } } });
+    expect(await client.updatePullBase({ number: 8, base: 'main' })).toMatchObject({ number: 8, head: 'feat-2', base: 'main' });
+    expect(calls[0]).toMatchObject({ method: 'PATCH', body: { base: 'main' } });
+    await expect(client.updatePullBase({ number: 8, base: '' })).rejects.toThrow();
+  });
+
   it('creates pull requests, issues, comments and releases with validated input', async () => {
     const { client, calls } = provider({
       'POST /repos/acme/shop.web/pulls': { status: 201, body: { number: 8, title: 'T', state: 'open', head: { ref: 'f' }, base: { ref: 'main' }, html_url: 'u' } },
