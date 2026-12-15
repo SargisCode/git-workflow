@@ -7,6 +7,7 @@ import { UsageError } from '../src/utils/errors.js';
 const FIRST_CHECK = 20 * 1000;
 const INTERVAL = 60 * 60 * 1000;
 const STALE = 30 * 60 * 1000;
+const REMIND_AFTER_FAILURE = 15 * 60 * 1000;
 
 export class Updater {
   #service;
@@ -18,6 +19,7 @@ export class Updater {
   #notification = null;
   #timeout = null;
   #interval = null;
+  #reminder = null;
 
   constructor({ fetch, dataDir, send, focus, busyReason, onChange = () => {} }) {
     const arch = app.runningUnderARM64Translation ? 'arm64' : process.arch;
@@ -51,6 +53,8 @@ export class Updater {
   }
 
   stop() {
+    clearTimeout(this.#reminder);
+    this.#reminder = null;
     clearTimeout(this.#timeout);
     clearInterval(this.#interval);
     this.#timeout = null;
@@ -110,6 +114,37 @@ export class Updater {
   async #install() {
     const reason = this.#busyReason();
     if (reason) throw new UsageError(reason, { hint: 'Wait until it finishes, then update.' });
+    const version = this.#service.latest?.version;
+    try {
+      return await this.#attempt();
+    } catch (error) {
+      this.#failed(version, error);
+      throw error;
+    }
+  }
+
+  #failed(version, error) {
+    this.#notified = null;
+    clearTimeout(this.#reminder);
+    if (this.#interval) {
+      this.#reminder = setTimeout(() => {
+        void this.#automatic();
+      }, REMIND_AFTER_FAILURE);
+    }
+    if (!version || !Notification.isSupported()) return;
+    const reason = String(error?.message ?? error).split('\n')[0].slice(0, 120);
+    this.#notification = new Notification({
+      title: `Updating to git-workflow ${version} didn't finish`,
+      body: `${reason} Click to try again.`,
+    });
+    this.#notification.on('click', () => {
+      this.#focus();
+      this.#send('update-open');
+    });
+    this.#notification.show();
+  }
+
+  async #attempt() {
     const service = this.#service;
     const version = service.latest?.version;
     const file = await service.download();
