@@ -16,6 +16,7 @@ import { BisectDialog } from './bisect.js';
 import { confirmWithPreview } from './impact.js';
 import { BlameDialog, CompareDialog, FileHistoryDialog } from './inspect.js';
 import { RecoveryDialog } from './recovery.js';
+import { SnapshotsDialog } from './snapshots.js';
 import { SigningDialog } from './signing.js';
 import { ArchiveDialog } from './notes-archive.js';
 import { RepoSettings } from './repo-settings.js';
@@ -76,6 +77,7 @@ class App {
   comparer = new CompareDialog(this);
   forecast = new ForecastBadge(this);
   recovery = new RecoveryDialog(this);
+  snapshots = new SnapshotsDialog(this);
   signing = new SigningDialog(this);
   archiver = new ArchiveDialog(this);
   settings = new RepoSettings(this);
@@ -329,6 +331,70 @@ class App {
     await this.refresh();
   }
 
+  #globalCommands() {
+    return {
+      home: () => this.show('home'),
+      'search-repositories': () => this.searchRepositories(),
+      'appearance-changed': () => this.#appearanceChanged(),
+      account: () => new AccountSettings(this).open(),
+      open: () => this.#openRepository(),
+      clone: () => this.cloneRepository(),
+      init: () => this.createRepository(),
+      'new-group': () => this.newGroup(),
+      refresh: () => this.refresh(),
+      activity: () => this.activity.openLog(),
+    };
+  }
+
+  #repositoryCommands() {
+    return {
+      close: () => this.#closeRepository(),
+      reveal: () => call('shell.reveal'),
+      fetch: () => this.fetchNow(),
+      pull: () => this.#pull(),
+      'pull-from': () => this.git.pullFrom(),
+      push: () => this.#push(),
+      'new-branch': () => this.newBranch(),
+      stash: () => this.#stash(),
+      'remove-repository': () => this.removeRepository(this.#mainDirectory()),
+      'undo-commit': () => this.git.undoLastCommit(),
+      'force-push': () => this.git.forcePush(),
+      tags: () => this.git.tagsDialog(),
+      'new-tag': () => this.git.createTag(),
+      remotes: () => this.git.remotesDialog(),
+      reflog: () => this.reflog.open(),
+      clean: () => this.cleaner.open(),
+      worktrees: () => this.worktreeList.open(),
+      bisect: () => this.bisector.open(),
+      hooks: () => this.tools.hooks(),
+      'github-pulls': () => this.hosting.pulls(),
+      'github-issues': () => this.hosting.issues(),
+      'github-ci': () => this.hosting.ci(),
+      'github-releases': () => this.hosting.releases(),
+      'github-notifications': () => this.hosting.notifications(),
+      automation: () => this.automation.open(),
+      lfs: () => this.tools.lfs(),
+      diagnostics: () => this.tools.diagnostics(),
+      backup: () => this.tools.backup(),
+      submodules: () => this.tools.submodules(),
+      'git-config': () => this.settings.config(),
+      'edit-gitignore': () => this.settings.editFile('gitignore'),
+      'edit-gitattributes': () => this.settings.editFile('gitattributes'),
+      archive: () => this.archiver.open(),
+      signing: () => this.signing.open(),
+      recovery: () => this.recovery.open(),
+      snapshots: () => this.snapshots.open(),
+      compare: () => this.comparer.open(),
+    };
+  }
+
+  async #closeRepository() {
+    this.summary = await call('session.close');
+    this.state = null;
+    if (this.view !== 'group') this.view = 'home';
+    return this.refresh();
+  }
+
   async command(command) {
     if (command.startsWith('locked:')) return this.#lockScreen(command.slice(7));
     if (command === 'unlocked') {
@@ -336,100 +402,17 @@ class App {
       return status.unlocked && this.locked ? this.#enter() : undefined;
     }
     if (this.locked) return;
-    if (command === 'home') return this.show('home');
-    if (command === 'search-repositories') return this.searchRepositories();
-    if (command === 'appearance-changed') return this.#appearanceChanged();
-    if (command === 'account') return new AccountSettings(this).open();
     if (command.startsWith('view:')) return this.show(command.slice(5));
     if (command.startsWith('group:')) return this.showGroup(command.slice(6));
-    if (command === 'open') return this.#openRepository();
-    if (command === 'clone') return this.cloneRepository();
-    if (command === 'init') return this.createRepository();
-    if (command === 'new-group') return this.newGroup();
-    if (command === 'refresh') return this.refresh();
-    if (command === 'activity') return this.activity.openLog();
+    const global = this.#globalCommands();
+    if (Object.hasOwn(global, command)) return global[command]();
     if (!this.state) return;
     if (command.startsWith('branch:')) {
       await this.show('branches');
       return this.#views.branches.openDetails(command.slice(7));
     }
-    switch (command) {
-      case 'close':
-        this.summary = await call('session.close');
-        this.state = null;
-        if (this.view !== 'group') this.view = 'home';
-        return this.refresh();
-      case 'reveal':
-        return call('shell.reveal');
-      case 'fetch':
-        return this.fetchNow();
-      case 'pull':
-        return this.#pull();
-      case 'pull-from':
-        return this.state ? this.git.pullFrom() : null;
-      case 'push':
-        return this.#push();
-      case 'new-branch':
-        return this.newBranch();
-      case 'stash':
-        return this.#stash();
-      case 'remove-repository':
-        return this.removeRepository(this.#mainDirectory());
-      case 'undo-commit':
-        return this.git.undoLastCommit();
-      case 'force-push':
-        return this.git.forcePush();
-      case 'tags':
-        return this.git.tagsDialog();
-      case 'new-tag':
-        return this.git.createTag();
-      case 'remotes':
-        return this.git.remotesDialog();
-      case 'reflog':
-        return this.state ? this.reflog.open() : null;
-      case 'clean':
-        return this.state ? this.cleaner.open() : null;
-      case 'worktrees':
-        return this.state ? this.worktreeList.open() : null;
-      case 'bisect':
-        return this.state ? this.bisector.open() : null;
-      case 'hooks':
-        return this.state ? this.tools.hooks() : null;
-      case 'github-pulls':
-        return this.state ? this.hosting.pulls() : null;
-      case 'github-issues':
-        return this.state ? this.hosting.issues() : null;
-      case 'github-ci':
-        return this.state ? this.hosting.ci() : null;
-      case 'github-releases':
-        return this.state ? this.hosting.releases() : null;
-      case 'github-notifications':
-        return this.hosting.notifications();
-      case 'automation':
-        return this.state ? this.automation.open() : null;
-      case 'lfs':
-        return this.state ? this.tools.lfs() : null;
-      case 'diagnostics':
-        return this.state ? this.tools.diagnostics() : null;
-      case 'backup':
-        return this.state ? this.tools.backup() : null;
-      case 'submodules':
-        return this.state ? this.tools.submodules() : null;
-      case 'git-config':
-        return this.state ? this.settings.config() : null;
-      case 'edit-gitignore':
-        return this.state ? this.settings.editFile('gitignore') : null;
-      case 'edit-gitattributes':
-        return this.state ? this.settings.editFile('gitattributes') : null;
-      case 'archive':
-        return this.state ? this.archiver.open() : null;
-      case 'signing':
-        return this.state ? this.signing.open() : null;
-      case 'recovery':
-        return this.state ? this.recovery.open() : null;
-      case 'compare':
-        return this.state ? this.comparer.open() : null;
-    }
+    const commands = this.#repositoryCommands();
+    return Object.hasOwn(commands, command) ? commands[command]() : undefined;
   }
 
   async renameBranch(name) {

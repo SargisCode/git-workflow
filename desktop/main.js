@@ -541,6 +541,7 @@ function buildMenu() {
         { label: 'Export Archive…', click: () => send('archive') },
         { label: 'Reflog…', click: () => send('reflog') },
         { label: 'Recovery Center…', click: () => send('recovery') },
+        { label: 'Snapshots of Uncommitted Work…', click: () => send('snapshots') },
         { label: 'Clean Untracked Files…', click: () => send('clean') },
         { label: 'Worktrees…', click: () => send('worktrees') },
         { label: 'Bisect…', click: () => send('bisect') },

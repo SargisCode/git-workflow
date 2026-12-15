@@ -180,6 +180,7 @@ export class AppWorkspace {
   }
 
   async discardLines(request = {}) {
+    await this.#repo.snapshots.createQuietly('discardLines');
     return this.#partialApply('discard', request);
   }
 
@@ -588,6 +589,7 @@ export class AppWorkspace {
   }
 
   async switchBranch({ name }) {
+    await this.#repo.snapshots.createQuietly('switchBranch');
     await this.#repo.branches.switch(name);
     return done(`Switched to "${await this.#repo.currentBranch()}".`);
   }
@@ -613,6 +615,7 @@ export class AppWorkspace {
   }
 
   async pull({ mode = 'ff-only' } = {}) {
+    await this.#repo.snapshots.createQuietly('pull');
     let result;
     try {
       result = await this.#repo.sync.pull({ mode });
@@ -669,11 +672,13 @@ export class AppWorkspace {
   }
 
   async stashApply({ ref }) {
+    await this.#repo.snapshots.createQuietly('stashApply');
     await this.#repo.stashes.apply(ref);
     return done(`Applied ${ref}; it is kept in the list.`);
   }
 
   async stashPop({ ref }) {
+    await this.#repo.snapshots.createQuietly('stashPop');
     await this.#repo.stashes.pop(ref);
     return done(`Applied and removed ${ref}.`);
   }
@@ -710,12 +715,14 @@ export class AppWorkspace {
   }
 
   async abortOperation() {
+    await this.#repo.snapshots.createQuietly('abortOperation');
     const operation = this.#repo.operationInProgress();
     const summary = await this.#repo.conflicts.abort();
     return done(`Aborted the ${operation}. Everything is back as it was before.`, { summary });
   }
 
   async merge({ ref, noFastForward = false } = {}) {
+    await this.#repo.snapshots.createQuietly('merge');
     return this.#mayConflict(async () => {
       const result = await this.#operations.merge({ ref, noFastForward: Boolean(noFastForward) });
       if (result.upToDate) return done(`Already up to date: "${ref}" has nothing new for this branch.`);
@@ -725,11 +732,44 @@ export class AppWorkspace {
   }
 
   async rebase({ onto } = {}) {
+    await this.#repo.snapshots.createQuietly('rebase');
     return this.#mayConflict(async () => {
       const result = await this.#operations.rebase({ onto });
       const output = `${result.stdout}\n${result.stderr}`;
       return done(/is up to date/i.test(output) ? `Already based on "${onto}".` : `Rebased "${await this.#repo.currentBranch()}" onto "${onto}".`, { details: output.trim(), rewritten: !/is up to date/i.test(output) });
     }, 'Rebase');
+  }
+
+  async snapshots() {
+    const settings = await this.#repo.snapshots.settings();
+    const { snapshots } = await this.#repo.snapshots.list({ worktree: this.#repo.root });
+    return { ...settings, snapshots, lastError: this.#repo.snapshots.lastError };
+  }
+
+  async snapshotDetails({ sha } = {}) {
+    return this.#repo.snapshots.details({ sha });
+  }
+
+  async snapshotDiff({ sha, path: file } = {}) {
+    return this.#repo.snapshots.diff({ sha, path: file });
+  }
+
+  async snapshotCreate({ reason = 'manual' } = {}) {
+    if (!['manual', 'autosave'].includes(reason)) throw new UsageError('Snapshots can only be taken by you or automatically.');
+    const result = await this.#repo.snapshots.create({ reason, force: reason === 'manual' });
+    const text = result.created ? 'Saved a snapshot of your uncommitted work.' : { clean: 'There is no uncommitted work to save.', unchanged: 'Nothing changed since the last snapshot.', off: 'Snapshots are off for this repository.', unborn: 'Make a first commit before taking snapshots.' }[result.why];
+    return done(text, result);
+  }
+
+  async snapshotSettings({ enabled, days = null } = {}) {
+    const settings = await this.#repo.snapshots.configure({ enabled, days });
+    if (settings.enabled) await this.#repo.snapshots.prune();
+    return done(settings.enabled ? `Snapshots are on. They are kept for ${settings.days} days.` : 'Snapshots are off. Existing snapshots are kept until you delete them.', { settings });
+  }
+
+  async snapshotRemove({ sha, all = false } = {}) {
+    const result = all === true ? await this.#repo.snapshots.removeAll() : await this.#repo.snapshots.remove({ sha });
+    return done(result.removed === 1 ? 'Deleted the snapshot.' : `Deleted ${result.removed} snapshots.`, result);
   }
 
   async forecast({ target = null } = {}) {
@@ -738,6 +778,7 @@ export class AppWorkspace {
   }
 
   async pullFrom({ branch, mode = 'merge', noFastForward = false } = {}) {
+    await this.#repo.snapshots.createQuietly('pullFrom');
     if (!['merge', 'rebase'].includes(mode)) throw new UsageError('Choose merge or rebase.');
     if (typeof branch !== 'string' || !branch || branch.startsWith('-')) throw new UsageError('Choose a branch to pull from.');
     const current = await this.#repo.currentBranch();
@@ -771,6 +812,7 @@ export class AppWorkspace {
   }
 
   async reset({ sha, mode = 'mixed' } = {}) {
+    await this.#repo.snapshots.createQuietly('reset');
     await this.#operations.reset({ sha, mode });
     const kept = { soft: 'Its changes are staged.', mixed: 'Its changes are kept as unstaged changes.', hard: 'The working tree now matches it exactly.' }[mode];
     return done(`Reset "${(await this.#repo.currentBranch()) ?? 'HEAD'}" to ${String(sha).slice(0, 7)}. ${kept}`);
@@ -786,6 +828,7 @@ export class AppWorkspace {
   }
 
   async reflogReset({ sha, mode = 'mixed' } = {}) {
+    await this.#repo.snapshots.createQuietly('reflogReset');
     if (!['soft', 'mixed', 'hard'].includes(mode)) throw new UsageError('Choose soft, mixed or hard.');
     const preview = await this.#repo.reflog.resetPreview(sha);
     if (mode === 'hard' && preview.changes.tracked + preview.changes.untracked > 0) {
@@ -814,6 +857,7 @@ export class AppWorkspace {
   }
 
   async discard({ paths } = {}) {
+    await this.#repo.snapshots.createQuietly('discard');
     const result = await this.#operations.discard({ paths: requirePaths(paths) });
     const count = result.tracked.length + result.untracked.length;
     const where = result.untracked.length && result.trashed ? ' New files were moved to the Trash.' : '';
@@ -829,6 +873,7 @@ export class AppWorkspace {
   }
 
   async clean({ entries, includeIgnored = false } = {}) {
+    await this.#repo.snapshots.createQuietly('clean');
     const result = await this.#repo.clean.moveToTrash({ entries, includeIgnored: includeIgnored === true, trash: this.#trash });
     return done(`Moved ${result.moved.length === 1 ? '1 item' : `${result.moved.length} items`} to the Trash.`, result);
   }
@@ -853,6 +898,7 @@ export class AppWorkspace {
   }
 
   async restore({ sha, paths, target = 'worktree', acknowledged = [] } = {}) {
+    await this.#repo.snapshots.createQuietly('restore');
     const result = await this.#repo.restore.apply({ sha, paths, target: await this.#restoreTarget(target), acknowledged });
     if (result.restored.length === 0) return done('Nothing to restore: the files already match that commit.', result);
     const where = { worktree: 'in the working tree', index: 'in the staging area', both: 'in the working tree and the staging area' }[target];

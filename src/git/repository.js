@@ -14,6 +14,7 @@ import { InspectService } from './inspect.js';
 import { SecretScanService } from './secrets.js';
 import { ImpactService } from './impact.js';
 import { ConflictForecast } from './forecast.js';
+import { SnapshotService } from './snapshots.js';
 import { RecoveryService } from './recovery.js';
 import { SigningService } from './signing.js';
 import { NotesService } from './notes.js';
@@ -77,6 +78,7 @@ export class Repository {
   #conflicts;
   #tags;
   #forecast;
+  #snapshots;
   #reflog;
   #clean;
   #restore;
@@ -290,6 +292,11 @@ export class Repository {
   get forecast() {
     if (!this.#forecast) this.#forecast = new ConflictForecast(this);
     return this.#forecast;
+  }
+
+  get snapshots() {
+    if (!this.#snapshots) this.#snapshots = new SnapshotService(this);
+    return this.#snapshots;
   }
 
   async currentBranch() {

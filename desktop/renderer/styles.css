@@ -1488,3 +1488,21 @@ body.dragging-repository .rail-item:not(.active) .rail-tile { outline: 1px dashe
 .forecast-files { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
 .forecast-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .forecast-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 3px; }
+
+.snapshots { display: flex; flex-direction: column; gap: 12px; }
+.snapshot-settings { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.snapshot-settings.on { border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+.snapshot-settings.on > [data-icon] { color: var(--green); }
+.snapshot-settings .muted { font-size: 12px; margin-top: 2px; line-height: 1.45; }
+.snapshot-days { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint); white-space: nowrap; }
+.snapshot-days select { width: auto; }
+.snapshot-list { display: flex; flex-direction: column; gap: 6px; }
+.snapshot-row { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.snapshot-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.snapshot-head:hover { background: var(--surface-hover, rgba(127, 127, 127, 0.08)); }
+.snapshot-detail { border-top: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.snapshot-files { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+.snapshot-file { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.snapshot-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.snapshot-list-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+.snapshot-list-head .muted { font-size: 12px; }

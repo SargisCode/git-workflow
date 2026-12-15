@@ -79,6 +79,11 @@ export class RecoveryDialog {
           ),
           'No lost commits found.',
         ),
+        h(
+          'div',
+          { class: 'recovery-section' },
+          h('div', { class: 'recovery-head' }, h('strong', {}, 'Uncommitted work'), h('span', { class: 'muted' }, 'Git keeps no copy of changes that were never committed. Snapshots can save them automatically.'), h('span', { class: 'spacer' }), button('Open snapshots…', { small: true, iconName: 'history', onClick: () => leave(() => this.#app.snapshots.open()) })),
+        ),
         h('div', { class: 'field-note' }, icon('info'), 'Git removes unreachable objects after a while (usually two weeks to 90 days), so recover what you need soon. ', button('Open reflog…', { small: true, kind: 'ghost', onClick: () => leave(() => this.#app.reflog.open()) })),
       );
     };
