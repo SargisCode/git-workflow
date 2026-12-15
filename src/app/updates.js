@@ -36,12 +36,16 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+const KINDS = Object.freeze({
+  'darwin arm64': 'mac-arm64',
+  'darwin x64': 'mac-x64',
+  'win32 x64': 'windows',
+});
+
 export function installKind({ platform, arch, appImage = null, packaged = true }) {
   if (!packaged) return null;
-  if (platform === 'darwin') return arch === 'arm64' ? 'mac-arm64' : arch === 'x64' ? 'mac-x64' : null;
-  if (platform === 'win32') return arch === 'x64' ? 'windows' : null;
-  if (platform === 'linux') return arch === 'x64' ? (appImage ? 'appimage' : 'deb') : null;
-  return null;
+  if (platform === 'linux' && arch === 'x64') return appImage ? 'appimage' : 'deb';
+  return KINDS[`${platform} ${arch}`] ?? null;
 }
 
 export function assetName(version, kind) {
@@ -66,7 +70,7 @@ export function readRelease(release, { current, kind }) {
   const assets = Array.isArray(release.assets) ? release.assets : [];
   const find = (name) => {
     const asset = assets.find((entry) => entry?.name === name);
-    if (!asset || asset.browser_download_url !== `${DOWNLOAD_PREFIX}${tag}/${name}`) return null;
+    if (asset?.browser_download_url !== `${DOWNLOAD_PREFIX}${tag}/${name}`) return null;
     if (!Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_ASSET) return null;
     return { name, size: asset.size, url: asset.browser_download_url };
   };

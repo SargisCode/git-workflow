@@ -98,6 +98,7 @@ class App {
     hydrateIcons();
     this.#bindChrome();
     window.gitWorkflow.onCommand((command) => this.command(command));
+    this.updates.listen();
     this.activity.start();
     expectRepositoryState(() => (this.state ? { head: this.state.repository.head ?? null } : null));
     this.#startAutoFetch();
@@ -118,7 +119,7 @@ class App {
     this.view = this.summary.repository ? 'changes' : 'home';
     this.#views.home.invalidate();
     await this.refresh();
-    this.updates.refresh();
+    await this.updates.refresh();
   }
 
   async #lockScreen(reason) {
@@ -330,9 +331,6 @@ class App {
     if (command === 'new-group') return this.newGroup();
     if (command === 'refresh') return this.refresh();
     if (command === 'activity') return this.activity.openLog();
-    if (command === 'check-updates') return this.updates.check();
-    if (command === 'update-open') return this.updates.open();
-    if (command === 'update-available' || command === 'updates-changed') return this.updates.refresh({ announce: command === 'update-available' });
     if (!this.state) return;
     if (command.startsWith('branch:')) {
       await this.show('branches');

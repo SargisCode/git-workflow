@@ -22,6 +22,16 @@ export class Updates {
     this.#app = app;
   }
 
+  listen() {
+    window.gitWorkflow.onCommand((command) => {
+      if (this.#app.locked) return;
+      if (command === 'check-updates') void this.check();
+      else if (command === 'update-open') void this.open();
+      else if (command === 'update-available') void this.refresh();
+      else if (command === 'updates-changed') void this.refresh({ announce: false });
+    });
+  }
+
   get #button() {
     return document.getElementById('update-button');
   }
@@ -115,13 +125,11 @@ export class Updates {
     if (!latest?.newer) return this.check();
     this.#card?.remove();
     this.#card = null;
-    const how = INSTALL_TEXT[status.kind];
-    const note = status.installable
-      ? h('p', { class: 'muted' }, `Update now downloads ${megabytes(latest.asset.size)} from GitHub, checks it against the release's published SHA-256 checksum, and ${how}. Your repositories and settings are kept.`)
-      : h('p', { class: 'muted' }, status.kind ? `Version ${latest.version} has no installer for this system. Open the release page to see what it offers.` : 'This copy of git-workflow runs from source, so it cannot update itself. Pull the new version instead, or install the app from the release page.');
+    const note = h('p', { class: 'muted' }, this.#explain(status));
+    const released = latest.published ? ` Released ${new Date(latest.published).toLocaleDateString()}.` : '';
     const choice = await dialog({
       title: `Update to git-workflow ${latest.version}`,
-      description: `You have ${status.current}.${latest.published ? ` Released ${new Date(latest.published).toLocaleDateString()}.` : ''}`,
+      description: `You have ${status.current}.${released}`,
       wide: true,
       body: h('div', { class: 'update-dialog' }, h('h3', {}, "What's new"), h('div', { class: 'remote-text' }, latest.notes.trim() ? latest.notes : h('span', { class: 'muted' }, 'No release notes.')), note),
       actions: [
@@ -140,6 +148,24 @@ export class Updates {
     return null;
   }
 
+  #explain(status) {
+    const latest = status.latest;
+    if (status.installable) {
+      return `Update now downloads ${megabytes(latest.asset.size)} from GitHub, checks it against the release's published SHA-256 checksum, and ${INSTALL_TEXT[status.kind]}. Your repositories and settings are kept.`;
+    }
+    if (status.kind) return `Version ${latest.version} has no installer for this system. Open the release page to see what it offers.`;
+    return 'This copy of git-workflow runs from source, so it cannot update itself. Pull the new version instead, or install the app from the release page.';
+  }
+
+  #phaseLabel(status) {
+    if (status?.phase === 'installing') return 'Installing…';
+    if (status?.phase !== 'downloading') return 'Preparing…';
+    const progress = status.progress;
+    if (!progress) return 'Downloading…';
+    const amount = `${megabytes(progress.received)} of ${megabytes(progress.total)}`;
+    return `Downloading ${amount}`;
+  }
+
   async #install(latest) {
     this.#installing = true;
     const body = h('div', { class: 'clone-progress' });
@@ -148,7 +174,7 @@ export class Updates {
     const show = (status) => {
       const progress = status?.progress;
       const percent = progress?.total ? Math.floor((progress.received / progress.total) * 100) : 0;
-      const label = status?.phase === 'installing' ? 'Installing…' : status?.phase === 'downloading' ? `Downloading ${progress ? `${megabytes(progress.received)} of ${megabytes(progress.total)}` : '…'}` : 'Preparing…';
+      const label = this.#phaseLabel(status);
       replace(
         body,
         h('div', { class: 'clone-progress-head' }, h('span', { class: 'spin-dot' }), h('strong', {}, label), status?.phase === 'downloading' ? h('span', { class: 'muted' }, `${percent}%`) : null),
