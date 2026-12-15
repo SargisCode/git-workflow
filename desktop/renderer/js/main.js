@@ -310,14 +310,20 @@ class App {
     if (ok) await this.act(() => call('abortOperation'), 'Aborted.');
   }
 
-  cloneRepository(url = '') {
-    return new CloneDialog(this).open(url);
+  cloneRepository(url = '', { group = null } = {}) {
+    return new CloneDialog(this).open(url, { group: this.groups.find((entry) => entry.name === group) ?? null });
   }
 
-  async adoptSummary(summary) {
+  async adoptSummary(summary, { group = null } = {}) {
     this.summary = summary;
     this.state = null;
-    this.view = 'changes';
+    if (group && this.groups.some((entry) => entry.name === group)) {
+      this.group = group;
+      this.view = 'group';
+      this.#views.group.invalidate();
+    } else {
+      this.view = 'changes';
+    }
     await this.refresh();
   }
 
@@ -330,6 +336,7 @@ class App {
     if (this.locked) return;
     if (command === 'home') return this.show('home');
     if (command === 'search-repositories') return this.searchRepositories();
+    if (command === 'appearance-changed') return this.#appearanceChanged();
     if (command === 'account') return new AccountSettings(this).open();
     if (command.startsWith('view:')) return this.show(command.slice(5));
     if (command.startsWith('group:')) return this.showGroup(command.slice(6));
@@ -483,6 +490,7 @@ class App {
     for (const node of document.querySelectorAll('.nav-item')) node.addEventListener('click', () => this.show(node.dataset.view));
     $('repo-switcher').addEventListener('click', () => this.#repoMenu());
     $('branch-button').addEventListener('click', () => this.#branchMenu());
+    $('group-button').addEventListener('click', (event) => this.state && this.groupMenu(event.currentTarget, this.state.repository.root));
     $('fetch-button').addEventListener('click', () => this.command('fetch'));
     $('pull-button').addEventListener('click', () => this.command('pull'));
     $('pull-mode').addEventListener('click', () => this.#pullMenu());
@@ -583,6 +591,43 @@ class App {
     );
   }
 
+  #renderGroupButton(root) {
+    const memberOf = this.groups.filter((group) => group.repositories.includes(root));
+    $('group-label').textContent = this.#groupLabel(memberOf);
+    const names = memberOf.map((group) => '“' + group.name + '”').join(', ');
+    $('group-button').title = memberOf.length ? `In ${names}. Click to move it to another group` : 'Not in a group. Click to add it to one';
+  }
+
+  #groupLabel(memberOf) {
+    if (!memberOf.length) return 'No group';
+    if (memberOf.length === 1) return memberOf[0].name;
+    return `${memberOf.length} groups`;
+  }
+
+  groupMenu(anchor, dir) {
+    const memberOf = this.groups.filter((group) => group.repositories.includes(dir));
+    if (memberOf.length === 1 && this.groups.length > 1) return this.moveRepositoryMenu(anchor, memberOf[0].name, dir);
+    const movable = this.groups.length > 1 ? memberOf : [];
+    const name = dir.split(/[\\/]/).at(-1);
+    const tile = (group) => h('span', { class: 'rail-tile monogram mini', style: `--tile:${colorFor(group.name)}` }, initials(group.name));
+    const item = (content, onClick, title = '') => h('button', { type: 'button', class: 'popover-item', title, onClick }, ...content);
+    popover(anchor, (node, close) => {
+      const run = (task) => () => {
+        close();
+        void task();
+      };
+      const others = this.groups.filter((group) => !group.repositories.includes(dir));
+      const addLabel = memberOf.length ? 'Also add to' : `Add ${name} to`;
+      node.append(
+        movable.length ? h('div', { class: 'popover-label' }, `Move ${name} from`) : null,
+        movable.length ? h('div', { class: 'popover-list' }, movable.map((group) => item([tile(group), h('span', { class: 'grow' }, group.name), icon('chevron')], run(() => this.moveRepositoryMenu(anchor, group.name, dir)), `Choose where to move it from “${group.name}”`))) : null,
+        others.length ? h('div', { class: 'popover-label' }, addLabel) : null,
+        others.length ? h('div', { class: 'popover-list' }, others.map((group) => item([tile(group), h('span', { class: 'grow' }, group.name)], run(() => this.addToGroup(group.name, dir))))) : null,
+        h('div', { class: 'popover-foot' }, item([icon('plus'), h('span', { class: 'grow' }, 'New group…')], run(() => this.newGroup({ add: dir })))),
+      );
+    });
+  }
+
   moveRepositoryMenu(anchor, from, dir) {
     const name = dir.split(/[\\/]/).at(-1);
     const others = this.groups.filter((group) => group.name !== from);
@@ -662,9 +707,43 @@ class App {
         account
           ? h('div', { class: 'account-menu-head' }, h('span', { class: 'account-avatar large' }, account.username.slice(0, 1).toUpperCase()), h('span', { class: 'repo-text' }, h('span', { class: 'repo-name' }, account.username), h('span', { class: 'account-sub' }, account.github.linked ? `GitHub: @${account.github.login}` : 'Signed in on this computer')))
           : null,
+        this.#appearancePicker(),
         h('div', { class: 'popover-list' }, item('user', 'Account settings…', '⌘,', () => this.command('account')), item('lock', 'Lock git-workflow', '⌘L', () => call('auth.lock'))),
       );
     });
+  }
+
+  #appearancePicker() {
+    const choices = [
+      ['system', 'monitor', 'System'],
+      ['light', 'sun', 'Light'],
+      ['dark', 'moon', 'Dark'],
+    ];
+    const row = h('div', { class: 'theme-picker', role: 'radiogroup', 'aria-label': 'Appearance' });
+    const draw = (current) =>
+      replace(
+        row,
+        choices.map(([theme, iconName, label]) =>
+          h('button', { type: 'button', role: 'radio', 'aria-checked': String(current === theme), class: `theme-choice${current === theme ? ' active' : ''}`, title: theme === 'system' ? 'Match the system appearance' : `${label} appearance`, onClick: async () => {
+            try {
+              draw((await call('appearance.set', { theme })).theme);
+            } catch (error) {
+              showError(error);
+            }
+          } }, icon(iconName), h('span', {}, label)),
+        ),
+      );
+    draw(null);
+    call('appearance.get').then((status) => draw(status.theme), () => {});
+    return h('div', { class: 'theme-row' }, h('span', { class: 'popover-label' }, 'Appearance'), row);
+  }
+
+  #appearanceChanged() {
+    const open = document.querySelector('.theme-picker');
+    if (!open) return;
+    call('appearance.get').then((status) => {
+      for (const node of open.querySelectorAll('.theme-choice')) node.classList.toggle('active', node.textContent.trim().toLowerCase() === status.theme);
+    }, () => {});
   }
 
   #renderChrome() {
@@ -688,6 +767,7 @@ class App {
     $('repo-name').textContent = repository.name;
     $('repo-path').textContent = repository.root;
     $('branch-label').textContent = repository.branch ?? `detached at ${repository.head?.slice(0, 7) ?? '—'}`;
+    this.#renderGroupButton(repository.root);
 
     const badge = (id, count) => {
       $(id).hidden = !count;
@@ -770,13 +850,13 @@ class App {
     );
   }
 
-  async newGroup() {
+  async newGroup({ add = this.state?.repository.root ?? null } = {}) {
     const input = h('input', { type: 'text', placeholder: 'e.g. Shop (frontend + API + admin)', maxlength: '60' });
-    const addCurrent = this.state ? h('input', { type: 'checkbox', checked: true }) : null;
+    const addCurrent = add ? h('input', { type: 'checkbox', checked: true }) : null;
     const request = await dialog({
       title: 'New group',
       description: 'A group collects the repositories that make up one application, so you can see them together.',
-      body: [h('label', { class: 'field' }, 'Name', input), addCurrent ? h('label', { class: 'check' }, addCurrent, `Add ${this.state.repository.name}`) : null],
+      body: [h('label', { class: 'field' }, 'Name', input), addCurrent ? h('label', { class: 'check' }, addCurrent, `Add ${add.split(/[\\/]/).at(-1)}`) : null],
       actions: [
         { label: 'Cancel', value: () => null },
         { label: 'Create group', primary: true, disabled: () => !input.value.trim(), value: () => ({ name: input.value, addCurrent: addCurrent?.checked }) },
@@ -785,7 +865,7 @@ class App {
     if (!request) return;
     try {
       const group = await call('groups.create', { name: request.name });
-      if (request.addCurrent) await call('groups.add', { group: group.name, path: this.state.repository.root });
+      if (request.addCurrent) await call('groups.add', { group: group.name, path: add });
       toast('success', `Created “${group.name}”.`);
       this.groups = (await call('groups.list')).groups;
       await this.showGroup(group.name);

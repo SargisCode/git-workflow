@@ -15,6 +15,14 @@ const PHASE_LABELS = {
   'Filtering content': 'Filtering content',
 };
 
+function groupParent(group) {
+  const parents = (group?.repositories ?? []).map((dir) => dir.replace(/[\\/][^\\/]+[\\/]?$/, '')).filter(Boolean);
+  if (!parents.length) return null;
+  const counts = new Map();
+  for (const parent of parents) counts.set(parent, (counts.get(parent) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0][0];
+}
+
 export class CloneDialog {
   #app;
 
@@ -22,11 +30,11 @@ export class CloneDialog {
     this.#app = app;
   }
 
-  async open(initialUrl = '') {
+  async open(initialUrl = '', { group = null } = {}) {
     const app = this.#app;
     const state = { parent: '', name: '', nameEdited: false, preview: null, running: false, cancelled: false, token: 0 };
     try {
-      state.parent = (await call('clone.defaults')).parent;
+      state.parent = groupParent(group) ?? (await call('clone.defaults')).parent;
     } catch (error) {
       showError(error);
       return;
@@ -169,8 +177,8 @@ export class CloneDialog {
       errorBox,
     ];
     const pending = dialog({
-      title: 'Clone a repository',
-      description: 'Download a copy of a remote repository and open it here.',
+      title: group ? `Clone into “${group.name}”` : 'Clone a repository',
+      description: group ? `Download a copy of a remote repository and add it to the “${group.name}” group.` : 'Download a copy of a remote repository and open it here.',
       body,
       actions,
       size: 'clone',
@@ -188,7 +196,19 @@ export class CloneDialog {
       if (state.running) await call('clone.cancel').catch(() => {});
       return;
     }
-    toast('success', `Cloned ${result.cloned.path.split('/').pop()}`, { detail: result.cloned.path });
+    const clonedName = result.cloned.path.split(/[\\/]/).pop();
+    if (group) {
+      try {
+        await call('groups.add', { group: group.name, path: result.cloned.path });
+        toast('success', `Cloned ${clonedName} into “${group.name}”`, { detail: result.cloned.path });
+      } catch (error) {
+        toast('success', `Cloned ${clonedName}`, { detail: result.cloned.path });
+        showError(error);
+      }
+      await app.adoptSummary(result.summary, { group: group.name });
+      return;
+    }
+    toast('success', `Cloned ${clonedName}`, { detail: result.cloned.path });
     await app.adoptSummary(result.summary);
   }
 

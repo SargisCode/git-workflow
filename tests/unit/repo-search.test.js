@@ -32,6 +32,16 @@ describe('searchRepositories', () => {
 });
 
 describe('searchGroups', () => {
+  it('finds groups by the names of their repositories, after groups matched by name', () => {
+    const groups = [
+      { name: 'Blog', repositories: [{ name: 'api' }] },
+      { name: 'API tools', repositories: [{ name: 'cli' }] },
+      { name: 'Shop', repositories: [{ name: 'web' }] },
+    ];
+    expect(searchGroups(groups, 'api').map((group) => group.name)).toEqual(['API tools', 'Blog']);
+    expect(searchGroups([{ name: 'Shop', repositories: [{ name: 'payments' }] }], 'shop payments').map((group) => group.name)).toEqual(['Shop']);
+  });
+
   it('matches group names', () => {
     expect(searchGroups([{ name: 'Shop' }, { name: 'Blog' }], 'sh').map((group) => group.name)).toEqual(['Shop']);
     expect(searchGroups([{ name: 'Shop' }], '')).toEqual([]);

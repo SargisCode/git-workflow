@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Appearance } from '../src/app/appearance.js';
 import { parseCloneSource, RepositoryCloner, repositoryName } from '../src/app/clone.js';
 import { GITHUB } from '../src/app/github.js';
 import { GitHubProvider, hostingTarget, isGitHubWebUrl } from '../src/app/hosting.js';
@@ -35,6 +36,7 @@ let desktop = null;
 let auth = null;
 let cloner = null;
 let updater = null;
+let appearance = null;
 
 function windowStateFile() {
   return path.join(app.getPath('userData'), 'window.json');
@@ -147,6 +149,8 @@ const APP_METHODS = {
   'groups.choose': (args) => chooseGroupRepositories(args?.group),
   'groups.add': (args) => desktop.groups.addRepository(args?.group, args?.path),
   'groups.removeRepository': (args) => desktop.groups.removeRepository(args?.group, args?.path),
+  'appearance.get': () => appearance.status(),
+  'appearance.set': (args) => appearance.set(args?.theme),
   'groups.move': (args) => desktop.groups.moveGroup(args?.name, args?.index),
   'groups.moveRepository': (args) => desktop.groups.moveRepository({ from: args?.from, to: args?.to, dir: args?.path, keep: args?.keep === true }),
   'groups.overview': (args) => desktop.groupOverview(args?.name),
@@ -476,7 +480,7 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Home', accelerator: 'CmdOrCtrl+0', click: () => send('home') },
-        { label: 'Search Repositories…', accelerator: 'CmdOrCtrl+F', click: () => send('search-repositories') },
+        { label: 'Search Repositories and Groups…', accelerator: 'CmdOrCtrl+F', click: () => send('search-repositories') },
         { label: 'Changes', accelerator: 'CmdOrCtrl+1', click: () => send('view:changes') },
         { label: 'History', accelerator: 'CmdOrCtrl+2', click: () => send('view:history') },
         { label: 'Branches', accelerator: 'CmdOrCtrl+3', click: () => send('view:branches') },
@@ -486,6 +490,15 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Refresh', accelerator: 'CmdOrCtrl+R', click: () => send('refresh') },
         { label: 'Activity…', accelerator: 'CmdOrCtrl+Shift+A', click: () => send('activity') },
+        { type: 'separator' },
+        {
+          label: 'Appearance',
+          submenu: [
+            ['system', 'Match System'],
+            ['light', 'Light'],
+            ['dark', 'Dark'],
+          ].map(([theme, label]) => ({ label, type: 'radio', checked: (appearance?.value ?? 'system') === theme, click: () => appearance?.set(theme) })),
+        },
         ...(DEV ? [{ type: 'separator' }, { role: 'toggleDevTools' }] : []),
         { type: 'separator' },
         { role: 'resetZoom' },
@@ -1011,7 +1024,13 @@ async function runSmoke() {
 }
 
 app.whenReady().then(async () => {
-  if (THEME === 'light' || THEME === 'dark') nativeTheme.themeSource = THEME;
+  appearance = new Appearance({ dir: app.getPath('userData'), theme: nativeTheme });
+  appearance.apply(THEME);
+  appearance.onChange(() => {
+    buildMenu();
+    window?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0b0c10' : '#e9ebf0');
+    send('appearance-changed');
+  });
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   protocol.handle('app', serveRenderer);
   desktop = new DesktopSession({ env: process.env, dataDir: app.getPath('userData'), trash: (file) => shell.trashItem(file) });

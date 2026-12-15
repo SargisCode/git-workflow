@@ -32,5 +32,20 @@ export function searchRepositories(items, query) {
 export function searchGroups(groups, query) {
   const terms = words(query);
   if (!terms.length) return [];
-  return groups.filter((group) => terms.every((term) => group.name.toLowerCase().includes(term)));
+  return groups
+    .map((group) => {
+      const name = group.name.toLowerCase();
+      const members = (group.repositories ?? []).map((item) => String(typeof item === 'string' ? item : item.name).toLowerCase());
+      const byName = terms.every((term) => name.includes(term));
+      const byMember = !byName && terms.every((term) => name.includes(term) || members.some((member) => member.includes(term)));
+      return { group, score: byName ? Number(!name.startsWith(terms.join(' '))) : 2, hit: byName || byMember };
+    })
+    .filter((entry) => entry.hit)
+    .sort((a, b) => a.score - b.score || a.group.name.localeCompare(b.group.name))
+    .map((entry) => entry.group);
+}
+
+export function groupNameMatches(group, query) {
+  const terms = words(query);
+  return terms.length > 0 && terms.every((term) => group.name.toLowerCase().includes(term));
 }

@@ -366,11 +366,21 @@ linked worktree adds the repository itself. Removing a repository from a group, 
 deleting a group, never changes the repositories. A damaged file is reported and never
 overwritten.
 
-### Finding a repository
+### Finding a repository or group
 
-The search box on the Home page (**⌘F** / **Ctrl+F**, or **View → Search Repositories…**) filters every repository git-workflow knows about: recent, registered and grouped ones. It matches the repository name, folder path, current branch and the groups it belongs to; with several words, each must match. **Enter** opens the first match and **Esc** clears the search. It does not scan the disk for repositories it has never seen; open those once with **Open repository**.
+The search box on the Home page (**⌘F** / **Ctrl+F**, or **View → Search Repositories and Groups…**) filters every repository git-workflow knows about: recent, registered and grouped ones. It matches the repository name, folder path, current branch and the groups it belongs to; with several words, each must match. It also lists groups, by their name or the names of their repositories; when a group's name matches, groups are listed first. **Enter** opens the first match and **Esc** clears the search. It does not scan the disk for repositories it has never seen; open those once with **Open repository**.
 
 Clicking the repository that is already open, on the Home page or in a group, takes you back to it.
+
+### Putting repositories in groups
+
+- **From the Home page:** the →| button on a repository's card adds a repository that is in no group to a group (or a new one), or moves one that is already in a group.
+- **From the repository itself:** the group button next to the branch name shows which group the open repository is in. Click it to add it to a group, move it to another group, or create a new group for it.
+- **Cloning straight into a group:** **Clone…** on a group's page clones a repository and adds it to that group. The location starts at the folder where most of the group's repositories live.
+
+### Light and dark appearance
+
+Choose **System**, **Light** or **Dark** in the account menu (the round button at the top right) or under **View → Appearance**. **System** follows the operating system's setting. The choice is saved per user in the app's data folder.
 
 ### Arranging groups
 
