@@ -130,6 +130,8 @@ export const WORKSPACE_MODES = Object.freeze({
   forecast: READ,
   snapshots: READ,
   stacks: READ,
+  releasePlan: READ,
+  releaseApply: WRITE,
   stackPlan: READ,
   stackSet: WRITE,
   stackRestack: WRITE,
@@ -177,7 +179,7 @@ export const WORKSPACE_MODES = Object.freeze({
 
 export const WORKSPACE_METHODS = Object.freeze(Object.keys(WORKSPACE_MODES));
 
-const UNINTERRUPTIBLE = new Set(['automationSave', 'automationRemove', 'lfsInstall', 'lfsTrack', 'lfsUntrack', 'diagnosticsPrune', 'diagnosticsGc', 'backupCreate', 'backupRestore', 'hookWrite', 'hookSetEnabled', 'hookSetExecutable', 'submoduleDeinit', 'submoduleRemove', 'submoduleSync', 'configAdd', 'configSet', 'configUnset', 'repoFileWrite', 'rewriteHistory', 'recoverStash', 'signingConfigure', 'signingDisable', 'noteSet', 'noteRemove', 'bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
+const UNINTERRUPTIBLE = new Set(['releaseApply', 'stackRestack', 'stackPush', 'snapshotRemove', 'automationSave', 'automationRemove', 'lfsInstall', 'lfsTrack', 'lfsUntrack', 'diagnosticsPrune', 'diagnosticsGc', 'backupCreate', 'backupRestore', 'hookWrite', 'hookSetEnabled', 'hookSetExecutable', 'submoduleDeinit', 'submoduleRemove', 'submoduleSync', 'configAdd', 'configSet', 'configUnset', 'repoFileWrite', 'rewriteHistory', 'recoverStash', 'signingConfigure', 'signingDisable', 'noteSet', 'noteRemove', 'bisectStart', 'bisectMark', 'bisectReset', 'stage', 'unstage', 'stageLines', 'unstageLines', 'discardLines', 'commit', 'amend', 'resolveConflict', 'continueOperation', 'abortOperation', 'reset', 'reflogReset', 'undoLastCommit', 'discard', 'clean', 'restore', 'createWorktree', 'removeWorktree', 'pruneWorktrees', 'stashSave', 'stashApply', 'stashPop', 'stashDrop', 'createBranch', 'switchBranch', 'renameBranch', 'deleteBranch', 'createTag', 'deleteTag', 'addRemote', 'renameRemote', 'removeRemote', 'setRemoteUrl']);
 
 const BACKGROUND_FETCH_TIMEOUT = 120_000;
 
@@ -210,6 +212,7 @@ const LABELS = {
   pullFrom: 'Pull from a branch',
   snapshotCreate: 'Snapshot',
   stackSet: 'Stack branch',
+  releaseApply: 'Prepare release',
   stackRestack: 'Restack',
   stackPush: 'Push the stack',
   snapshotSettings: 'Snapshot settings',

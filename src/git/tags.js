@@ -42,14 +42,14 @@ export class TagService {
     return name;
   }
 
-  async create({ name, target = 'HEAD', message = '' }) {
+  async create({ name, target = 'HEAD', message = '', keepHashLines = false }) {
     await this.validateName(name);
     if (await this.#exists(name)) throw new WorkflowError(`A tag "${name}" already exists.`, { hint: 'Choose another name, or delete the old tag first.' });
     if (typeof target !== 'string' || !target || target.startsWith('-')) throw new UsageError('Choose the commit to tag.');
     const commit = await this.#git.run(['rev-parse', '--verify', '--quiet', `${target}^{commit}`]);
     if (commit.code !== 0) throw new UsageError(`"${target}" is not a commit.`);
     const text = typeof message === 'string' ? message.trim() : '';
-    const args = text ? ['tag', '-a', name, '-F', '-', target] : ['tag', name, target];
+    const args = text ? ['tag', '-a', ...(keepHashLines ? ['--cleanup=whitespace'] : []), name, '-F', '-', target] : ['tag', name, target];
     return this.#run(args, `Could not create tag "${name}"`, text ? `${text}\n` : undefined);
   }
 
