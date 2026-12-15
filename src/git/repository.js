@@ -290,7 +290,8 @@ export class Repository {
   }
 
   get forecast() {
-    return (this.#forecast ??= new ConflictForecast(this));
+    if (!this.#forecast) this.#forecast = new ConflictForecast(this);
+    return this.#forecast;
   }
 
   get snapshots() {
