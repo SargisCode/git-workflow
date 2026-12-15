@@ -623,6 +623,7 @@ function createWindow() {
     if (!SMOKE) window.show();
   });
   for (const event of ['resize', 'move', 'close']) window.on(event, saveWindowState);
+  window.on('focus', () => updater?.wake());
   window.on('closed', () => {
     window = null;
   });
@@ -1068,6 +1069,7 @@ app.whenReady().then(async () => {
     runSmoke();
   } else {
     updater.start();
+    powerMonitor.on('resume', () => updater?.wake());
   }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

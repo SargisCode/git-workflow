@@ -115,6 +115,7 @@ describe('UpdateService', () => {
     expect(status).toMatchObject({ installable: true, latest: { version: '1.2.0', newer: true, notes: 'Fixes and features.' } });
     expect(status.lastCheck).toBeTypeOf('number');
     expect(fake.calls[0].init.redirect).toBe('error');
+    expect(fake.calls[0].init.cache).toBe('no-store');
     expect(fake.calls[0].init.headers.Authorization).toBeUndefined();
     expect(updates.setAutomatic(false).automatic).toBe(false);
     expect(updates.skip('1.2.0').skipped).toBe('1.2.0');

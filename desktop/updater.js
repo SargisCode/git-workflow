@@ -5,7 +5,8 @@ import { installKind, RELEASES_PAGE, UpdateService } from '../src/app/updates.js
 import { UsageError } from '../src/utils/errors.js';
 
 const FIRST_CHECK = 20 * 1000;
-const INTERVAL = 6 * 60 * 60 * 1000;
+const INTERVAL = 60 * 60 * 1000;
+const STALE = 30 * 60 * 1000;
 
 export class Updater {
   #service;
@@ -41,6 +42,12 @@ export class Updater {
     this.#interval = setInterval(() => {
       void this.#automatic();
     }, INTERVAL);
+  }
+
+  wake() {
+    if (!this.#interval) return;
+    const last = this.#service.settings().lastCheck ?? 0;
+    if (Date.now() - last >= STALE) void this.#automatic();
   }
 
   stop() {
