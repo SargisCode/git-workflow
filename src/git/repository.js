@@ -297,11 +297,13 @@ export class Repository {
   }
 
   get snapshots() {
-    return (this.#snapshots ??= new SnapshotService(this));
+    if (!this.#snapshots) this.#snapshots = new SnapshotService(this);
+    return this.#snapshots;
   }
 
   get stacks() {
-    return (this.#stacks ??= new StackService(this));
+    if (!this.#stacks) this.#stacks = new StackService(this);
+    return this.#stacks;
   }
 
   async currentBranch() {

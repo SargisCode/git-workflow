@@ -40,6 +40,26 @@ function role(kind) {
   return KINDS[kind].role;
 }
 
+function syncText(node) {
+  if (node.gone) return 'upstream gone';
+  return [node.ahead ? `↑${node.ahead}` : null, node.behind ? `↓${node.behind}` : null].filter(Boolean).join(' ') || 'synced';
+}
+
+function metaOf(node) {
+  return [node.aheadOfParent ? `+${node.aheadOfParent}` : null, node.trackedBy?.length ? `→ ${node.trackedBy.join(', ')}` : null, node.upstream ? syncText(node) : null, timeAgo(node.date)].filter(Boolean);
+}
+
+function nodeBadge(node) {
+  if (node.current) return h('span', { class: 'graph-current' }, 'current');
+  if (node.isNew) return h('span', { class: 'graph-current new', title: 'Appeared on the remote since the app last fetched' }, 'new');
+  return null;
+}
+
+function nodeHead(node) {
+  const stack = node.stackParent ? h('span', { class: 'graph-stack', title: `Stacked on ${node.stackParent}: Restack keeps it on top` }, 'stack') : null;
+  return h('div', { class: 'graph-node-head' }, h('span', { class: 'graph-node-name' }, node.short ?? node.name), nodeBadge(node), stack);
+}
+
 export class BranchGraph {
   #nodes;
   #byName;
@@ -213,12 +233,7 @@ export class BranchGraph {
 
   #box({ node, x, y, hidden }) {
     const kind = kindOf(node);
-    const meta = [
-      node.aheadOfParent ? `+${node.aheadOfParent}` : null,
-      node.trackedBy?.length ? `→ ${node.trackedBy.join(', ')}` : null,
-      node.upstream ? (node.gone ? 'upstream gone' : [node.ahead ? `↑${node.ahead}` : null, node.behind ? `↓${node.behind}` : null].filter(Boolean).join(' ') || 'synced') : null,
-      timeAgo(node.date),
-    ].filter(Boolean);
+    const meta = metaOf(node);
     const box = h(
       'div',
       {
@@ -243,7 +258,7 @@ export class BranchGraph {
           }
         },
       },
-      h('div', { class: 'graph-node-head' }, h('span', { class: 'graph-node-name' }, node.short ?? node.name), node.current ? h('span', { class: 'graph-current' }, 'current') : node.isNew ? h('span', { class: 'graph-current new', title: 'Appeared on the remote since the app last fetched' }, 'new') : null, node.stackParent ? h('span', { class: 'graph-stack', title: `Stacked on ${node.stackParent}: Restack keeps it on top` }, 'stack') : null),
+      nodeHead(node),
       h('div', { class: 'graph-node-role' }, node.remote ? `(${role(kind)} · ${node.remote})` : `(${role(kind)})`),
       h('div', { class: 'graph-node-meta' }, meta.join(' · ')),
       this.#onBranchFrom
