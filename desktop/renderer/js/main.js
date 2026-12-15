@@ -591,6 +591,13 @@ class App {
     );
   }
 
+  #renderGroupButton(root) {
+    const memberOf = this.groups.filter((group) => group.repositories.includes(root));
+    $('group-label').textContent = this.#groupLabel(memberOf);
+    const names = memberOf.map((group) => '“' + group.name + '”').join(', ');
+    $('group-button').title = memberOf.length ? `In ${names}. Click to move it to another group` : 'Not in a group. Click to add it to one';
+  }
+
   #groupLabel(memberOf) {
     if (!memberOf.length) return 'No group';
     if (memberOf.length === 1) return memberOf[0].name;
@@ -610,10 +617,11 @@ class App {
         void task();
       };
       const others = this.groups.filter((group) => !group.repositories.includes(dir));
+      const addLabel = memberOf.length ? 'Also add to' : `Add ${name} to`;
       node.append(
         movable.length ? h('div', { class: 'popover-label' }, `Move ${name} from`) : null,
         movable.length ? h('div', { class: 'popover-list' }, movable.map((group) => item([tile(group), h('span', { class: 'grow' }, group.name), icon('chevron')], run(() => this.moveRepositoryMenu(anchor, group.name, dir)), `Choose where to move it from “${group.name}”`))) : null,
-        others.length ? h('div', { class: 'popover-label' }, memberOf.length ? 'Also add to' : `Add ${name} to`) : null,
+        others.length ? h('div', { class: 'popover-label' }, addLabel) : null,
         others.length ? h('div', { class: 'popover-list' }, others.map((group) => item([tile(group), h('span', { class: 'grow' }, group.name)], run(() => this.addToGroup(group.name, dir))))) : null,
         h('div', { class: 'popover-foot' }, item([icon('plus'), h('span', { class: 'grow' }, 'New group…')], run(() => this.newGroup({ add: dir })))),
       );
@@ -759,9 +767,7 @@ class App {
     $('repo-name').textContent = repository.name;
     $('repo-path').textContent = repository.root;
     $('branch-label').textContent = repository.branch ?? `detached at ${repository.head?.slice(0, 7) ?? '—'}`;
-    const memberOf = this.groups.filter((group) => group.repositories.includes(repository.root));
-    $('group-label').textContent = this.#groupLabel(memberOf);
-    $('group-button').title = memberOf.length ? `In ${memberOf.map((group) => `“${group.name}”`).join(', ')}. Click to move it to another group` : 'Not in a group. Click to add it to one';
+    this.#renderGroupButton(repository.root);
 
     const badge = (id, count) => {
       $(id).hidden = !count;
