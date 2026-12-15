@@ -3,6 +3,25 @@ import { h, icon } from './dom.js';
 import { plural } from './format.js';
 import { confirm, dialog, showError, toast } from './ui.js';
 
+function moveTag(step) {
+  if (step.reason === 'merged') return h('span', { class: 'tag blue' }, `${step.parent} was merged · moves onto ${step.onto}`);
+  if (step.reason === 'deleted') return h('span', { class: 'tag blue' }, `${step.parent} was deleted · moves onto ${step.onto}`);
+  if (step.follows) return h('span', { class: 'tag' }, `follows ${step.follows}`);
+  return h('span', { class: 'tag' }, `onto ${step.onto}`);
+}
+
+function conflictTag(step) {
+  if (!step.conflicts?.length) return null;
+  const more = step.conflicts.length > 3 ? '…' : '';
+  return h('span', { class: 'tag red', title: step.conflicts.join('\n') }, `likely conflicts: ${step.conflicts.slice(0, 3).join(', ')}${more}`);
+}
+
+function stepTags(step) {
+  if (step.blocked) return [h('span', { class: 'tag red' }, step.blocked)];
+  if (step.upToDate) return [h('span', { class: 'tag green' }, 'up to date')];
+  return [moveTag(step), h('span', { class: 'muted' }, plural(step.commits, 'commit')), conflictTag(step), step.needsForce ? h('span', { class: 'tag amber' }, 'needs force push') : null];
+}
+
 export class StackActions {
   #app;
 
@@ -77,18 +96,7 @@ export class StackActions {
 
   #planBody(plan, blocked, conflicting) {
     const rows = plan.steps.map((step) => {
-      const tags = [];
-      if (step.blocked) tags.push(h('span', { class: 'tag red' }, step.blocked));
-      else if (step.upToDate) tags.push(h('span', { class: 'tag green' }, 'up to date'));
-      else {
-        if (step.reason === 'merged') tags.push(h('span', { class: 'tag blue' }, `${step.parent} was merged · moves onto ${step.onto}`));
-        else if (step.reason === 'deleted') tags.push(h('span', { class: 'tag blue' }, `${step.parent} was deleted · moves onto ${step.onto}`));
-        else if (step.follows) tags.push(h('span', { class: 'tag' }, `follows ${step.follows}`));
-        else tags.push(h('span', { class: 'tag' }, `onto ${step.onto}`));
-        tags.push(h('span', { class: 'muted' }, plural(step.commits, 'commit')));
-        if (step.conflicts?.length) tags.push(h('span', { class: 'tag red', title: step.conflicts.join('\n') }, `likely conflicts: ${step.conflicts.slice(0, 3).join(', ')}${step.conflicts.length > 3 ? '…' : ''}`));
-        if (step.needsForce) tags.push(h('span', { class: 'tag amber' }, 'needs force push'));
-      }
+      const tags = stepTags(step);
       return h('div', { class: 'stack-step' }, icon(step.upToDate ? 'check' : 'branch'), h('span', { class: 'branch-name' }, step.branch), h('span', { class: 'stack-tags' }, tags));
     });
     return h(

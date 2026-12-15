@@ -292,15 +292,18 @@ export class Repository {
   }
 
   get forecast() {
-    return (this.#forecast ??= new ConflictForecast(this));
+    if (!this.#forecast) this.#forecast = new ConflictForecast(this);
+    return this.#forecast;
   }
 
   get snapshots() {
-    return (this.#snapshots ??= new SnapshotService(this));
+    if (!this.#snapshots) this.#snapshots = new SnapshotService(this);
+    return this.#snapshots;
   }
 
   get stacks() {
-    return (this.#stacks ??= new StackService(this));
+    if (!this.#stacks) this.#stacks = new StackService(this);
+    return this.#stacks;
   }
 
   async currentBranch() {

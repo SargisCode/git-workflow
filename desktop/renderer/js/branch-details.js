@@ -56,6 +56,48 @@ export class BranchDetails {
     return h('button', { type: 'button', class: 'branch-link', title: `Show ${name}`, onClick: () => this.#go(name) }, icon('branch'), name);
   }
 
+  #tools(details, local) {
+    const app = this.#app;
+    const current = app.state?.repository.branch;
+    const other = Boolean(current) && !(local && details.current);
+    const then = (task) => async () => {
+      await task();
+      await this.#go(details.name);
+    };
+    const stackLabel = app.stackActions.memberOf(details.name) ? 'Stack parent…' : 'Stack on…';
+    const stacked = local && (app.stackActions.memberOf(details.name) || app.stackActions.childrenOf(details.name).length > 0);
+    const deleteRemote = async () => {
+      await app.git.deleteRemoteBranch(details.name);
+      if (!app.branches.remote.some((branch) => branch.name === details.name)) replace(this.#body, h('div', { class: 'empty-state small' }, icon('check'), h('strong', {}, `Deleted ${details.name} on the remote`)));
+    };
+    return h(
+      'div',
+      { class: 'detail-tools' },
+      other ? button(`Merge into ${current}…`, { small: true, iconName: 'pull', onClick: then(() => app.git.merge(details.name)) }) : null,
+      other ? button(`Rebase ${current} onto it…`, { small: true, iconName: 'branch', onClick: then(() => app.git.rebase(details.name)) }) : null,
+      local ? button(stackLabel, { small: true, iconName: 'branch', onClick: then(() => app.stackActions.setParent(details.name)) }) : null,
+      stacked ? button('Restack…', { small: true, iconName: 'refresh', onClick: then(() => app.stackActions.restack(details.name)) }) : null,
+      button('Tag…', { small: true, iconName: 'tag', onClick: () => app.git.createTag(details.name, details.name) }),
+      local ? null : button('Delete on remote…', { small: true, kind: 'ghost danger', iconName: 'trash', onClick: deleteRemote }),
+    );
+  }
+
+  #headerTags(details, local) {
+    if (!local) return [h('span', { class: 'tag blue' }, `remote ${details.remote}`)];
+    return [
+      details.current ? h('span', { class: 'tag green' }, 'current') : null,
+      details.isDefault ? h('span', { class: 'tag violet' }, 'default branch') : null,
+      this.#upstreamTag(details),
+      details.merged ? h('span', { class: 'tag green' }, `merged into ${details.parent}`) : null,
+      stackSummary(this.#app, details.name),
+    ];
+  }
+
+  #markIcon(details, local) {
+    if (!local) return 'fetch';
+    return details.isDefault ? 'home' : 'branch';
+  }
+
   #draw(details) {
     const app = this.#app;
     const local = details.kind === 'local';
@@ -64,7 +106,7 @@ export class BranchDetails {
       'div',
       { class: 'detail-header' },
       this.#stack.length > 1 ? button('', { kind: 'ghost', iconName: 'arrowLeft', title: 'Back', onClick: () => this.#back() }) : null,
-      h('span', { class: `detail-mark${local ? '' : ' remote'}` }, icon(local ? (details.isDefault ? 'home' : 'branch') : 'fetch')),
+      h('span', { class: `detail-mark${local ? '' : ' remote'}` }, icon(this.#markIcon(details, local))),
       h(
         'div',
         { class: 'grow' },
@@ -72,11 +114,7 @@ export class BranchDetails {
         h(
           'div',
           { class: 'detail-tags' },
-          local && details.current ? h('span', { class: 'tag green' }, 'current') : null,
-          local && details.isDefault ? h('span', { class: 'tag violet' }, 'default branch') : null,
-          local ? this.#upstreamTag(details) : h('span', { class: 'tag blue' }, `remote ${details.remote}`),
-          local && details.merged ? h('span', { class: 'tag green' }, `merged into ${details.parent}`) : null,
-          local ? stackSummary(app, details.name) : null,
+          this.#headerTags(details, local),
         ),
       ),
       local
@@ -126,19 +164,7 @@ export class BranchDetails {
           })
         : null,
     );
-    const current = app.state?.repository.branch;
-    const isCurrent = local ? details.current : false;
-    const after = () => this.#go(details.name);
-    const tools = h(
-      'div',
-      { class: 'detail-tools' },
-      current && !isCurrent ? button(`Merge into ${current}…`, { small: true, iconName: 'pull', onClick: async () => (await app.git.merge(details.name), after()) }) : null,
-      current && !isCurrent ? button(`Rebase ${current} onto it…`, { small: true, iconName: 'branch', onClick: async () => (await app.git.rebase(details.name), after()) }) : null,
-      local ? button(app.stackActions.memberOf(details.name) ? 'Stack parent…' : 'Stack on…', { small: true, iconName: 'branch', onClick: async () => (await app.stackActions.setParent(details.name), after()) }) : null,
-      local && (app.stackActions.memberOf(details.name) || app.stackActions.childrenOf(details.name).length) ? button('Restack…', { small: true, iconName: 'refresh', onClick: async () => (await app.stackActions.restack(details.name), after()) }) : null,
-      button('Tag…', { small: true, iconName: 'tag', onClick: () => app.git.createTag(details.name, details.name) }),
-      local ? null : button('Delete on remote…', { small: true, kind: 'ghost danger', iconName: 'trash', onClick: async () => { await app.git.deleteRemoteBranch(details.name); if (!app.branches.remote.some((branch) => branch.name === details.name)) replace(this.#body, h('div', { class: 'empty-state small' }, icon('check'), h('strong', {}, `Deleted ${details.name} on the remote`))); } }),
-    );
+    const tools = this.#tools(details, local);
     replace(this.#body, header, tools, local ? this.#localFacts(details) : this.#remoteFacts(details), this.#people(details), this.#commits(details));
   }
 

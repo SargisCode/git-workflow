@@ -265,7 +265,8 @@ export class SnapshotService {
 
   async #check(args, failure) {
     const result = await this.#git.run(args);
-    if (result.code !== 0) throw new WorkflowError(`${failure}: ${result.stderr.trim() || `exit code ${result.code}`}`);
+    const reason = result.stderr.trim() || `exit code ${result.code}`;
+    if (result.code !== 0) throw new WorkflowError(`${failure}: ${reason}`);
     return result;
   }
 }
