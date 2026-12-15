@@ -149,6 +149,36 @@ export class GroupStore {
     return copy(group);
   }
 
+  moveGroup(name, index) {
+    const data = this.#read();
+    const group = this.#find(data, name);
+    if (!Number.isInteger(index)) throw new UsageError('Choose where to move the group.');
+    const target = Math.min(Math.max(index, 0), data.groups.length - 1);
+    data.groups = data.groups.filter((other) => other !== group);
+    data.groups.splice(target, 0, group);
+    this.#write(data);
+    return data.groups.map((entry) => entry.name);
+  }
+
+  moveRepository({ from, to, dir, keep = false }) {
+    const data = this.#read();
+    const source = this.#find(data, from);
+    const target = this.#find(data, to);
+    if (source === target) throw new UsageError(`${path.basename(String(dir))} is already in "${target.name}".`);
+    if (!source.repositories.includes(dir)) throw new UsageError(`${dir} is not in "${source.name}".`);
+    const already = target.repositories.includes(dir);
+    if (already && keep) throw new UsageError(`${path.basename(dir)} is already in "${target.name}".`);
+    if (!already) target.repositories.push(dir);
+    let dropped = [];
+    if (!keep) {
+      dropped = (source.dependencies ?? []).filter((entry) => entry.repository === dir || entry.dependsOn === dir);
+      source.repositories = source.repositories.filter((entry) => entry !== dir);
+      source.dependencies = (source.dependencies ?? []).filter((entry) => !dropped.includes(entry));
+    }
+    this.#write(data);
+    return { from: source.name, to: target.name, moved: !keep, alreadyThere: already, droppedDependencies: dropped.map((entry) => ({ ...entry })) };
+  }
+
   removeFromAll(dir) {
     const data = this.#read();
     const removed = data.groups.filter((group) => group.repositories.includes(dir));

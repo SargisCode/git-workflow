@@ -364,6 +364,17 @@ linked worktree adds the repository itself. Removing a repository from a group, 
 deleting a group, never changes the repositories. A damaged file is reported and never
 overwritten.
 
+### Arranging groups
+
+- **Order of groups:** drag a group up or down in the sidebar, or use the move button
+  (→|) on the group page: **Move to top**, **Move up**, **Move down**, **Move to bottom**.
+  The order is saved in `groups.json`.
+- **Moving a repository to another group:** use the move button (→|) on its card in the
+  group page and pick a group, or drag the card onto a group in the sidebar. **Also add**
+  in the menu (or holding ⌥ while dropping) keeps it in the current group as well.
+  Dependencies only apply inside one group, so the ones it had in the old group are
+  removed; the app lists them and asks first. Moving never touches the repository folder.
+
 ### Group operations
 
 **Run…** on a group runs one operation in every repository, one at a time, with a row per
