@@ -62,8 +62,9 @@ export class BranchDetails {
     const other = Boolean(current) && !(local && details.current);
     const then = (task) => async () => {
       await task();
-      this.#go(details.name);
+      await this.#go(details.name);
     };
+    const stackLabel = app.stackActions.memberOf(details.name) ? 'Stack parent…' : 'Stack on…';
     const stacked = local && (app.stackActions.memberOf(details.name) || app.stackActions.childrenOf(details.name).length > 0);
     const deleteRemote = async () => {
       await app.git.deleteRemoteBranch(details.name);
@@ -74,7 +75,7 @@ export class BranchDetails {
       { class: 'detail-tools' },
       other ? button(`Merge into ${current}…`, { small: true, iconName: 'pull', onClick: then(() => app.git.merge(details.name)) }) : null,
       other ? button(`Rebase ${current} onto it…`, { small: true, iconName: 'branch', onClick: then(() => app.git.rebase(details.name)) }) : null,
-      local ? button(app.stackActions.memberOf(details.name) ? 'Stack parent…' : 'Stack on…', { small: true, iconName: 'branch', onClick: then(() => app.stackActions.setParent(details.name)) }) : null,
+      local ? button(stackLabel, { small: true, iconName: 'branch', onClick: then(() => app.stackActions.setParent(details.name)) }) : null,
       stacked ? button('Restack…', { small: true, iconName: 'refresh', onClick: then(() => app.stackActions.restack(details.name)) }) : null,
       button('Tag…', { small: true, iconName: 'tag', onClick: () => app.git.createTag(details.name, details.name) }),
       local ? null : button('Delete on remote…', { small: true, kind: 'ghost danger', iconName: 'trash', onClick: deleteRemote }),
