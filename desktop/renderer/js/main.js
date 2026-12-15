@@ -22,6 +22,7 @@ import { RepoSettings } from './repo-settings.js';
 import { RepoTools } from './repo-tools.js';
 import { Automation } from './automation.js';
 import { Hosting } from './hosting.js';
+import { Updates } from './updates.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -79,6 +80,7 @@ class App {
   tools = new RepoTools(this);
   automation = new Automation(this);
   hosting = new Hosting(this);
+  updates = new Updates(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -116,6 +118,7 @@ class App {
     this.view = this.summary.repository ? 'changes' : 'home';
     this.#views.home.invalidate();
     await this.refresh();
+    this.updates.refresh();
   }
 
   async #lockScreen(reason) {
@@ -327,6 +330,9 @@ class App {
     if (command === 'new-group') return this.newGroup();
     if (command === 'refresh') return this.refresh();
     if (command === 'activity') return this.activity.openLog();
+    if (command === 'check-updates') return this.updates.check();
+    if (command === 'update-open') return this.updates.open();
+    if (command === 'update-available' || command === 'updates-changed') return this.updates.refresh({ announce: command === 'update-available' });
     if (!this.state) return;
     if (command.startsWith('branch:')) {
       await this.show('branches');
