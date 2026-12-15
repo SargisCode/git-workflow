@@ -20,7 +20,7 @@ export class ConflictForecast {
   async supported() {
     if (this.#supported !== null) return this.#supported;
     const output = await this.#git.output(['version']);
-    const [major, minor] = (/(\d+)\.(\d+)/.exec(output) ?? []).slice(1).map(Number);
+    const [major, minor] = (output.match(/\d+/g) ?? []).map(Number);
     this.#supported = major > MIN_FORECAST_GIT[0] || (major === MIN_FORECAST_GIT[0] && minor >= MIN_FORECAST_GIT[1]);
     return this.#supported;
   }
