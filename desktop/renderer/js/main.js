@@ -482,17 +482,150 @@ class App {
   }
 
   #renderGroupNav() {
+    const nav = $('group-nav');
+    const clear = () => nav.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((node) => node.classList.remove('drop-before', 'drop-after', 'drop-into'));
     replace(
-      $('group-nav'),
-      this.groups.map((group) =>
-        h(
+      nav,
+      this.groups.map((group, index) => {
+        const node = h(
           'button',
-          { type: 'button', class: `nav-item rail-item${this.view === 'group' && this.group === group.name ? ' active' : ''}`, title: `${group.name} · ${plural(group.repositories.length, 'repository', 'repositories')}`, onClick: () => this.showGroup(group.name) },
+          { type: 'button', draggable: 'true', class: `nav-item rail-item${this.view === 'group' && this.group === group.name ? ' active' : ''}`, title: `${group.name} · ${plural(group.repositories.length, 'repository', 'repositories')}. Drag to reorder.`, onClick: () => this.showGroup(group.name) },
           h('span', { class: 'rail-tile monogram', style: `--tile:${colorFor(group.name)}` }, initials(group.name)),
           h('span', { class: 'rail-label' }, group.name),
+        );
+        const after = (event) => {
+          const box = node.getBoundingClientRect();
+          return event.clientY > box.top + box.height / 2;
+        };
+        node.addEventListener('dragstart', (event) => {
+          event.dataTransfer.setData('application/x-git-workflow-group', group.name);
+          event.dataTransfer.effectAllowed = 'move';
+          node.classList.add('dragging');
+        });
+        node.addEventListener('dragend', () => {
+          node.classList.remove('dragging');
+          clear();
+        });
+        node.addEventListener('dragover', (event) => {
+          const types = event.dataTransfer.types;
+          if (types.includes('application/x-git-workflow-group')) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            clear();
+            node.classList.add(after(event) ? 'drop-after' : 'drop-before');
+          } else if (types.includes('application/x-git-workflow-repository')) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = event.altKey ? 'copy' : 'move';
+            clear();
+            node.classList.add('drop-into');
+          }
+        });
+        node.addEventListener('dragleave', () => node.classList.remove('drop-before', 'drop-after', 'drop-into'));
+        node.addEventListener('drop', (event) => {
+          event.preventDefault();
+          clear();
+          const moving = event.dataTransfer.getData('application/x-git-workflow-group');
+          if (moving) {
+            const from = this.groups.findIndex((entry) => entry.name === moving);
+            let to = index + (after(event) ? 1 : 0);
+            if (from < to) to -= 1;
+            if (from !== -1 && from !== to) void this.moveGroup(moving, to);
+            return;
+          }
+          try {
+            const repository = JSON.parse(event.dataTransfer.getData('application/x-git-workflow-repository') || 'null');
+            if (repository?.group && repository.path && repository.group !== group.name) void this.moveRepository(repository.group, group.name, repository.path, { keep: event.altKey });
+          } catch {}
+        });
+        return node;
+      }),
+    );
+  }
+
+  async moveGroup(name, index) {
+    try {
+      await call('groups.move', { name, index });
+      await this.refresh();
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  moveGroupMenu(anchor, name) {
+    const index = this.groups.findIndex((group) => group.name === name);
+    const last = this.groups.length - 1;
+    const choices = [
+      ['Move to top', 0, index > 0],
+      ['Move up', index - 1, index > 0],
+      ['Move down', index + 1, index < last],
+      ['Move to bottom', last, index < last],
+    ];
+    popover(anchor, (node, close) =>
+      node.append(
+        h('div', { class: 'popover-label' }, 'Position in the sidebar'),
+        h('div', { class: 'popover-list' }, choices.map(([label, to, enabled]) => h('button', { type: 'button', class: 'popover-item', disabled: !enabled, onClick: () => {
+          close();
+          void this.moveGroup(name, to);
+        } }, h('span', { class: 'grow' }, label)))),
+      ),
+    );
+  }
+
+  moveRepositoryMenu(anchor, from, dir) {
+    const name = dir.split(/[\\/]/).at(-1);
+    const others = this.groups.filter((group) => group.name !== from);
+    popover(anchor, (node, close) =>
+      node.append(
+        h('div', { class: 'popover-label' }, `Move ${name} to`),
+        h(
+          'div',
+          { class: 'popover-list' },
+          others.map((group) => {
+            const there = group.repositories.includes(dir);
+            return h(
+              'div',
+              { class: 'move-row' },
+              h(
+                'button',
+                { type: 'button', class: 'popover-item', title: there ? `Already in “${group.name}”: only removes it from “${from}”` : `Move it from “${from}” to “${group.name}”`, onClick: () => {
+                  close();
+                  void this.moveRepository(from, group.name, dir);
+                } },
+                h('span', { class: 'rail-tile monogram mini', style: `--tile:${colorFor(group.name)}` }, initials(group.name)),
+                h('span', { class: 'grow' }, group.name),
+                there ? h('span', { class: 'muted' }, 'already there') : null,
+              ),
+              there ? null : h('button', { type: 'button', class: 'popover-item move-also', title: `Keep it in “${from}” and also add it to “${group.name}”`, onClick: () => {
+                close();
+                void this.moveRepository(from, group.name, dir, { keep: true });
+              } }, 'Also add'),
+            );
+          }),
         ),
       ),
     );
+  }
+
+  async moveRepository(from, to, dir, { keep = false } = {}) {
+    const label = (entry) => entry.split(/[\\/]/).at(-1);
+    const name = label(dir);
+    const source = this.groups.find((group) => group.name === from);
+    const losing = keep ? [] : (source?.dependencies ?? []).filter((entry) => entry.repository === dir || entry.dependsOn === dir);
+    if (losing.length) {
+      const ok = await confirm({
+        title: `Move ${name} to “${to}”?`,
+        description: `Dependencies only apply inside one group, so ${losing.length === 1 ? 'this one is' : 'these are'} removed from “${from}”: ${losing.map((entry) => `${label(entry.repository)} depends on ${label(entry.dependsOn)}`).join('; ')}.`,
+        confirmLabel: 'Move',
+      });
+      if (!ok) return;
+    }
+    try {
+      const result = await call('groups.moveRepository', { from, to, path: dir, keep });
+      toast('success', keep ? `Added ${name} to “${result.to}”.` : result.alreadyThere ? `Removed ${name} from “${result.from}”. It was already in “${result.to}”.` : `Moved ${name} to “${result.to}”.`);
+      await this.refresh();
+    } catch (error) {
+      showError(error);
+    }
   }
 
   #renderAccount() {

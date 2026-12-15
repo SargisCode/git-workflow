@@ -81,6 +81,7 @@ export class GroupView {
         overview.repositories.length > 1 ? button('Dependencies', { iconName: 'apps', onClick: () => this.#tools.dependencies(overview.name).then(() => this.#app.refresh()) }) : null,
         canAddCurrent ? button(`Add ${this.#app.state.repository.name}`, { iconName: 'plus', onClick: () => this.#app.addToGroup(overview.name, current) }) : null,
         button('Add repositories…', { kind: 'primary', iconName: 'folder', onClick: () => this.#app.chooseGroupRepositories(overview.name) }),
+        this.#app.groups.length > 1 ? button('', { kind: 'ghost', iconName: 'move', title: 'Move group', onClick: (event) => this.#app.moveGroupMenu(event.currentTarget, overview.name) }) : null,
         button('', { kind: 'ghost', iconName: 'edit', title: 'Rename group', onClick: () => this.#app.renameGroup(overview.name) }),
         button('', { kind: 'ghost danger', iconName: 'trash', title: 'Delete group', onClick: () => this.#app.deleteGroup(overview.name) }),
       ),
@@ -113,11 +114,23 @@ export class GroupView {
   #card(item) {
     const app = this.#app;
     const group = this.#overview.name;
-    return repoCard(app, item, {
+    const card = repoCard(app, item, {
       reveal: () => app.call('groups.reveal', { group, path: item.path }),
       remove: { icon: 'close', title: 'Remove from group', run: () => app.removeFromGroup(group, item.path) },
+      move: app.groups.length > 1 ? { title: 'Move to another group', run: (anchor) => app.moveRepositoryMenu(anchor, group, item.path) } : null,
       missingNote: 'The folder no longer exists. Remove it from the group, or restore the folder.',
     });
+    if (app.groups.length > 1) {
+      card.draggable = true;
+      card.title = `${card.title ? `${card.title}. ` : ''}Drag onto a group on the left to move it there`;
+      card.addEventListener('dragstart', (event) => {
+        event.dataTransfer.setData('application/x-git-workflow-repository', JSON.stringify({ group, path: item.path }));
+        event.dataTransfer.effectAllowed = 'copyMove';
+        document.body.classList.add('dragging-repository');
+      });
+      card.addEventListener('dragend', () => document.body.classList.remove('dragging-repository'));
+    }
+    return card;
   }
 
 }

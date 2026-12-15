@@ -20,7 +20,7 @@ export function changeChips(changes) {
   return chips.length ? chips : [h('span', { class: 'tag' }, 'No local changes')];
 }
 
-export function repoCard(app, item, { reveal, remove, missingNote, reasons = null, label = null } = {}) {
+export function repoCard(app, item, { reveal, remove, move = null, missingNote, reasons = null, label = null } = {}) {
   const state = STATES[item.state] ?? STATES.error;
   const isCurrent = item.path === app.state?.repository.root;
   const open = () => !item.missing && !isCurrent && app.openRepository(item.path);
@@ -29,6 +29,7 @@ export function repoCard(app, item, { reveal, remove, missingNote, reasons = nul
     { class: 'repo-card-actions' },
     item.missing || item.error ? null : button(isCurrent ? 'Opened' : 'Open', { small: true, kind: isCurrent ? '' : 'primary', disabled: isCurrent, onClick: (event) => (event.stopPropagation(), open()) }),
     item.missing || !reveal ? null : button('', { small: true, kind: 'ghost', iconName: 'folder', title: 'Show in the file manager', onClick: (event) => (event.stopPropagation(), reveal()) }),
+    move ? button('', { small: true, kind: 'ghost', iconName: 'move', title: move.title, onClick: (event) => (event.stopPropagation(), move.run(event.currentTarget)) }) : null,
     remove ? button('', { small: true, kind: `ghost danger`, iconName: remove.icon ?? 'trash', title: remove.title, onClick: (event) => (event.stopPropagation(), remove.run()) }) : null,
   );
   const head = h(

@@ -145,6 +145,8 @@ const APP_METHODS = {
   'groups.choose': (args) => chooseGroupRepositories(args?.group),
   'groups.add': (args) => desktop.groups.addRepository(args?.group, args?.path),
   'groups.removeRepository': (args) => desktop.groups.removeRepository(args?.group, args?.path),
+  'groups.move': (args) => desktop.groups.moveGroup(args?.name, args?.index),
+  'groups.moveRepository': (args) => desktop.groups.moveRepository({ from: args?.from, to: args?.to, dir: args?.path, keep: args?.keep === true }),
   'groups.overview': (args) => desktop.groupOverview(args?.name),
   'groups.reveal': (args) => revealGroupRepository(args?.group, args?.path),
   'groups.plan': (args) => desktop.groupPlan(args?.name),
