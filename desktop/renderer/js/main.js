@@ -22,6 +22,7 @@ import { RepoSettings } from './repo-settings.js';
 import { RepoTools } from './repo-tools.js';
 import { Automation } from './automation.js';
 import { Hosting } from './hosting.js';
+import { Updates } from './updates.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -79,6 +80,7 @@ class App {
   tools = new RepoTools(this);
   automation = new Automation(this);
   hosting = new Hosting(this);
+  updates = new Updates(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -96,6 +98,7 @@ class App {
     hydrateIcons();
     this.#bindChrome();
     window.gitWorkflow.onCommand((command) => this.command(command));
+    this.updates.listen();
     this.activity.start();
     expectRepositoryState(() => (this.state ? { head: this.state.repository.head ?? null } : null));
     this.#startAutoFetch();
@@ -116,6 +119,7 @@ class App {
     this.view = this.summary.repository ? 'changes' : 'home';
     this.#views.home.invalidate();
     await this.refresh();
+    await this.updates.refresh();
   }
 
   async #lockScreen(reason) {
