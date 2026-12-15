@@ -363,6 +363,8 @@ class App {
         return this.fetchNow();
       case 'pull':
         return this.#pull();
+      case 'pull-from':
+        return this.state ? this.git.pullFrom() : null;
       case 'push':
         return this.#push();
       case 'new-branch':
@@ -1036,6 +1038,17 @@ class App {
               mode === this.#pullMode() ? icon('check') : h('span', { 'data-icon': '' }),
               h('span', { class: 'grow' }, h('div', {}, entry.label), h('div', { class: 'sub' }, entry.detail)),
             ),
+          ),
+        ),
+        h('div', { class: 'popover-sep' }),
+        h(
+          'div',
+          { class: 'popover-list' },
+          h(
+            'button',
+            { type: 'button', class: 'popover-item pull-from-item', onClick: () => (close(), this.git.pullFrom()) },
+            icon('branch'),
+            h('span', { class: 'grow' }, h('div', {}, 'Pull from another branch…'), h('div', { class: 'sub' }, 'Merge or rebase another branch into yours.')),
           ),
         ),
       );

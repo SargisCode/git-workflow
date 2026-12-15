@@ -56,6 +56,73 @@ export class GitActions {
     }
   }
 
+  async pullFrom(preset = null) {
+    const branch = this.#branch;
+    if (!branch) return toast('error', 'Switch to a branch first', { detail: 'HEAD is detached, so there is nothing to pull into.' });
+    let branches;
+    try {
+      branches = await call('branches');
+    } catch (error) {
+      return showError(error);
+    }
+    const remote = branches.remote.map((entry) => entry.name);
+    const local = branches.local.map((entry) => entry.name).filter((name) => name !== branch);
+    if (!remote.length && !local.length) return toast('error', 'There is no other branch to pull from');
+    const chosen = [preset, ...['origin/main', 'origin/master', 'origin/develop', 'main', 'master'].filter((name) => name !== branch)].find((name) => remote.includes(name) || local.includes(name)) ?? remote[0] ?? local[0];
+    const select = h(
+      'select',
+      { class: 'pull-from-branch' },
+      remote.length ? h('optgroup', { label: 'On the remote (fetched first)' }, remote.map((name) => h('option', { value: name, selected: name === chosen }, name))) : null,
+      local.length ? h('optgroup', { label: 'On this computer' }, local.map((name) => h('option', { value: name, selected: name === chosen }, name))) : null,
+    );
+    let mode = localStorage.getItem('pullMode') === 'rebase' ? 'rebase' : 'merge';
+    const published = Boolean(this.#app.state?.repository.upstream);
+    const noFf = h('input', { type: 'checkbox' });
+    const modes = h('div', { class: 'choice-list' });
+    const explain = h('div', { class: 'field-note' });
+    const options = h('label', { class: 'check' }, noFf, h('span', {}, 'Always create a merge commit', h('span', { class: 'muted' }, ' · even when a fast-forward is possible')));
+    const draw = () => {
+      const source = select.value;
+      const fetched = remote.includes(source);
+      replace(
+        modes,
+        [
+          ['merge', 'Merge', `Bring the new commits of ${source} into ${branch} with a merge commit. Your commits keep their IDs.`],
+          ['rebase', 'Rebase', `Replay your commits on top of ${source}, for a straight history. They get new commit IDs.`],
+        ].map(([value, label, detail]) =>
+          h(
+            'label',
+            { class: `choice-card${value === mode ? ' selected' : ''}` },
+            h('input', { type: 'radio', name: 'pull-from-mode', checked: value === mode, onChange: () => ((mode = value), draw()) }),
+            h('div', { class: 'list-main' }, h('div', { class: 'list-title' }, label), h('div', { class: 'list-meta' }, detail)),
+          ),
+        ),
+      );
+      options.hidden = mode !== 'merge';
+      explain.textContent = [
+        fetched ? `The latest ${source} is fetched from ${source.split('/')[0]} first.` : `${source} is used as it is on this computer; it is not fetched.`,
+        mode === 'rebase' && published ? `${branch} is already pushed, so publishing the result needs a force push.` : null,
+      ].filter(Boolean).join(' ');
+    };
+    select.addEventListener('change', draw);
+    draw();
+    const request = await dialog({
+      title: `Pull another branch into “${branch}”`,
+      description: 'Bring the changes of another branch, such as main, into the branch you are working on.',
+      initialFocus: select,
+      body: [h('label', { class: 'field' }, 'From branch', select), modes, options, explain, this.#dirtyNote()],
+      actions: [
+        { label: 'Cancel', value: () => null },
+        { label: 'Pull', primary: true, disabled: () => !select.value, value: () => ({ branch: select.value, mode, noFastForward: mode === 'merge' && noFf.checked }) },
+      ],
+    });
+    if (!request) return;
+    const result = await this.#mayConflict(() => call('pullFrom', request), request.mode === 'rebase' ? 'Rebased.' : 'Merged.');
+    if (result?.ok && result.rewritten && published) {
+      toast('info', 'The branch was rewritten', { detail: 'Publish it with Repository → Force Push, or Force push in the Push dialog, after checking nobody else pushed to it.' });
+    }
+  }
+
   async cherryPick(commit) {
     const target = this.#branch ?? 'HEAD';
     const ok = await confirm({

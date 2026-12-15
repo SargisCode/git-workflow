@@ -622,6 +622,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; c
 .popover-item.danger, .popover-item.danger [data-icon] { color: var(--red); }
 .popover-item.danger:hover { background: var(--red-soft); }
 .popover-label { padding: 8px 9px 4px; font-size: 11px; font-weight: 600; color: var(--text-faint); }
+.popover-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+.pull-from-branch { width: 100%; }
 .popover-foot { border-top: 1px solid var(--hairline); padding: 5px; }
 
 body.busy, body.busy * { cursor: progress !important; }

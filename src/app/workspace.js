@@ -732,6 +732,25 @@ export class AppWorkspace {
     }, 'Rebase');
   }
 
+  async pullFrom({ branch, mode = 'merge', noFastForward = false } = {}) {
+    if (!['merge', 'rebase'].includes(mode)) throw new UsageError('Choose merge or rebase.');
+    if (typeof branch !== 'string' || !branch || branch.startsWith('-')) throw new UsageError('Choose a branch to pull from.');
+    const current = await this.#repo.currentBranch();
+    if (!current) throw new UsageError('HEAD is detached: there is no branch to pull into.');
+    if (branch === current) throw new UsageError(`"${branch}" is the branch you are on.`, { hint: 'Use Pull to bring in its upstream, or choose another branch.' });
+    const { local, remote } = await this.#repo.branches.list();
+    const tracked = remote.find((entry) => entry.name === branch);
+    if (!tracked && !local.some((entry) => entry.name === branch)) throw new UsageError(`There is no branch "${branch}".`, { hint: 'Fetch first if it was created on the remote recently.' });
+    if (tracked) {
+      await this.#repo.sync.fetch({ remote: tracked.remote });
+      const after = (await this.#repo.branches.list()).remote;
+      if (!after.some((entry) => entry.name === branch)) throw new WorkflowError(`"${branch}" no longer exists on ${tracked.remote}.`, { hint: 'It was deleted on the remote. Choose another branch.' });
+    }
+    const result = mode === 'rebase' ? await this.rebase({ onto: branch }) : await this.merge({ ref: branch, noFastForward });
+    if (!tracked || !result.ok) return { ...result, fetched: tracked?.remote ?? null };
+    return { ...result, fetched: tracked.remote, lines: [{ level: 'info', text: `Fetched the latest "${branch}" from ${tracked.remote}.` }, ...result.lines] };
+  }
+
   async cherryPick({ sha } = {}) {
     return this.#mayConflict(async () => {
       await this.#operations.cherryPick({ sha });
