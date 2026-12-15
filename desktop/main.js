@@ -13,6 +13,7 @@ import { classifyError } from '../src/engine/classify.js';
 import { AuthController } from './auth.js';
 import { prepareEnvironment } from './environment.js';
 import { DesktopSession } from './session.js';
+import { Updater } from './updater.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER = path.join(HERE, 'renderer');
@@ -33,6 +34,7 @@ let window = null;
 let desktop = null;
 let auth = null;
 let cloner = null;
+let updater = null;
 
 function windowStateFile() {
   return path.join(app.getPath('userData'), 'window.json');
@@ -391,11 +393,28 @@ function dispatch(method, args) {
     throw error;
   }
   if (Object.hasOwn(ACCOUNT_METHODS, method)) return ACCOUNT_METHODS[method](args);
+  if (updater && Object.hasOwn(UPDATE_METHODS, method)) return UPDATE_METHODS[method](args);
   if (Object.hasOwn(CLONE_METHODS, method)) return CLONE_METHODS[method](args);
   if (Object.hasOwn(OPERATION_METHODS, method)) return OPERATION_METHODS[method](args);
   if (!Object.hasOwn(APP_METHODS, method)) return desktop.call(method, args);
   const handler = APP_METHODS[method];
   return SHARED_APP_METHODS.has(method) ? desktop.shared(() => handler(args)) : desktop.serialized(() => handler(args));
+}
+
+let UPDATE_METHODS = {};
+
+function updateBlocker() {
+  const running = desktop?.operations.active().filter((operation) => operation.kind !== 'read') ?? [];
+  if (running.length) return `${running[0].label ?? 'An operation'} is still running.`;
+  if (cloner?.status.running) return 'A clone is still running.';
+  return null;
+}
+
+function focusWindow() {
+  if (!window || window.isDestroyed()) createWindow();
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
 }
 
 const OPERATION_EVENT_INTERVAL = 250;
@@ -527,6 +546,23 @@ function buildMenu() {
       ],
     },
     { role: 'windowMenu' },
+    {
+      role: 'help',
+      submenu: [
+        { label: 'Check for Updates…', click: () => send('check-updates') },
+        {
+          label: 'Check for Updates Automatically',
+          type: 'checkbox',
+          checked: updater?.automatic ?? true,
+          click: (item) => {
+            UPDATE_METHODS['updates.setAutomatic']?.({ on: item.checked });
+            send('updates-changed');
+          },
+        },
+        { type: 'separator' },
+        { label: 'git-workflow Releases', click: () => shell.openExternal('https://github.com/Smart-Git-Workflow/git-workflow-releases/releases') },
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -991,6 +1027,15 @@ app.whenReady().then(async () => {
       send(`locked:${reason}`);
     },
   });
+  updater = new Updater({
+    fetch: (url, init) => net.fetch(url, init),
+    dataDir: app.getPath('userData'),
+    send,
+    focus: focusWindow,
+    busyReason: updateBlocker,
+    onChange: () => buildMenu(),
+  });
+  UPDATE_METHODS = updater.methods();
   const initial = SMOKE ?? OPEN;
   if (initial) await desktop.open(path.resolve(initial)).catch(() => null);
   registerIpc();
@@ -1001,6 +1046,8 @@ app.whenReady().then(async () => {
     window.setSize(1360, 860);
     window.showInactive();
     runSmoke();
+  } else {
+    updater.start();
   }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1010,6 +1057,7 @@ app.whenReady().then(async () => {
 app.on('web-contents-created', (_event, contents) => lockDown(contents));
 
 app.on('before-quit', () => {
+  updater?.stop();
   cloner?.cancel();
   desktop?.operations.cancelAll();
   auth?.shutdown();

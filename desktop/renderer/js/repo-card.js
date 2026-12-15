@@ -20,18 +20,30 @@ export function changeChips(changes) {
   return chips.length ? chips : [h('span', { class: 'tag' }, 'No local changes')];
 }
 
+function quiet(run) {
+  return (event) => {
+    event.stopPropagation();
+    run(event.currentTarget);
+  };
+}
+
+function cardActions(item, { isCurrent, open, reveal, move, remove }) {
+  const usable = !item.missing && !item.error;
+  return h(
+    'div',
+    { class: 'repo-card-actions' },
+    usable ? button(isCurrent ? 'Opened' : 'Open', { small: true, kind: isCurrent ? '' : 'primary', disabled: isCurrent, onClick: quiet(open) }) : null,
+    !item.missing && reveal ? button('', { small: true, kind: 'ghost', iconName: 'folder', title: 'Show in the file manager', onClick: quiet(reveal) }) : null,
+    move ? button('', { small: true, kind: 'ghost', iconName: 'move', title: move.title, onClick: quiet(move.run) }) : null,
+    remove ? button('', { small: true, kind: 'ghost danger', iconName: remove.icon ?? 'trash', title: remove.title, onClick: quiet(remove.run) }) : null,
+  );
+}
+
 export function repoCard(app, item, { reveal, remove, move = null, missingNote, reasons = null, label = null } = {}) {
   const state = STATES[item.state] ?? STATES.error;
   const isCurrent = item.path === app.state?.repository.root;
   const open = () => !item.missing && !isCurrent && app.openRepository(item.path);
-  const actions = h(
-    'div',
-    { class: 'repo-card-actions' },
-    item.missing || item.error ? null : button(isCurrent ? 'Opened' : 'Open', { small: true, kind: isCurrent ? '' : 'primary', disabled: isCurrent, onClick: (event) => (event.stopPropagation(), open()) }),
-    item.missing || !reveal ? null : button('', { small: true, kind: 'ghost', iconName: 'folder', title: 'Show in the file manager', onClick: (event) => (event.stopPropagation(), reveal()) }),
-    move ? button('', { small: true, kind: 'ghost', iconName: 'move', title: move.title, onClick: (event) => (event.stopPropagation(), move.run(event.currentTarget)) }) : null,
-    remove ? button('', { small: true, kind: `ghost danger`, iconName: remove.icon ?? 'trash', title: remove.title, onClick: (event) => (event.stopPropagation(), remove.run()) }) : null,
-  );
+  const actions = cardActions(item, { isCurrent, open, reveal, move, remove });
   const head = h(
     'div',
     { class: 'repo-card-head' },

@@ -122,7 +122,7 @@ export class GroupView {
     });
     if (app.groups.length > 1) {
       card.draggable = true;
-      card.title = `${card.title ? `${card.title}. ` : ''}Drag onto a group on the left to move it there`;
+      card.title = [card.title, 'Drag onto a group on the left to move it there'].filter(Boolean).join('. ');
       card.addEventListener('dragstart', (event) => {
         event.dataTransfer.setData('application/x-git-workflow-repository', JSON.stringify({ group, path: item.path }));
         event.dataTransfer.effectAllowed = 'copyMove';

@@ -22,6 +22,7 @@ import { RepoSettings } from './repo-settings.js';
 import { RepoTools } from './repo-tools.js';
 import { Automation } from './automation.js';
 import { Hosting } from './hosting.js';
+import { Updates } from './updates.js';
 import { RewriteDialog } from './rewrite.js';
 import { closePopover, confirm, dialog, popover, showError, showResult, toast } from './ui.js';
 import { BranchesView } from './views/branches.js';
@@ -79,6 +80,7 @@ class App {
   tools = new RepoTools(this);
   automation = new Automation(this);
   hosting = new Hosting(this);
+  updates = new Updates(this);
   activity = new ActivityMonitor(document.getElementById('activity'));
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
@@ -96,6 +98,7 @@ class App {
     hydrateIcons();
     this.#bindChrome();
     window.gitWorkflow.onCommand((command) => this.command(command));
+    this.updates.listen();
     this.activity.start();
     expectRepositoryState(() => (this.state ? { head: this.state.repository.head ?? null } : null));
     this.#startAutoFetch();
@@ -116,6 +119,7 @@ class App {
     this.view = this.summary.repository ? 'changes' : 'home';
     this.#views.home.invalidate();
     await this.refresh();
+    await this.updates.refresh();
   }
 
   async #lockScreen(reason) {
@@ -606,6 +610,12 @@ class App {
     );
   }
 
+  #movedMessage(name, result, keep) {
+    if (keep) return `Added ${name} to “${result.to}”.`;
+    if (result.alreadyThere) return `Removed ${name} from “${result.from}”. It was already in “${result.to}”.`;
+    return `Moved ${name} to “${result.to}”.`;
+  }
+
   async moveRepository(from, to, dir, { keep = false } = {}) {
     const label = (entry) => entry.split(/[\\/]/).at(-1);
     const name = label(dir);
@@ -614,14 +624,14 @@ class App {
     if (losing.length) {
       const ok = await confirm({
         title: `Move ${name} to “${to}”?`,
-        description: `Dependencies only apply inside one group, so ${losing.length === 1 ? 'this one is' : 'these are'} removed from “${from}”: ${losing.map((entry) => `${label(entry.repository)} depends on ${label(entry.dependsOn)}`).join('; ')}.`,
+        description: `Dependencies only apply inside one group, so ${losing.length === 1 ? 'this one is' : 'these are'} removed from “${from}”: ${losing.map((entry) => label(entry.repository) + ' depends on ' + label(entry.dependsOn)).join('; ')}.`,
         confirmLabel: 'Move',
       });
       if (!ok) return;
     }
     try {
       const result = await call('groups.moveRepository', { from, to, path: dir, keep });
-      toast('success', keep ? `Added ${name} to “${result.to}”.` : result.alreadyThere ? `Removed ${name} from “${result.from}”. It was already in “${result.to}”.` : `Moved ${name} to “${result.to}”.`);
+      toast('success', this.#movedMessage(name, result, keep));
       await this.refresh();
     } catch (error) {
       showError(error);
