@@ -37,8 +37,11 @@ export class GroupOverview {
   }
 
   static summarize(items) {
-    const summary = { total: items.length, clean: 0, changes: 0, sync: 0, attention: 0, missing: 0, error: 0 };
-    for (const item of items) summary[item.state] += 1;
+    const summary = { total: items.length, clean: 0, changes: 0, sync: 0, attention: 0, missing: 0, error: 0, forecast: 0 };
+    for (const item of items) {
+      summary[item.state] += 1;
+      if (item.forecast) summary.forecast += 1;
+    }
     return summary;
   }
 
@@ -86,6 +89,7 @@ export class GroupOverview {
         changes: countChanges(await repo.index.status()),
         stashes: (await repo.stashes.list()).length,
         registered: (await this.#registry.registrationStatus(repo)) === 'yes',
+        forecast: await repo.forecast.quick().catch(() => null),
         lastCommit: last ? { short: last.short, subject: last.subject, author: last.author, date: last.date } : null,
       };
       return { ...item, state: stateOf(item) };

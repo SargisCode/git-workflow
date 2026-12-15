@@ -127,6 +127,7 @@ export const WORKSPACE_MODES = Object.freeze({
   merge: WRITE,
   rebase: WRITE,
   pullFrom: WRITE,
+  forecast: READ,
   cherryPick: WRITE,
   revert: WRITE,
   reset: DESTRUCTIVE,

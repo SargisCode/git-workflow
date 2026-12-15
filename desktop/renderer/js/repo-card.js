@@ -39,6 +39,37 @@ function cardActions(item, { isCurrent, open, reveal, move, remove }) {
   );
 }
 
+function forecastTag(forecast) {
+  if (!forecast) return null;
+  const files = forecast.files === 1 ? '1 file' : `${forecast.files} files`;
+  return h('span', { class: 'tag red', title: `Merging ${forecast.target} now would conflict in ${files} (as of the last fetch)` }, `conflicts with ${forecast.target}`);
+}
+
+function branchRow(item) {
+  const detached = `detached at ${item.head?.slice(0, 7) ?? '—'}`;
+  const upstream = item.upstream ? h('span', { class: 'tag blue' }, item.upstream) : h('span', { class: 'tag' }, item.head ? 'not published' : 'no commits');
+  return h(
+    'div',
+    { class: 'repo-card-branch' },
+    icon('branch'),
+    h('span', { class: 'branch-name' }, item.branch ?? detached),
+    upstream,
+    item.ahead ? h('span', { class: 'tag accent', title: 'Commits to push' }, `↑${item.ahead}`) : null,
+    item.behind ? h('span', { class: 'tag amber', title: 'Commits to pull (as of the last fetch)' }, `↓${item.behind}`) : null,
+    forecastTag(item.forecast),
+  );
+}
+
+function registrationTag(item, label, labelTitle) {
+  if (label) return h('span', { class: 'tag mono', title: labelTitle }, label);
+  if (item.registered === false) return h('span', { class: 'tag', title: 'Not registered with git-workflow' }, 'not registered');
+  return null;
+}
+
+function changesRow(item, label, labelTitle) {
+  return h('div', { class: 'repo-card-changes' }, changeChips(item.changes ?? {}), item.stashes ? h('span', { class: 'tag violet' }, plural(item.stashes, 'stash', 'stashes')) : null, registrationTag(item, label, labelTitle));
+}
+
 export function repoCard(app, item, { reveal, remove, move = null, missingNote, reasons = null, label = null, labelTitle = 'Registration' } = {}) {
   const state = STATES[item.state] ?? STATES.error;
   const isCurrent = item.path === app.state?.repository.root;
@@ -60,23 +91,9 @@ export function repoCard(app, item, { reveal, remove, move = null, missingNote, 
     { class: `repo-card ${item.state}${isCurrent ? ' current' : ''}`, onClick: open, title: isCurrent ? 'This repository is open. Click to go to it' : 'Open this repository' },
     head,
     reasonRow,
-    h(
-      'div',
-      { class: 'repo-card-branch' },
-      icon('branch'),
-      h('span', { class: 'branch-name' }, item.branch ?? `detached at ${item.head?.slice(0, 7) ?? '—'}`),
-      item.upstream ? h('span', { class: 'tag blue' }, item.upstream) : h('span', { class: 'tag' }, item.head ? 'not published' : 'no commits'),
-      item.ahead ? h('span', { class: 'tag accent', title: 'Commits to push' }, `↑${item.ahead}`) : null,
-      item.behind ? h('span', { class: 'tag amber', title: 'Commits to pull (as of the last fetch)' }, `↓${item.behind}`) : null,
-    ),
+    branchRow(item),
     item.operation && !reasons ? h('div', { class: 'repo-card-note warn' }, icon('alert'), `A ${item.operation} is in progress.`) : null,
-    h(
-      'div',
-      { class: 'repo-card-changes' },
-      changeChips(item.changes ?? {}),
-      item.stashes ? h('span', { class: 'tag violet' }, plural(item.stashes, 'stash', 'stashes')) : null,
-      label ? h('span', { class: 'tag mono', title: labelTitle }, label) : item.registered === false ? h('span', { class: 'tag', title: 'Not registered with git-workflow' }, 'not registered') : null,
-    ),
+    changesRow(item, label, labelTitle),
     item.lastCommit
       ? h(
           'div',

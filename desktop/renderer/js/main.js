@@ -29,6 +29,7 @@ import { BranchesView } from './views/branches.js';
 import { ChangesView } from './views/changes.js';
 import { GroupView } from './views/group.js';
 import { HistoryView } from './views/history.js';
+import { ForecastBadge } from './forecast.js';
 import { HomeView } from './views/home.js';
 import { StashesView } from './views/stashes.js';
 
@@ -73,6 +74,7 @@ class App {
   fileHistory = new FileHistoryDialog(this);
   blamer = new BlameDialog(this);
   comparer = new CompareDialog(this);
+  forecast = new ForecastBadge(this);
   recovery = new RecoveryDialog(this);
   signing = new SigningDialog(this);
   archiver = new ArchiveDialog(this);
@@ -763,6 +765,7 @@ class App {
       $('repo-path').textContent = 'Recent, groups, clone…';
       replace($('banners'));
       replace($('sidebar-status'), h('div', { class: 'status-line' }, h('span', { class: 'dot' }), 'No repository open'));
+      this.forecast.update();
       return;
     }
     const { repository, files, push } = this.state;
@@ -790,6 +793,7 @@ class App {
     $('pull-button').dataset.off = repository.upstream ? '0' : '1';
     $('pull-button').title = repository.upstream ? `Pull from ${repository.upstream} (${PULL_MODES[this.#pullMode()].label.toLowerCase()})` : 'This branch has no upstream';
     $('fetch-button').dataset.off = push.remotes?.length || repository.upstream ? '0' : '1';
+    this.forecast.update();
     this.#setBusy(0);
 
     const banners = [];
