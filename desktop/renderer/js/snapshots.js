@@ -7,6 +7,9 @@ const AUTOSAVE_EVERY = 5 * 60_000;
 const TICK = 60_000;
 const STATUS = { A: 'new', M: 'changed', D: 'deleted', T: 'changed' };
 
+const REASON_ICONS = { autosave: 'history', manual: 'stash' };
+const STATUS_TAGS = { D: 'tag red', A: 'tag green' };
+
 export class SnapshotsDialog {
   #app;
   #enabled = new Map();
@@ -64,9 +67,14 @@ export class SnapshotsDialog {
         return;
       }
       this.#enabled.set(root, data.enabled);
-      replace(body, this.#settingsCard(data, load), data.lastError ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, `The last snapshot could not be saved: ${data.lastError.message}`)) : null, this.#list(data, load, (next) => (finish(null), next())));
+      const leave = (next) => {
+        finish(null);
+        next();
+      };
+      const failure = data.lastError ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, `The last snapshot could not be saved: ${data.lastError.message}`)) : null;
+      replace(body, this.#settingsCard(data, load), failure, this.#list(data, load, leave));
     };
-    load();
+    void load();
     await dialog({
       title: 'Snapshots of uncommitted work',
       description: 'Copies of your changed and new files, saved automatically every few minutes while you work and right before anything that could throw changes away. Your files, staging area, branches and stashes are not touched.',
@@ -124,7 +132,7 @@ export class SnapshotsDialog {
       h(
         'button',
         { type: 'button', class: 'snapshot-head', onClick: () => this.#toggle(entry, detail, reload, leave) },
-        icon(entry.reason === 'autosave' ? 'history' : entry.reason === 'manual' ? 'stash' : 'alert'),
+        icon(REASON_ICONS[entry.reason] ?? 'alert'),
         h('span', { class: 'list-title grow' }, entry.label),
         entry.branch ? h('span', { class: 'branch-name muted' }, entry.branch) : null,
         entry.skipped ? h('span', { class: 'tag amber', title: 'Files over 50 MB were left out' }, `${entry.skipped} left out`) : null,
@@ -156,7 +164,7 @@ export class SnapshotsDialog {
         'div',
         { class: 'snapshot-files' },
         details.files.map((file) =>
-          h('div', { class: 'snapshot-file' }, h('span', { class: `tag${file.status === 'D' ? ' red' : file.status === 'A' ? ' green' : ''}` }, STATUS[file.status] ?? file.status), h('span', { class: 'mono grow' }, file.path), file.differsFromNow ? h('span', { class: 'tag amber', title: 'The file on disk is different now' }, 'differs from now') : h('span', { class: 'muted' }, 'same as now')),
+          h('div', { class: 'snapshot-file' }, h('span', { class: STATUS_TAGS[file.status] ?? 'tag' }, STATUS[file.status] ?? file.status), h('span', { class: 'mono grow' }, file.path), file.differsFromNow ? h('span', { class: 'tag amber', title: 'The file on disk is different now' }, 'differs from now') : h('span', { class: 'muted' }, 'same as now')),
         ),
       ),
       h(

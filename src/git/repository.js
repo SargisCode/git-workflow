@@ -297,7 +297,8 @@ export class Repository {
   }
 
   get snapshots() {
-    return (this.#snapshots ??= new SnapshotService(this));
+    if (!this.#snapshots) this.#snapshots = new SnapshotService(this);
+    return this.#snapshots;
   }
 
   get stacks() {
