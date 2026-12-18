@@ -12,7 +12,7 @@ import { UsageError } from '../src/utils/errors.js';
 import { initRepository } from '../src/app/init.js';
 import { classifyError } from '../src/engine/classify.js';
 import { AuthController } from './auth.js';
-import { prepareEnvironment } from './environment.js';
+import { configureGraphics, prepareEnvironment } from './environment.js';
 import { DesktopSession } from './session.js';
 import { Updater } from './updater.js';
 
@@ -28,6 +28,7 @@ const OPEN = process.argv.find((arg) => arg.startsWith('--repo='))?.slice('--rep
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
 
 app.setName('git-workflow');
+configureGraphics(app);
 if (SMOKE) app.setPath('userData', mkdtempSync(path.join(os.tmpdir(), 'git-workflow-smoke-')));
 prepareEnvironment(process.env);
 
@@ -621,10 +622,15 @@ function createWindow() {
       devTools: DEV,
     },
   });
-  if (state.maximized) window.maximize();
   lockDown(window.webContents);
-  window.once('ready-to-show', () => {
-    if (!SMOKE) window.show();
+  const showWindow = () => {
+    if (SMOKE || !window || window.isDestroyed() || window.isVisible()) return;
+    window.show();
+    if (state.maximized) window.maximize();
+  };
+  window.once('ready-to-show', showWindow);
+  window.webContents.once('did-finish-load', () => {
+    setTimeout(showWindow, 250).unref?.();
   });
   for (const event of ['resize', 'move', 'close']) window.on(event, saveWindowState);
   window.on('focus', () => updater?.wake());
