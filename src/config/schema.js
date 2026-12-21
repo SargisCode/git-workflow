@@ -221,7 +221,7 @@ export function validateConfig(raw, { source = 'configuration' } = {}) {
       `Invalid ${source} (${problems.length} problem${problems.length === 1 ? '' : 's'}).`,
       {
         problems,
-        hint: 'Fix the listed settings (see "Configuration" in ~/.git-workflow/README.md).',
+        hint: 'Fix the listed settings (see "Configuration" in the project README).',
       },
     );
   }

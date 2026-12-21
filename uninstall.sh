@@ -12,7 +12,7 @@ Removes only the block between "# >>> git-workflow >>>" and "# <<< git-workflow 
 from your startup files; everything else in them is kept byte for byte. A timestamped
 backup is written first and you are asked to confirm.
 
-Usage: ~/.git-workflow/uninstall.sh [options]
+Usage: ~/prisma/uninstall.sh [options]
 
   --shell NAME     Only clean the startup files of bash or zsh
   --rc-file PATH   Only clean this file

@@ -59,7 +59,7 @@ is ambiguous it asks; it never guesses.
 ## 2. Running the app
 
 ```bash
-cd ~/.git-workflow/desktop
+cd ~/prisma/desktop
 npm install                                   # once: downloads Electron
 npm start                                     # opens the sign-in screen, then Home
 npm start -- --repo=/path/to/repository       # opens a repository directly
@@ -79,7 +79,7 @@ program, build an installer once and install it. The installed app includes Elec
 it doesn't need Node, npm or this folder. Build each installer on its own system:
 
 ```bash
-cd ~/.git-workflow/desktop
+cd ~/prisma/desktop
 npm install
 npm run dist:mac      # macOS:   dist/Prism-<version>.dmg
 npm run dist:linux    # Linux:   dist/Prism-<version>.AppImage and dist/git-workflow-desktop_<version>_amd64.deb
@@ -712,7 +712,7 @@ If an earlier version added a block to your shell startup file, it does nothing 
 only loads files that no longer exist, so `git` runs natively. Remove it with:
 
 ```bash
-~/.git-workflow/uninstall.sh
+~/prisma/uninstall.sh
 ```
 
 It removes only the block between `# >>> git-workflow >>>` and `# <<< git-workflow <<<`,
@@ -778,7 +778,7 @@ in [its own architecture section](docs/developer-workspace.md#architecture).
 ## 12. Development and tests
 
 ```bash
-cd ~/.git-workflow
+cd ~/prisma
 npm install        # vitest
 npm test           # tests/unit and tests/integration
 ```

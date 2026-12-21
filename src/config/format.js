@@ -141,7 +141,7 @@ export function entriesToSettings(entries, { file, kind }) {
   if (problems.length > 0) {
     throw new ConfigError(`Invalid ${file} (${problems.length} problem${problems.length === 1 ? '' : 's'}).`, {
       problems,
-      hint: 'See "Configuration" in ~/.git-workflow/README.md.',
+      hint: 'See "Configuration" in the project README.',
     });
   }
   return { settings, matches, mode, hasAreas };
