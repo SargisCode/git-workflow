@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installFakeDocker } from '../../helpers/fake-docker.js';
 import { alive, freePort, posix, script, serverScript, until, WorkspaceFixture } from '../../helpers/workspace.js';
@@ -109,10 +111,12 @@ describe('environments', () => {
   });
 
   it('notices a component that ends later', async () => {
-    const short = await configure('short', script("setTimeout(()=>process.exit(5),700)"));
+    const signal = path.join(fixture.root, 'end-short');
+    const short = await configure('short', script(`setInterval(()=>require('node:fs').existsSync(${JSON.stringify(signal)})&&process.exit(5),50)`));
     const long = await configure('long', script(NAP));
     const environment = await create([run('short', short), run('long', long)]);
     expect((await begin(environment)).state).toBe('ready');
+    writeFileSync(signal, '');
     await until(() => workspace.orchestration.getEnvironmentStatus(environment.id).state === 'partial');
   });
 

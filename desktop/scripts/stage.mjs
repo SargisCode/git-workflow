@@ -39,7 +39,7 @@ writeFileSync(
       description: desktopPackage.description,
       license: desktopPackage.license,
       author: { name: 'Prism' },
-      homepage: 'https://github.com/SargisCode/git-workflow',
+      homepage: 'https://github.com/SargisCode/prisma',
       type: 'module',
       main: 'desktop/main.js',
       dependencies: desktopPackage.dependencies,

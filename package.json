@@ -1,5 +1,5 @@
 {
-  "name": "git-workflow",
+  "name": "prisma",
   "version": "1.6.0",
   "private": true,
   "description": "Prism: a desktop developer workspace with component-based staging, Conventional Commits, branches, history, stashes and repository groups.",
