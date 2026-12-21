@@ -128,7 +128,7 @@ export class AuthController {
   async touchId() {
     if (!this.status().touchId) throw new UsageError('Touch ID is not set up for this account.');
     try {
-      await this.#systemPreferences.promptTouchID('unlock git-workflow');
+      await this.#systemPreferences.promptTouchID('unlock Prism');
     } catch {
       throw new AuthError('Touch ID did not confirm. Sign in with your password.');
     }
@@ -285,6 +285,6 @@ export class AuthController {
   }
 
   #requireUnlocked() {
-    if (!this.#unlocked) throw new AuthError('git-workflow is locked. Sign in first.');
+    if (!this.#unlocked) throw new AuthError('Prism is locked. Sign in first.');
   }
 }

@@ -67,7 +67,7 @@ export class GitCapabilities {
     });
     const version = parseGitVersion(result.stdout);
     if (result.code !== 0 || !version) throw new WorkflowError(`Could not determine the Git version (${git.binary} --version).`);
-    if (!versionAtLeast(version, MIN_GIT_VERSION)) throw new UnsupportedGitError('git-workflow', MIN_GIT_VERSION.join('.'));
+    if (!versionAtLeast(version, MIN_GIT_VERSION)) throw new UnsupportedGitError('Prism', MIN_GIT_VERSION.join('.'));
 
     const lfs = await git.run(['lfs', 'version']).catch(() => null);
     const gpgProgram = await configured(git, 'gpg.program', 'gpg');

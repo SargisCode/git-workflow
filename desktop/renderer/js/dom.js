@@ -36,13 +36,37 @@ export function replace(node, ...children) {
   return node;
 }
 
-export function button(label, { kind = '', iconName, onClick, title, disabled, small } = {}) {
-  return h(
+export function whileBusy(node, result) {
+  if (typeof result?.then !== 'function') return result;
+  const timer = setTimeout(() => {
+    node.classList.add('busy');
+    node.setAttribute('aria-busy', 'true');
+  }, 120);
+  const done = () => {
+    clearTimeout(timer);
+    node.classList.remove('busy');
+    node.removeAttribute('aria-busy');
+  };
+  result.then(done, done);
+  return result;
+}
+
+export function button(label, { kind = '', iconName, onClick, title, disabled, small, busy = false } = {}) {
+  const node = h(
     'button',
-    { type: 'button', class: ['btn', kind, small ? 'small' : ''].filter(Boolean).join(' '), title, disabled, onClick },
+    { type: 'button', class: ['btn', kind, small ? 'small' : '', label || !iconName ? '' : 'icon'].filter(Boolean).join(' '), title, 'aria-label': label || !iconName ? null : title, disabled, onClick: busy ? (event) => whileBusy(node, onClick(event)) : onClick },
     iconName ? icon(iconName) : null,
     label,
   );
+  return node;
+}
+
+export function statusMark(tone, iconName, label, { moving = false, title = null } = {}) {
+  return h('span', { class: `status ${tone}${moving ? ' moving' : ''}`, title }, icon(iconName), label);
+}
+
+export function monogram(name, color, text, extra = '') {
+  return h('span', { class: `monogram ${extra}`, style: `--tile:${color}`, 'aria-hidden': 'true' }, text);
 }
 
 export function splitPath(file) {

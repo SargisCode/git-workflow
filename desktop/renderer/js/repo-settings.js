@@ -223,7 +223,7 @@ export class RepoSettings {
           replace(
             status,
             h('div', { class: 'repo-file-preview' }, h('strong', {}, `${plural(preview.ignoredTotal, 'untracked file or folder', 'untracked files and folders')} ignored`), preview.ignored.length ? h('ul', {}, preview.ignored.map((entry) => h('li', { class: 'mono' }, entry))) : null),
-            preview.trackedTotal ? h('div', { class: 'repo-file-preview' }, h('strong', {}, `${plural(preview.trackedTotal, 'tracked file matches', 'tracked files match')} — they stay tracked`), h('div', { class: 'field-note' }, 'Ignore rules do not apply to files Git already tracks. git-workflow never untracks them for you.'), h('ul', {}, preview.tracked.map((entry) => h('li', { class: 'mono' }, entry)))) : null,
+            preview.trackedTotal ? h('div', { class: 'repo-file-preview' }, h('strong', {}, `${plural(preview.trackedTotal, 'tracked file matches', 'tracked files match')} — they stay tracked`), h('div', { class: 'field-note' }, 'Ignore rules do not apply to files Git already tracks. Prism never untracks them for you.'), h('ul', {}, preview.tracked.map((entry) => h('li', { class: 'mono' }, entry)))) : null,
           );
         } catch (error) {
           replace(status, h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, error.message)));

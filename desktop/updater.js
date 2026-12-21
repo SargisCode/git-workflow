@@ -14,6 +14,7 @@ export class Updater {
   #send;
   #focus;
   #busyReason;
+  #onQuit;
   #onChange;
   #notified = null;
   #notification = null;
@@ -21,13 +22,14 @@ export class Updater {
   #interval = null;
   #reminder = null;
 
-  constructor({ fetch, dataDir, send, focus, busyReason, onChange = () => {} }) {
+  constructor({ fetch, dataDir, send, focus, busyReason, onQuit = () => {}, onChange = () => {} }) {
     const arch = app.runningUnderARM64Translation ? 'arm64' : process.arch;
     const kind = installKind({ platform: process.platform, arch, appImage: process.env.APPIMAGE ?? null, packaged: app.isPackaged });
     this.#service = new UpdateService({ fetch, version: app.getVersion(), kind, dir: dataDir });
     this.#send = send;
     this.#focus = focus;
     this.#busyReason = busyReason;
+    this.#onQuit = onQuit;
     this.#onChange = onChange;
     rmSync(this.#service.downloads, { recursive: true, force: true });
   }
@@ -79,7 +81,7 @@ export class Updater {
     this.#send('update-available');
     if (!Notification.isSupported()) return;
     this.#notification = new Notification({
-      title: `git-workflow ${latest.version} is available`,
+      title: `Prism ${latest.version} is available`,
       body: status.installable ? 'Click to update.' : 'Click to see what is new.',
     });
     this.#notification.on('click', () => {
@@ -113,7 +115,7 @@ export class Updater {
 
   async #install() {
     const reason = this.#busyReason();
-    if (reason) throw new UsageError(reason, { hint: 'Wait until it finishes, then update.' });
+    if (reason) throw new UsageError(reason, { hint: 'Wait until it finishes or stop it, then update.' });
     const version = this.#service.latest?.version;
     try {
       return await this.#attempt();
@@ -134,7 +136,7 @@ export class Updater {
     if (!version || !Notification.isSupported()) return;
     const reason = String(error?.message ?? error).split('\n')[0].slice(0, 120);
     this.#notification = new Notification({
-      title: `Updating to git-workflow ${version} didn't finish`,
+      title: `Updating to Prism ${version} didn't finish`,
       body: `${reason} Click to try again.`,
     });
     this.#notification.on('click', () => {
@@ -148,6 +150,8 @@ export class Updater {
     const service = this.#service;
     const version = service.latest?.version;
     const file = await service.download();
+    const reason = this.#busyReason();
+    if (reason) throw new UsageError(reason, { hint: 'Stop it, then update again.' });
     service.phase = 'installing';
     try {
       if (service.kind === 'mac-arm64' || service.kind === 'mac-x64') {
@@ -164,7 +168,10 @@ export class Updater {
       }
       if (service.kind === 'windows') {
         startWindowsInstaller({ installer: file });
-        setTimeout(() => app.quit(), 600);
+        setTimeout(() => {
+          this.#onQuit();
+          app.quit();
+        }, 600);
         return { restarting: true, version };
       }
       if (service.kind === 'deb') {
@@ -182,6 +189,7 @@ export class Updater {
 
   #restart(options) {
     setTimeout(() => {
+      this.#onQuit();
       app.relaunch(options);
       app.quit();
     }, 600);

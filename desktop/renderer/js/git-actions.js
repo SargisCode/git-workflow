@@ -1,6 +1,6 @@
 import { call } from './api.js';
 import { h, icon, replace } from './dom.js';
-import { plural, timeAgo } from './format.js';
+import { plural } from './format.js';
 import { confirmWithPreview, impactBody } from './impact.js';
 import { confirm, dialog, showError, toast } from './ui.js';
 
@@ -262,126 +262,7 @@ export class GitActions {
     if (created && request.push) await this.#app.act(() => call('pushTag', { name: request.name, remote: remotes.includes('origin') ? 'origin' : remotes[0] }), 'Pushed.');
   }
 
-  async tagsDialog() {
-    const body = h('div', { class: 'tag-list' });
-    let data;
-    const load = async () => {
-      try {
-        data = await call('tags');
-      } catch (error) {
-        replace(body, h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, error.message)));
-        return;
-      }
-      const remote = data.remotes.includes('origin') ? 'origin' : data.remotes[0] ?? null;
-      replace(
-        body,
-        data.tags.length
-          ? data.tags.map((tag) =>
-              h(
-                'div',
-                { class: 'tag-row' },
-                icon('tag'),
-                h(
-                  'div',
-                  { class: 'list-main' },
-                  h('div', { class: 'list-title' }, h('span', { class: 'branch-name' }, tag.name), tag.annotated ? null : h('span', { class: 'tag', title: 'A plain name without a message' }, 'lightweight')),
-                  h('div', { class: 'list-meta' }, h('span', { class: 'sha' }, tag.sha), h('span', {}, tag.message || tag.subject), tag.date ? h('span', {}, timeAgo(tag.date)) : null),
-                ),
-                remote
-                  ? h('button', { type: 'button', class: 'btn small', title: `Push ${tag.name} to ${remote}`, onClick: async () => (await this.#app.act(() => call('pushTag', { name: tag.name, remote }), 'Pushed.')) && load() }, 'Push')
-                  : null,
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'btn small ghost danger',
-                    title: `Delete ${tag.name}`,
-                    onClick: async () => {
-                      const choice = await dialog({
-                        title: `Delete tag “${tag.name}”?`,
-                        description: remote ? `Delete it only here, or here and on ${remote}.` : 'The tag is removed from this repository.',
-                        actions: [{ label: 'Cancel', value: () => null }, remote ? { label: `Here and on ${remote}`, kind: 'danger', value: () => 'both' } : null, { label: 'Delete here', primary: true, kind: 'danger filled', value: () => 'local' }].filter(Boolean),
-                      });
-                      if (!choice) return;
-                      if (choice === 'both') await this.#app.act(() => call('deleteRemoteTag', { name: tag.name, remote }), 'Deleted on the remote.');
-                      await this.#app.act(() => call('deleteTag', { name: tag.name }), 'Deleted.');
-                      load();
-                    },
-                  },
-                  icon('trash'),
-                ),
-              ),
-            )
-          : h('div', { class: 'empty-state small' }, icon('tag'), h('strong', {}, 'No tags yet'), 'Tags name a commit for good, usually a release such as v1.0.0.'),
-      );
-    };
-    await load();
-    await dialog({
-      title: 'Tags',
-      body,
-      wide: true,
-      initialFocus: null,
-      actions: [
-        { label: 'Push all tags', value: async () => (data?.remotes.length ? (await this.#app.act(() => call('pushTag', { remote: data.remotes.includes('origin') ? 'origin' : data.remotes[0] }), 'Pushed.'), undefined) : undefined), disabled: () => !data?.remotes.length || !data?.tags.length },
-        { label: 'New tag…', value: async () => (await this.createTag(), load(), undefined) },
-        { label: 'Close', primary: true, value: () => true },
-      ],
-    });
-  }
-
-  async remotesDialog() {
-    const body = h('div', { class: 'tag-list' });
-    const load = async () => {
-      let remotes;
-      try {
-        remotes = await call('remotes');
-      } catch (error) {
-        replace(body, h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, error.message)));
-        return;
-      }
-      replace(
-        body,
-        remotes.length
-          ? remotes.map((remote) =>
-              h(
-                'div',
-                { class: 'tag-row' },
-                icon('fetch'),
-                h('div', { class: 'list-main' }, h('div', { class: 'list-title' }, remote.name), h('div', { class: 'list-meta selectable' }, h('span', { class: 'mono' }, remote.fetchUrl ?? '—'), remote.pushUrl ? h('span', { class: 'mono' }, `push: ${remote.pushUrl}`) : null)),
-                h('button', { type: 'button', class: 'btn small ghost', title: 'Change the address', onClick: async () => (await this.#remoteForm({ name: remote.name, url: remote.fetchUrl ?? '' })) && load() }, icon('edit')),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'btn small ghost danger',
-                    title: `Remove ${remote.name}`,
-                    onClick: async () => {
-                      const ok = await confirm({ title: `Remove remote “${remote.name}”?`, description: 'Only the connection is removed from this repository, together with its remote branches here. Nothing on the server changes.', confirmLabel: 'Remove', danger: true });
-                      if (ok && (await this.#app.act(() => call('removeRemote', { name: remote.name }), 'Removed.'))) load();
-                    },
-                  },
-                  icon('trash'),
-                ),
-              ),
-            )
-          : h('div', { class: 'empty-state small' }, icon('fetch'), h('strong', {}, 'No remotes'), 'Add the address of the server copy, for example on GitHub, to push and pull.'),
-      );
-    };
-    await load();
-    await dialog({
-      title: 'Remotes',
-      description: 'The servers this repository pushes to and pulls from.',
-      body,
-      wide: true,
-      initialFocus: null,
-      actions: [
-        { label: 'Add remote…', value: async () => ((await this.#remoteForm()) && load(), undefined) },
-        { label: 'Close', primary: true, value: () => true },
-      ],
-    });
-  }
-
-  async #remoteForm(existing = null) {
+  async remoteForm(existing = null) {
     const name = h('input', { type: 'text', value: existing?.name ?? (this.#app.state?.repository.upstream ? '' : 'origin'), spellcheck: 'false', autocomplete: 'off' });
     const url = h('input', { type: 'text', value: existing?.url ?? '', placeholder: 'git@github.com:owner/repo.git or https://…', spellcheck: 'false', autocomplete: 'off' });
     const request = await dialog({

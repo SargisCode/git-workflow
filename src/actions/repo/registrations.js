@@ -79,7 +79,7 @@ export class Registrations {
     const moved = this.orphaned()
       .map((entry) => `\n  → Moved from ${entry.paths[0]}? Register it from "${entry.name}" to keep its settings and staged changes.`)
       .join('');
-    return new WorkflowError(`This repository is not registered with git-workflow: ${dir}`, {
+    return new WorkflowError(`This repository is not registered with Prism: ${dir}`, {
       exitCode: ExitCode.USAGE,
       hint: `Register it (the configuration is stored in ${home.display(home.repositoriesDir)}, never in the repository).${moved}`,
     });

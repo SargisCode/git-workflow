@@ -27,7 +27,7 @@ export class UnregisterSubcommand extends RepoSubcommand {
     if (!accepted) throw new UserCancelledError('Nothing was removed.');
     rmSync(located.file);
     logger.success(`Unregistered ${nameOf(located.file)}; removed ${this.display(located.file)}.`);
-    logger.hint('Only the git-workflow configuration was removed; the repository and its Git files were not changed.');
+    logger.hint('Only the Prism configuration was removed; the repository and its Git files were not changed.');
     return ExitCode.OK;
   }
 }

@@ -89,7 +89,7 @@ export class Automation {
                 'div',
                 { class: 'tool-row' },
                 h('div', { class: 'list-main' }, h('span', { class: 'list-title' }, command.name), h('span', { class: 'list-meta' }, command.shell ? h('span', { class: 'tag red', title: config.shellWarning }, 'shell') : h('span', { class: 'tag' }, 'no shell'), h('span', { class: 'mono' }, command.display), command.directory ? h('span', { class: 'muted' }, `in ${command.directory}`) : null)),
-                h('div', { class: 'tool-actions' }, button('Run', { small: true, iconName: 'sparkle', onClick: () => this.runCommand(command) }), button('Edit…', { small: true, kind: 'ghost', onClick: () => this.#editCommand(config, command).then((saved) => saved && reload()) }), button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: 'Delete', onClick: () => this.#remove('command', command).then((removed) => removed && reload()) })),
+                h('div', { class: 'tool-actions' }, button('Run', { small: true, iconName: 'play', onClick: () => this.runCommand(command) }), button('Edit…', { small: true, kind: 'ghost', onClick: () => this.#editCommand(config, command).then((saved) => saved && reload()) }), button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: 'Delete', onClick: () => this.#remove('command', command).then((removed) => removed && reload()) })),
               ),
             )
           : h('div', { class: 'field-note' }, icon('info'), 'No commands yet. A command is a program with its arguments, for example: npm test, or ./scripts/lint.sh.'),
@@ -152,7 +152,7 @@ export class Automation {
       : `no added line contains “${check.text}”`;
     return [
       h('div', { class: 'config-toolbar' }, button('New check…', { small: true, iconName: 'plus', onClick: () => this.#editCheck(config).then((saved) => saved && reload()) }), button('Run pre-commit checks', { small: true, kind: 'ghost', onClick: () => this.gate('pre-commit', { always: true }) }), button('Run pre-push checks', { small: true, kind: 'ghost', onClick: () => this.gate('pre-push', { always: true }) })),
-      h('div', { class: 'field-note' }, icon('info'), 'Checks run in git-workflow before you commit or push from it. Blocking checks stop the commit or push; others only warn. Git hooks still run as usual.'),
+      h('div', { class: 'field-note' }, icon('info'), 'Checks run in Prism before you commit or push from it. Blocking checks stop the commit or push; others only warn. Git hooks still run as usual.'),
       h(
         'div',
         { class: 'tool-list' },
@@ -238,7 +238,7 @@ export class Automation {
                 'div',
                 { class: 'tool-row' },
                 h('div', { class: 'list-main' }, h('span', { class: 'list-title' }, flow.name), h('span', { class: 'list-meta' }, flow.steps.map((step, index) => h('span', { class: 'tag' }, `${index + 1}. ${this.#stepLabel(step, config)}`)), flow.continueOnFailure ? h('span', { class: 'muted' }, 'continues after failures') : null)),
-                h('div', { class: 'tool-actions' }, button('Run', { small: true, iconName: 'sparkle', onClick: () => this.runWorkflow(flow, config) }), button('Edit…', { small: true, kind: 'ghost', onClick: () => this.#editWorkflow(config, flow).then((saved) => saved && reload()) }), button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: 'Delete', onClick: () => this.#remove('workflow', flow).then((removed) => removed && reload()) })),
+                h('div', { class: 'tool-actions' }, button('Run', { small: true, iconName: 'play', onClick: () => this.runWorkflow(flow, config) }), button('Edit…', { small: true, kind: 'ghost', onClick: () => this.#editWorkflow(config, flow).then((saved) => saved && reload()) }), button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: 'Delete', onClick: () => this.#remove('workflow', flow).then((removed) => removed && reload()) })),
               ),
             )
           : h('div', { class: 'field-note' }, 'No workflows yet. A workflow runs steps in order, for example: run the tests, run the pre-push checks, then push.'),

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -13,8 +13,11 @@ import { initRepository } from '../src/app/init.js';
 import { classifyError } from '../src/engine/classify.js';
 import { AuthController } from './auth.js';
 import { configureGraphics, prepareEnvironment } from './environment.js';
+import { QuitGuard } from './quit.js';
 import { DesktopSession } from './session.js';
 import { Updater } from './updater.js';
+import { vendorFile } from './vendor.js';
+import { WorkspaceBridge } from './workspace.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER = path.join(HERE, 'renderer');
@@ -28,9 +31,13 @@ const OPEN = process.argv.find((arg) => arg.startsWith('--repo='))?.slice('--rep
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
 
 app.setName('git-workflow');
+app.setAboutPanelOptions({ applicationName: 'Prism', applicationVersion: app.getVersion() });
 configureGraphics(app);
+const DATA_DIR = app.isPackaged ? null : (process.argv.find((arg) => arg.startsWith('--data-dir='))?.slice('--data-dir='.length) ?? null);
+if (DATA_DIR) app.setPath('userData', path.resolve(DATA_DIR));
 if (SMOKE) app.setPath('userData', mkdtempSync(path.join(os.tmpdir(), 'git-workflow-smoke-')));
 prepareEnvironment(process.env);
+const WORKSPACE_ENV = { ...process.env };
 
 let window = null;
 let desktop = null;
@@ -38,6 +45,8 @@ let auth = null;
 let cloner = null;
 let updater = null;
 let appearance = null;
+let workspace = null;
+let quitGuard = null;
 
 function windowStateFile() {
   return path.join(app.getPath('userData'), 'window.json');
@@ -60,6 +69,8 @@ function saveWindowState() {
 function serveRenderer(request) {
   const url = new URL(request.url);
   if (url.host !== 'git-workflow') return new Response('Not found', { status: 404 });
+  const vendored = vendorFile(url.pathname);
+  if (vendored) return net.fetch(pathToFileURL(vendored).toString());
   const relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
   const file = path.normalize(path.join(RENDERER, relative));
   if (!file.startsWith(`${RENDERER}${path.sep}`)) return new Response('Not found', { status: 404 });
@@ -167,6 +178,7 @@ const APP_METHODS = {
   },
   'engine.capabilities': (args) => desktop.capabilities({ refresh: args?.refresh === true }),
   'clipboard.writeText': (args) => copyText(args?.text),
+  'clipboard.readText': () => clipboard.readText().slice(0, CLIPBOARD_LIMIT),
 };
 
 const CLIPBOARD_LIMIT = 1024 * 1024;
@@ -177,7 +189,7 @@ function copyText(text) {
   return true;
 }
 
-const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'groups.plan', 'groups.commits', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities', 'clipboard.writeText']);
+const SHARED_APP_METHODS = new Set(['session.summary', 'home.overview', 'groups.list', 'groups.overview', 'groups.plan', 'groups.commits', 'repositories.usage', 'repositories.reveal', 'groups.reveal', 'shell.reveal', 'engine.capabilities', 'clipboard.writeText', 'clipboard.readText']);
 
 const OPERATION_METHODS = {
   'operations.active': () => desktop.operations.active({ repository: desktop.repository?.root ?? null }),
@@ -394,7 +406,7 @@ function serializedAuth(task) {
 function dispatch(method, args) {
   if (Object.hasOwn(PUBLIC_METHODS, method)) return serializedAuth(() => PUBLIC_METHODS[method](args));
   if (!auth.unlocked) {
-    const error = new Error('git-workflow is locked. Sign in first.');
+    const error = new Error('Prism is locked. Sign in first.');
     error.name = 'AuthError';
     throw error;
   }
@@ -413,6 +425,7 @@ function updateBlocker() {
   const running = desktop?.operations.active().filter((operation) => operation.kind !== 'read') ?? [];
   if (running.length) return `${running[0].label ?? 'An operation'} is still running.`;
   if (cloner?.status.running) return 'A clone is still running.';
+  if (workspace?.quitQuestion()) return 'Processes, terminals or tasks that would be stopped are still running.';
   return null;
 }
 
@@ -440,11 +453,22 @@ function forwardOperations() {
   desktop.operations.on('finish', forward('finish'));
 }
 
+function isTrustedSender(event) {
+  return event.sender === window?.webContents && Boolean(event.senderFrame?.url?.startsWith(`${ORIGIN}/`));
+}
+
 function registerIpc() {
+  ipcMain.on('git-workflow:terminal-focus', (event, focused) => {
+    if (process.platform === 'darwin' || !isTrustedSender(event)) return;
+    event.sender.setIgnoreMenuShortcuts(focused === true);
+  });
+  ipcMain.handle('git-workflow:workspace', (event, request) => {
+    if (!isTrustedSender(event)) return { ok: false, error: { message: 'Refused: unexpected sender.' } };
+    if (!auth.unlocked) return { ok: false, error: { message: 'Prism is locked. Sign in first.', code: 'auth' } };
+    return workspace.handle(request);
+  });
   ipcMain.handle('git-workflow:invoke', async (event, method, args) => {
-    if (event.sender !== window?.webContents || !event.senderFrame?.url?.startsWith(`${ORIGIN}/`)) {
-      return { ok: false, error: { message: 'Refused: unexpected sender.' } };
-    }
+    if (!isTrustedSender(event)) return { ok: false, error: { message: 'Refused: unexpected sender.' } };
     if (typeof method !== 'string') return { ok: false, error: { message: 'Refused: unknown action.' } };
     try {
       return { ok: true, value: await dispatch(method, args) };
@@ -458,10 +482,27 @@ function send(command) {
   if (window && !window.isDestroyed()) window.webContents.send('git-workflow:command', command);
 }
 
+function appMenu() {
+  return {
+    label: 'Prism',
+    submenu: [
+      { role: 'about', label: 'About Prism' },
+      { type: 'separator' },
+      { role: 'services' },
+      { type: 'separator' },
+      { role: 'hide', label: 'Hide Prism' },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit', label: 'Quit Prism' },
+    ],
+  };
+}
+
 function buildMenu() {
   const mac = process.platform === 'darwin';
   const template = [
-    ...(mac ? [{ role: 'appMenu' }] : []),
+    ...(mac ? [appMenu()] : []),
     {
       label: 'File',
       submenu: [
@@ -472,17 +513,42 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Reveal in Finder', accelerator: 'CmdOrCtrl+Shift+R', click: () => send('reveal') },
         { type: 'separator' },
-        { label: 'Account Settings…', accelerator: 'CmdOrCtrl+,', click: () => send('account') },
+        { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => send('settings') },
+        { label: 'Account Settings…', click: () => send('account') },
         { label: 'Lock', accelerator: 'CmdOrCtrl+L', click: () => auth?.lock('manual') },
-        ...(mac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
+        ...(mac ? [] : [{ type: 'separator' }, { role: 'quit', label: process.platform === 'win32' ? 'Exit' : 'Quit' }]),
       ],
     },
     { role: 'editMenu' },
     {
+      label: 'Workspace',
+      submenu: [
+        { label: 'Search…', accelerator: 'CmdOrCtrl+K', click: () => send('quick-open') },
+        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: () => send('home') },
+        { type: 'separator' },
+        ...[
+          ['overview', 'Home'],
+          ['projects', 'Projects'],
+          ['runs', 'Run Manager'],
+          ['terminal', 'Terminal'],
+          ['docker', 'Docker'],
+          ['environments', 'Environments'],
+          ['monitoring', 'Monitoring'],
+          ['logs', 'Logs'],
+        ].map(([view, label], index) => ({ label, accelerator: `CmdOrCtrl+Alt+${index + 1}`, click: () => send(`view:${view}`) })),
+        { type: 'separator' },
+        { label: 'Register Project…', click: () => send('register-project') },
+        { label: 'New Terminal', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('new-terminal') },
+        { label: 'Stop All Processes…', click: () => send('stop-all') },
+      ],
+    },
+    {
       label: 'View',
       submenu: [
-        { label: 'Home', accelerator: 'CmdOrCtrl+0', click: () => send('home') },
-        { label: 'Search Repositories and Groups…', accelerator: 'CmdOrCtrl+F', click: () => send('search-repositories') },
+        { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+B', click: () => send('toggle-sidebar') },
+        { type: 'separator' },
+        { label: 'Git Repositories', accelerator: 'CmdOrCtrl+0', click: () => send('repositories') },
+        { label: 'Find on This Page…', accelerator: 'CmdOrCtrl+F', click: () => send('find') },
         { label: 'Changes', accelerator: 'CmdOrCtrl+1', click: () => send('view:changes') },
         { label: 'History', accelerator: 'CmdOrCtrl+2', click: () => send('view:history') },
         { label: 'Branches', accelerator: 'CmdOrCtrl+3', click: () => send('view:branches') },
@@ -524,10 +590,10 @@ function buildMenu() {
         { label: 'Undo Last Commit…', click: () => send('undo-commit') },
         { label: 'Force Push…', click: () => send('force-push') },
         { type: 'separator' },
-        { label: 'Tags…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tags') },
+        { label: 'Tags', click: () => send('tags') },
         { label: 'New Tag…', click: () => send('new-tag') },
         { label: 'Prepare Release…', click: () => send('prepare-release') },
-        { label: 'Remotes…', click: () => send('remotes') },
+        { label: 'Remotes', click: () => send('remotes') },
         { label: 'Commit Signing…', click: () => send('signing') },
         { type: 'separator' },
         { label: 'Git Settings…', click: () => send('git-config') },
@@ -550,7 +616,7 @@ function buildMenu() {
         { label: 'Bisect…', click: () => send('bisect') },
         { label: 'Compare…', click: () => send('compare') },
         { type: 'separator' },
-        { label: 'Remove from git-workflow…', click: () => send('remove-repository') },
+        { label: 'Remove from Prism…', click: () => send('remove-repository') },
       ],
     },
     {
@@ -579,7 +645,7 @@ function buildMenu() {
           },
         },
         { type: 'separator' },
-        { label: 'git-workflow Releases', click: () => shell.openExternal('https://github.com/Smart-Git-Workflow/git-workflow-releases/releases') },
+        { label: 'Prism Releases', click: () => shell.openExternal('https://github.com/Smart-Git-Workflow/git-workflow-releases/releases') },
       ],
     },
   ];
@@ -607,7 +673,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 620,
     show: false,
-    title: 'git-workflow',
+    title: 'Prism',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 20, y: 20 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c10' : '#e9ebf0',
@@ -618,14 +684,15 @@ function createWindow() {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
-      backgroundThrottling: !SMOKE,
+      backgroundThrottling: !SMOKE && !DATA_DIR,
       devTools: DEV,
     },
   });
   lockDown(window.webContents);
   const showWindow = () => {
     if (SMOKE || !window || window.isDestroyed() || window.isVisible()) return;
-    window.show();
+    if (DATA_DIR) window.showInactive();
+    else window.show();
     if (state.maximized) window.maximize();
   };
   window.once('ready-to-show', showWindow);
@@ -638,6 +705,51 @@ function createWindow() {
     window = null;
   });
   window.loadURL(`${ORIGIN}/index.html`);
+}
+
+async function smokeWorkspace({ wait, shot, errors }) {
+  const { router } = workspace.workspace ?? {};
+  if (!router) return errors.push('the developer workspace did not start');
+  const check = (name, ok) => {
+    console.log(`smoke: workspace ${name} -> ${ok ? 'ok' : 'FAILED'}`);
+    if (!ok) errors.push(`workspace: ${name}`);
+  };
+  const waitFor = async (probe) => {
+    for (let count = 0; count < 100; count += 1) {
+      if (await probe()) return true;
+      await wait(100);
+    }
+    return false;
+  };
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'git-workflow-smoke-project-'));
+  writeFileSync(path.join(dir, 'package.json'), '{"name":"smoke-project"}');
+  const project = await router.invoke('projects.register', { path: dir });
+  const [executable, args] = process.platform === 'win32' ? ['ping.exe', ['-n', '60', '127.0.0.1']] : ['/bin/sleep', ['60']];
+  const configuration = await router.invoke('configurations.create', { projectId: project.id, configuration: { name: 'smoke service', type: 'service', executable, arguments: args } });
+  const started = await router.invoke('executions.start', { configurationId: configuration.id });
+  const stateNow = async () => (await router.invoke('executions.get', { id: started.id })).state;
+  check('process', await waitFor(async () => (await stateNow()) === 'running'));
+  send('view:runs');
+  await wait(900);
+  await shot('workspace-runs');
+  await router.invoke('executions.stop', { id: started.id });
+  check('stop', await waitFor(async () => (await stateNow()) === 'stopped'));
+  send('new-terminal');
+  const screen = () => window.webContents.executeJavaScript("document.querySelector('.xterm-rows')?.innerText ?? ''");
+  check('terminal', await waitFor(async () => (await screen()).trim().length > 0));
+  const [terminal] = await router.invoke('terminals.list', {});
+  if (terminal) await router.invoke('terminals.write', { id: terminal.id, data: 'echo smoke-$((40+2))\r' });
+  if (process.platform !== 'win32') check('terminal output', await waitFor(async () => (await screen()).includes('smoke-42')));
+  await shot('workspace-terminal');
+  if (terminal) await router.invoke('terminals.close', { id: terminal.id });
+  for (const view of ['overview', 'projects', 'docker', 'environments', 'monitoring', 'logs', 'settings']) {
+    send(`view:${view}`);
+    await wait(700);
+    check(`view ${view}`, await window.webContents.executeJavaScript(`Boolean(document.querySelector('.ws-${view}')?.childElementCount)`));
+    await shot(`workspace-${view}`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+  return undefined;
 }
 
 async function runSmoke() {
@@ -821,9 +933,8 @@ async function runSmoke() {
     await wait(1000);
     send('tags');
     await wait(1200);
-    await shot('tags-dialog');
-    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
-    await wait(300);
+    await shot('tags-page');
+    console.log(`smoke: tags page -> ${(await js("Boolean(document.querySelector('.tags-page .page-head'))")) ? 'ok' : 'FAILED'}`);
     send('new-tag');
     await wait(800);
     await js("(() => { const input = document.querySelector('.dialog input[placeholder=\"v1.2.0\"]'); input.value = 'v9.9.9-smoke'; input.dispatchEvent(new Event('input', { bubbles: true })); const push = [...document.querySelectorAll('.dialog input[type=checkbox]')][0]; if (push) push.checked = false; })()");
@@ -834,9 +945,8 @@ async function runSmoke() {
     if (tagged) await repo.tags.delete('v9.9.9-smoke');
     send('remotes');
     await wait(1200);
-    await shot('remotes-dialog');
-    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
-    await wait(300);
+    await shot('remotes-page');
+    console.log(`smoke: remotes page -> ${(await js("Boolean(document.querySelector('.remotes-page .page-head'))")) ? 'ok' : 'FAILED'}`);
     send('reflog');
     await wait(1500);
     await shot('reflog-dialog');
@@ -1021,6 +1131,7 @@ async function runSmoke() {
   await shot('remove');
   await window.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
   await wait(300);
+  await smokeWorkspace({ wait, shot, errors });
   send('account');
   await wait(800);
   await shot('account');
@@ -1034,7 +1145,13 @@ async function runSmoke() {
   app.exit(errors.length ? 1 : 0);
 }
 
-app.whenReady().then(async () => {
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) {
+  process.stdout.write('Prism is already open.\n');
+  app.exit(0);
+}
+
+if (isFirstInstance) void app.whenReady().then(async () => {
   appearance = new Appearance({ dir: app.getPath('userData'), theme: nativeTheme });
   appearance.apply(THEME);
   appearance.onChange(() => {
@@ -1055,6 +1172,7 @@ app.whenReady().then(async () => {
     fetch: (url, init) => net.fetch(url, init),
     onLock: (reason) => {
       cloner?.cancel();
+      workspace?.lock();
       send(`locked:${reason}`);
     },
   });
@@ -1064,11 +1182,43 @@ app.whenReady().then(async () => {
     send,
     focus: focusWindow,
     busyReason: updateBlocker,
+    onQuit: () => quitGuard.skipQuestion(),
     onChange: () => buildMenu(),
   });
   UPDATE_METHODS = updater.methods();
+  workspace = new WorkspaceBridge({
+    dataDir: app.getPath('userData'),
+    env: WORKSPACE_ENV,
+    safeStorage,
+    dialog,
+    shell,
+    Notification,
+    downloads: () => app.getPath('downloads'),
+    getWindow: () => window,
+    isUnlocked: () => Boolean(auth?.unlocked),
+    gitOverview: (dir) => desktop.inspectFolder(dir),
+    focus: focusWindow,
+    send,
+  });
+  quitGuard = new QuitGuard({
+    workspace,
+    ask: askToQuit,
+    onStopping: () => send('quitting'),
+    onKeepOpen: focusWindow,
+    quit: () => app.quit(),
+    log: (text) => process.stderr.write(`${text}\n`),
+  });
+  const workspaceStarted = workspace.start();
+  powerMonitor.on('shutdown', () => quitGuard.systemShutdown());
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    process.on(signal, () => {
+      quitGuard.skipQuestion();
+      app.quit();
+    });
+  }
   const initial = SMOKE ?? OPEN;
   if (initial) await desktop.open(path.resolve(initial)).catch(() => null);
+  await workspaceStarted;
   registerIpc();
   forwardOperations();
   buildMenu();
@@ -1076,7 +1226,10 @@ app.whenReady().then(async () => {
   if (SMOKE) {
     window.setSize(1360, 860);
     window.showInactive();
-    runSmoke();
+    runSmoke().catch((error) => {
+      process.stdout.write(`smoke: FAILED ${error.stack}\n`);
+      app.exit(1);
+    });
   } else {
     updater.start();
     powerMonitor.on('resume', () => updater?.wake());
@@ -1088,7 +1241,27 @@ app.whenReady().then(async () => {
 
 app.on('web-contents-created', (_event, contents) => lockDown(contents));
 
-app.on('before-quit', () => {
+async function askToQuit(detail, signal) {
+  const options = { type: 'question', message: 'Quit Prism?', detail, buttons: ['Quit', 'Cancel'], defaultId: 0, cancelId: 1, signal };
+  const { response } = await (window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+  return response === 0;
+}
+
+app.on('second-instance', (_event, argv, directory) => {
+  if (!window) return;
+  focusWindow();
+  const requested = argv.find((arg) => arg.startsWith('--repo='))?.slice('--repo='.length);
+  if (!requested) return;
+  const target = path.resolve(directory, requested);
+  if (auth?.unlocked) send(`open-path:${target}`);
+  else void desktop.open(target).catch((error) => process.stderr.write(`${error.message}\n`));
+});
+
+app.on('before-quit', (event) => {
+  if (quitGuard && !quitGuard.allows()) {
+    event.preventDefault();
+    return;
+  }
   updater?.stop();
   cloner?.cancel();
   desktop?.operations.cancelAll();

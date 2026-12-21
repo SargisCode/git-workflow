@@ -1,19 +1,14 @@
-import { h, icon, replace } from '../dom.js';
+import { button, h, icon, replace, statusMark } from '../dom.js';
 import { plural } from '../format.js';
 import { STATES, repoCard } from '../repo-card.js';
+import { groupTarget } from '../group-drop.js';
 import { groupNameMatches, searchGroups, searchRepositories } from '../repo-search.js';
+import { pageBar, pageHead } from '../workspace/view.js';
 
 const SEGMENTS = ['attention', 'error', 'missing', 'sync', 'changes', 'clean'];
 
-function greeting(date = new Date()) {
-  const hour = date.getHours();
-  if (hour < 5) return 'Good evening';
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
 export class HomeView {
+  headed = true;
   #app;
   #data = null;
   #token = 0;
@@ -26,7 +21,7 @@ export class HomeView {
   }
 
   title() {
-    return 'Home';
+    return 'Git';
   }
 
   invalidate() {
@@ -42,9 +37,9 @@ export class HomeView {
     if (!this.#data) replace(root, h('div', { class: 'empty-state' }, icon('refresh'), h('strong', {}, 'Reading your repositories…')));
     const token = ++this.#token;
     try {
-      const data = await this.#app.call('home.overview');
+      const [data] = await Promise.all([this.#app.call('home.overview'), this.#app.gitStates.load(this.#app.store.data.projects)]);
       if (token !== this.#token) return;
-      this.#data = data;
+      this.#data = this.#withProjects(data);
     } catch (error) {
       if (token !== this.#token) return;
       if (!this.#data) replace(root, h('div', { class: 'empty-state' }, icon('alert'), h('strong', {}, 'Could not read your repositories'), error.message));
@@ -53,52 +48,31 @@ export class HomeView {
     this.#draw(root);
   }
 
+  #withProjects(data) {
+    const known = new Map((data.repositories ?? []).map((item) => [item.path, item]));
+    const projects = this.#app.store.data.projects.flatMap((project) => {
+      const git = this.#app.gitStates.get(project);
+      return git ? [{ ...(known.get(git.path) ?? git), listed: known.has(git.path) }] : [];
+    });
+    const shown = new Set(projects.map((item) => item.path));
+    const repositories = [...(data.repositories ?? []), ...projects.filter((item) => !item.listed)];
+    return { ...data, projects, repositories, recent: data.recent.filter((item) => !shown.has(item.path)) };
+  }
+
   #draw(root) {
     const data = this.#data;
     const app = this.#app;
-    const name = app.account?.username;
-    const nothing = !data.totals.repositories && !data.groups.length;
-    const today = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
-    const summaryLine = [plural(data.totals.repositories, 'repository', 'repositories'), plural(data.totals.groups, 'group'), data.totals.attention ? `${data.totals.attention} need attention` : 'nothing needs attention'].join(' · ');
-    const stat = (label, value, tone) => h('div', { class: `hero-stat ${tone}` }, h('span', { class: 'stat-value' }, value), h('span', { class: 'stat-label' }, label));
-    const header = h(
-      'div',
-      { class: 'hero home-hero' },
-      h('div', { class: 'hero-text' }, h('span', { class: 'hero-eyebrow' }, today), h('h2', {}, name ? `${greeting()}, ${name}` : 'Welcome'), h('div', { class: 'sub' }, summaryLine)),
-      nothing
-        ? null
-        : h(
-            'div',
-            { class: 'hero-stats' },
-            stat('Repositories', data.totals.repositories, 'accent'),
-            stat('Groups', data.totals.groups, 'violet'),
-            stat('With changes', data.totals.changes, 'amber'),
-            stat('Need attention', data.totals.attention, data.totals.attention ? 'red' : 'green'),
-          ),
-    );
-    const action = (iconName, title, detail, onClick, primary = false) => h('button', { type: 'button', class: `quick-action${primary ? ' primary' : ''}`, onClick }, icon(iconName), h('span', { class: 'quick-text' }, h('strong', {}, title), h('span', { class: 'sub' }, detail)));
-    const actions = h(
-      'div',
-      { class: 'quick-actions' },
-      action('folder', 'Open repository', 'A folder on this computer', () => app.command('open'), true),
-      action('fetch', 'Clone', 'From GitHub or any URL', () => app.command('clone')),
-      action('plus', 'New repository', 'Start from an empty folder', () => app.command('init')),
-      action('apps', 'New group', 'Repositories of one app', () => app.newGroup()),
-    );
+    const nothing = !data.repositories.length && !data.groups.length;
+    const actions = [
+      button('Clone…', { iconName: 'fetch', title: 'Copy a repository from GitHub or any address', onClick: () => app.command('clone') }),
+      button('New repository…', { iconName: 'plus', title: 'Start a repository in an empty folder', onClick: () => app.command('init') }),
+      button('Open repository…', { kind: 'primary', iconName: 'folder', onClick: () => app.command('open') }),
+    ];
     if (nothing) {
-      replace(
-        root,
-        h(
-          'div',
-          { class: 'group-page' },
-          header,
-          actions,
-          h('div', { class: 'empty-state home-empty' }, icon('folder'), h('strong', {}, 'No repositories yet'), 'Open a folder that contains a Git repository, or create a group for the repositories of one application.'),
-        ),
-      );
+      replace(root, h('div', { class: 'group-page' }, pageHead('home', 'Your repositories and groups'), h('div', { class: 'empty-state home-empty' }, icon('repo'), h('strong', {}, 'No repositories yet'), 'Open a folder that contains a Git repository. Registered projects with a repository appear here by themselves.', h('div', { class: 'page-actions' }, actions, button('New group…', { iconName: 'apps', onClick: () => app.newGroup() })))));
       return;
     }
-    this.#input = h('input', { type: 'search', class: 'home-search-input', placeholder: 'Search repositories and groups', value: this.#query, 'aria-label': 'Search repositories and groups', spellcheck: 'false', autocomplete: 'off' });
+    this.#input = h('input', { type: 'search', class: 'home-search-input', placeholder: 'Search repositories', value: this.#query, 'aria-label': 'Search repositories', spellcheck: 'false', autocomplete: 'off' });
     this.#input.addEventListener('input', () => {
       this.#query = this.#input.value;
       this.#drawBody();
@@ -114,7 +88,7 @@ export class HomeView {
       }
     });
     this.#body = h('div', { class: 'home-body' });
-    replace(root, h('div', { class: 'group-page home-page' }, header, actions, h('label', { class: 'home-search' }, icon('search'), this.#input), this.#body));
+    replace(root, h('div', { class: 'group-page home-page' }, pageHead('home', 'Your repositories and groups', actions), pageBar(h('label', { class: 'search-input' }, icon('search'), this.#input)), this.#body));
     this.#drawBody();
   }
 
@@ -132,6 +106,7 @@ export class HomeView {
         'div',
         { class: 'home-sections' },
         data.attention.length ? this.#section('Needs attention', 'alert', data.attention.length, h('div', { class: 'repo-grid' }, data.attention.map((item) => this.#repoCard(item, { reasons: item.reasons })))) : null,
+        data.projects.length ? this.#section('Projects', 'folder', data.projects.length, h('div', { class: 'repo-grid' }, data.projects.map((item) => this.#repoCard(item)))) : null,
         this.#section(
           'Groups',
           'apps',
@@ -140,7 +115,7 @@ export class HomeView {
             'div',
             { class: 'home-groups' },
             data.groups.map((group) => this.#groupCard(group)),
-            h('button', { type: 'button', class: 'home-create', onClick: () => app.newGroup() }, icon('plus'), h('div', {}, h('strong', {}, data.groups.length ? 'New group' : 'Create a group'), h('div', { class: 'sub' }, 'Collect the repositories of one application to see them together.'))),
+            h('button', { type: 'button', class: 'home-create', onClick: () => app.newGroup() }, icon('plus'), h('div', {}, h('strong', {}, data.groups.length ? 'New group' : 'Create a group'), h('div', { class: 'sub' }, 'Collect the repositories of one application. Drag groups to reorder them.'))),
           ),
           data.groupsError ? h('div', { class: 'banner error' }, icon('alert'), h('span', { class: 'grow' }, data.groupsError.message)) : null,
         ),
@@ -165,7 +140,7 @@ export class HomeView {
     const groupsFirst = groups.length > 0 && groupNameMatches(groups[0], this.#query);
     const groupSection = groups.length ? this.#section('Groups', 'apps', groups.length, h('div', { class: 'home-groups' }, groups.map((group) => this.#groupCard(group)))) : null;
     if (!repositories.length && !groups.length) {
-      return h('div', { class: 'empty-state home-search-empty' }, icon('search'), h('strong', {}, `Nothing matches “${this.#query.trim()}”`), 'Search looks at the repositories and groups git-workflow knows about. To add another one, use Open repository.');
+      return h('div', { class: 'empty-state home-search-empty' }, icon('search'), h('strong', {}, `Nothing matches “${this.#query.trim()}”`), 'Search looks at the repositories and groups Prism knows about. To add another one, use Open repository.');
     }
     return h(
       'div',
@@ -185,8 +160,8 @@ export class HomeView {
       ...options,
       reveal: () => this.#app.call('repositories.reveal', { path: item.path }),
       move: item.missing ? null : { title: this.#app.groups.some((group) => group.repositories.includes(item.path)) ? 'Move to another group' : 'Add to a group', run: (anchor) => this.#app.groupMenu(anchor, item.path) },
-      remove: { title: 'Remove from git-workflow…', run: () => this.#app.removeRepository(item.path) },
-      missingNote: 'The folder no longer exists. Remove it from git-workflow, or restore the folder.',
+      remove: item.listed === false ? null : { title: 'Remove from Prism…', run: () => this.#app.removeRepository(item.path) },
+      missingNote: 'The folder no longer exists. Remove it from Prism, or restore the folder.',
     });
   }
 
@@ -200,7 +175,7 @@ export class HomeView {
     const issues = summary.attention + summary.error;
     const repositories = group.repositories ?? [];
     const shown = repositories.slice(0, 4);
-    return h(
+    const card = h(
       'div',
       { class: 'home-group', role: 'button', tabindex: '0', title: `Open the ${group.name} group`, onClick: () => this.#app.showGroup(group.name), onKeydown: (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), this.#app.showGroup(group.name)) },
       h(
@@ -208,7 +183,7 @@ export class HomeView {
         { class: 'home-group-head' },
         h('span', { class: 'group-mark small' }, icon('apps')),
         h('div', { class: 'repo-text' }, h('span', { class: 'repo-name' }, group.name), h('span', { class: 'sub' }, plural(summary.total, 'repository', 'repositories'))),
-        issues ? h('span', { class: 'state-pill red' }, h('span', { class: 'dot' }), `${issues} need attention`) : summary.total && summary.clean === summary.total ? h('span', { class: 'state-pill green' }, h('span', { class: 'dot' }), 'All clean') : null,
+        issues ? statusMark('red', 'alert', `${issues} need attention`) : summary.total && summary.clean === summary.total ? h('span', { class: 'state-pill green' }, h('span', { class: 'dot' }), 'All clean') : null,
       ),
       bar,
       shown.length
@@ -236,6 +211,6 @@ export class HomeView {
         summary.missing ? h('span', { class: 'tag' }, `${summary.missing} missing`) : null,
       ),
     );
+    return groupTarget(this.#app, card, group);
   }
-
 }

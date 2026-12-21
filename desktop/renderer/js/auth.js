@@ -1,12 +1,35 @@
 import { call } from './api.js';
 import { button, h, icon, replace } from './dom.js';
+import { moduleOf, moduleTile } from './modules.js';
+import { svg } from './workspace/widgets.js';
 
 const REASONS = {
-  idle: 'git-workflow locked itself after a period of inactivity.',
-  sleep: 'git-workflow locked itself when the computer went to sleep.',
-  screen: 'git-workflow locked itself when the screen was locked.',
-  manual: 'git-workflow is locked.',
+  idle: 'Prism locked itself after a period of inactivity.',
+  sleep: 'Prism locked itself when the computer went to sleep.',
+  screen: 'Prism locked itself when the screen was locked.',
+  manual: 'Prism is locked.',
 };
+
+const AREAS = [
+  ['projects', 'Everything about a project in one place'],
+  ['runs', 'Start, watch and stop your commands'],
+  ['docker', 'Containers and Compose services'],
+  ['home', 'Commits, branches and history'],
+];
+
+const RAYS = [
+  ['M332 150 1200 -70', 'red'],
+  ['M339 164 1200 30', 'orange'],
+  ['M347 178 1200 130', 'yellow'],
+  ['M354 192 1200 230', 'green'],
+  ['M361 206 1200 330', 'blue'],
+];
+
+const line = (d, className) => svg('path', { d, class: className });
+
+function prismArt() {
+  return svg('svg', { class: 'prism-art', viewBox: '0 0 560 300', preserveAspectRatio: 'xMidYMid meet' }, line('M-700 300 196 172', 'prism-beam'), ...RAYS.map(([d, tone]) => line(d, `prism-ray ${tone}`)), line('M196 172 332 150 361 206Z', 'prism-inside'), line('M270 32 392 264H148Z', 'prism-glass'));
+}
 
 const STRENGTH = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
 
@@ -29,7 +52,6 @@ export function passwordInput({ autocomplete, placeholder } = {}) {
       type: 'button',
       class: 'reveal-toggle',
       title: 'Show password',
-      tabindex: '-1',
       onClick: () => {
         const show = input.type === 'password';
         input.type = show ? 'text' : 'password';
@@ -86,22 +108,15 @@ export class AuthScreen {
         h(
           'div',
           { class: 'auth-showcase', 'aria-hidden': 'true' },
-          h('div', { class: 'auth-brand' }, icon('logo', 'logo'), h('span', {}, 'git-workflow')),
-          h('div', { class: 'showcase-copy' }, h('h2', {}, 'Every repository, one calm workspace.'), h('p', {}, 'Commit with conventional messages, see how branches relate, and keep the repositories of an application side by side.')),
-          h(
-            'ul',
-            { class: 'showcase-points' },
-            [
-              ['branch', 'A branch graph that shows where work came from'],
-              ['apps', 'Groups for the frontend, API and admin of one app'],
-              ['lock', 'Locked behind a password on this computer'],
-            ].map(([name, text]) => h('li', {}, icon(name), h('span', {}, text))),
-          ),
+          h('div', { class: 'auth-brand' }, icon('logo', 'logo'), h('span', {}, 'Prism')),
+          prismArt(),
+          h('div', { class: 'showcase-copy' }, h('h2', {}, 'All your development work, in one place.'), h('p', {}, 'Your projects, commands, containers and repositories, side by side on this computer.')),
+          h('ul', { class: 'showcase-areas' }, AREAS.map(([view, text]) => h('li', {}, moduleTile(view), h('div', {}, h('strong', {}, moduleOf(view).label), h('span', {}, text))))),
         ),
         h(
           'div',
           { class: 'auth-card' },
-          h('div', { class: 'auth-brand' }, icon('logo', 'logo'), h('span', {}, 'git-workflow')),
+          h('div', { class: 'auth-brand' }, icon('logo', 'logo'), h('span', {}, 'Prism')),
           h('h1', {}, title),
           subtitle ? h('p', { class: 'auth-sub' }, subtitle) : null,
           ...children,
@@ -201,7 +216,7 @@ export class AuthScreen {
       meter.querySelector('.strength-label').textContent = value ? STRENGTH[Math.max(score, 0)] : '';
       const items = [
         [`At least ${min} characters`, [...value].length >= min],
-        ['Not your username', !(name.trim().length >= 3 && value.toLowerCase().includes(name.trim().toLowerCase()))],
+        ['Does not contain your username', value.length > 0 && !(name.trim().length >= 3 && value.toLowerCase().includes(name.trim().toLowerCase()))],
         ['Both passwords match', value.length > 0 && value === confirm.input.value],
       ];
       replace(rules, items.map(([text, ok]) => h('li', { class: ok ? 'ok' : '' }, icon(ok ? 'check' : 'dotSmall'), text)));
@@ -219,7 +234,7 @@ export class AuthScreen {
     );
     this.#frame(
       'Create your account',
-      'This account protects git-workflow on this computer. Your password is never stored: only a salted scrypt hash is kept, in the app’s private folder.',
+      'This account protects Prism on this computer. Your password is never stored: only a protected fingerprint of it (a salted scrypt hash).',
       form,
       h('p', { class: 'auth-foot' }, icon('info'), 'There is no password recovery. If you forget it, you can reset the account, which also unlinks GitHub; groups and repository settings are kept.'),
     );
@@ -257,7 +272,7 @@ export class AuthScreen {
       submit,
       touch,
     );
-    this.#frame(status.username ? `Welcome back, ${status.username}` : 'Sign in', 'Sign in to open your repositories and groups.', form, h('button', { type: 'button', class: 'link-button', onClick: () => this.#resetConfirm() }, 'Forgot your password?'));
+    this.#frame(status.username ? `Sign in as ${status.username}` : 'Sign in', 'Enter your password to open your workspace.', form, h('button', { type: 'button', class: 'link-button', onClick: () => this.#resetConfirm() }, 'Forgot your password?'));
     if (status.username) password.input.focus();
     if (status.retryAfterMs > 0) this.#countdown(submit, 'Sign in', message, status.retryAfterMs);
   }

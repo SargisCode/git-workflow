@@ -66,7 +66,7 @@ export class ConfigLoader {
         matches,
         settings,
         comment:
-          'git-workflow repository configuration.\n' +
+          'Prism repository configuration.\n' +
           'Commit types and preferences default to ~/.git-workflow/config/global/config;\n' +
           'add [commit], [push], [state] or [workflow] sections here to override them.',
       }),

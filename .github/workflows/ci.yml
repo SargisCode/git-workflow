@@ -45,3 +45,32 @@ jobs:
 
       - name: Test
         run: npm test
+
+  end-to-end:
+    name: End-to-end (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npm --prefix desktop ci
+
+      - name: Test on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1440x900x24" npm run test:e2e
+
+      - name: Test on macOS
+        if: runner.os == 'macOS'
+        run: npm run test:e2e

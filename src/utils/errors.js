@@ -115,7 +115,7 @@ export class MissingDependencyError extends WorkflowError {
 
 export class UnsupportedGitError extends WorkflowError {
   constructor(feature, required, { hint } = {}) {
-    super(`${feature} needs Git ${required} or newer.`, { hint: hint ?? 'Upgrade Git and restart git-workflow.', exitCode: ExitCode.ERROR });
+    super(`${feature} needs Git ${required} or newer.`, { hint: hint ?? 'Upgrade Git and restart Prism.', exitCode: ExitCode.ERROR });
     this.name = 'UnsupportedGitError';
     this.feature = feature;
     this.required = required;

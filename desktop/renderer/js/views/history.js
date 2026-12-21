@@ -4,6 +4,7 @@ import { colorFor, fullDate, initials, plural, statusLetter, timeAgo } from '../
 import { noteCard } from '../notes-archive.js';
 import { signatureBadge } from '../signing.js';
 import { popover } from '../ui.js';
+import { menuButton } from '../workspace/widgets.js';
 
 const PAGE = 100;
 const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
@@ -13,7 +14,7 @@ function refTags(refs) {
     .filter((ref) => ref.name)
     .map((ref) => {
       const kind = ref.kind === 'head' ? 'green' : ref.kind === 'tag' ? 'amber' : ref.kind === 'remote' ? 'blue' : 'violet';
-      return h('span', { class: `tag ${kind}` }, ref.kind === 'tag' ? `🏷 ${ref.name}` : ref.name);
+      return h('span', { class: `tag ${kind}` }, ref.kind === 'tag' ? [icon('tag'), ref.name] : ref.name);
     });
 }
 
@@ -69,7 +70,7 @@ export class HistoryView {
       h(
         'div',
         { class: 'split-view' },
-        h('div', { class: 'pane history-list' }, h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, icon('history'), 'Timeline'), picker), this.#list),
+        h('div', { class: 'pane history-list' }, h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, icon('history'), 'Commits'), picker), this.#list),
         h('div', { class: 'pane diff-pane' }, this.#detail),
       ),
     );
@@ -107,6 +108,14 @@ export class HistoryView {
         h(
           'div',
           {
+            role: 'button',
+            tabindex: '0',
+            'aria-current': commit.sha === this.#selected?.sha ? 'true' : null,
+            onKeydown: (event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              void this.#select(commit.sha);
+            },
             class: `list-row commit-row${commit.sha === this.#selected?.sha ? ' active' : ''}${index === 0 ? ' first' : ''}${index === this.#commits.length - 1 && !this.#more ? ' last' : ''}${commit.parents.length > 1 ? ' merge' : ''}${commit.refs.some((ref) => ref.kind === 'head') ? ' head' : ''}`,
             onClick: () => this.#select(commit.sha),
             onContextmenu: (event) => {
@@ -169,15 +178,15 @@ export class HistoryView {
     const branch = this.#app.state.repository.branch ?? 'HEAD';
     const file = this.#selected?.sha === commit.sha ? this.#file : null;
     return [
-      viewingOther && !alreadyHere ? { icon: 'plus', label: `Cherry-pick onto ${branch}`, title: `Copy this commit onto ${branch}`, run: () => git.cherryPick(target), primary: true } : null,
-      isHead ? { icon: 'arrowLeft', label: 'Undo commit', title: 'Remove this commit and keep its changes staged', run: () => git.undoLastCommit() } : null,
-      { icon: 'refresh', label: 'Revert', title: 'Add a new commit that undoes this one', run: () => git.revert(target) },
+      viewingOther && !alreadyHere ? { icon: 'plus', label: `Cherry-pick onto ${branch}`, inline: true, title: `Copy this commit onto ${branch}`, run: () => git.cherryPick(target), primary: true } : null,
+      isHead ? { icon: 'arrowLeft', label: 'Undo commit', inline: true, title: 'Remove this commit and keep its changes staged', run: () => git.undoLastCommit() } : null,
+      { icon: 'refresh', label: 'Revert', inline: true, title: 'Add a new commit that undoes this one', run: () => git.revert(target) },
       viewingOther || isHead ? null : { icon: 'history', label: 'Reset to here…', title: `Move ${branch} back to this commit`, run: () => git.reset(target) },
-      { icon: 'history', label: file ? 'Restore this file…' : 'Restore files…', title: 'Make files in your working tree or staging area match this commit', run: () => this.#app.restorer.open(commit, file) },
+      { icon: 'history', label: file ? 'Restore this file…' : 'Restore files…', inline: true, title: 'Make files in your working tree or staging area match this commit', run: () => this.#app.restorer.open(commit, file) },
       viewingOther || isHead || !this.#app.state.repository.branch ? null : { icon: 'edit', label: 'Edit history from here…', title: 'Reorder, reword, squash or drop the commits after this one', run: () => this.#app.rewriter.open({ sha: commit.sha, short: target.short, subject: target.subject }) },
       isHead || this.#app.state.repository.bisecting ? null : { icon: 'search', label: 'Bisect from here…', title: 'Find the commit after this one that introduced a problem', run: () => this.#app.bisector.open({ good: commit.sha }) },
-      file && this.#selected?.files.find((entry) => entry.path === file)?.status !== 'D' ? { icon: 'eye', label: 'Blame this file', title: 'Show who last changed each line of this file, as of this commit', run: () => this.#app.blamer.open({ path: file, rev: commit.sha }) } : null,
-      file ? { icon: 'history', label: 'File history', title: 'List every commit that changed this file', run: () => this.#app.fileHistory.open({ path: file, ref: viewingOther ? commit.sha : 'HEAD' }) } : null,
+      file && this.#selected?.files.find((entry) => entry.path === file)?.status !== 'D' ? { icon: 'eye', label: 'Blame this file', inline: true, title: 'Show who last changed each line of this file, as of this commit', run: () => this.#app.blamer.open({ path: file, rev: commit.sha }) } : null,
+      file ? { icon: 'history', label: 'File history', inline: true, title: 'List every commit that changed this file', run: () => this.#app.fileHistory.open({ path: file, ref: viewingOther ? commit.sha : 'HEAD' }) } : null,
       { icon: 'fit', label: 'Compare…', title: 'See everything that differs between this commit and another branch, tag or commit', run: () => this.#app.comparer.open({ from: commit.sha, to: this.#app.state.repository.branch ?? 'HEAD' }) },
       { icon: 'branch', label: 'New branch here…', title: 'Start a branch at this commit', run: () => this.#app.newBranch({ from: commit.sha, commit: { sha: commit.sha, short: target.short, subject: target.subject, date: commit.date ?? null } }) },
       { icon: 'fetch', label: 'Export archive…', title: 'Save the files of this commit as a ZIP or tar archive', run: () => this.#app.archiver.open({ ref: commit.sha, label: `${target.short} “${target.subject}”` }) },
@@ -189,7 +198,8 @@ export class HistoryView {
     return h(
       'div',
       { class: 'commit-actions' },
-      this.#choices(commit).map((choice) => button(choice.label, { small: true, kind: choice.primary ? 'primary' : '', iconName: choice.icon, title: choice.title, onClick: () => choice.run() })),
+      this.#choices(commit).filter((choice) => choice.inline).map((choice) => button(choice.label, { small: true, kind: choice.primary ? 'primary' : '', iconName: choice.icon, title: choice.title, onClick: () => choice.run() })),
+      menuButton('More for this commit', () => this.#choices(commit).filter((choice) => !choice.inline)),
     );
   }
 
@@ -258,7 +268,7 @@ export class HistoryView {
             'div',
             { class: 'commit-byline' },
             avatar(commit.author, commit.email, 'large'),
-            h('div', { class: 'list-main' }, h('span', { class: 'list-title' }, commit.author), h('span', { class: 'list-meta' }, h('span', { title: fullDate(commit.date) }, `committed ${timeAgo(commit.date)}`), h('span', {}, fullDate(commit.date)))),
+            h('div', { class: 'list-main' }, h('span', { class: 'list-title' }, commit.author), h('span', { class: 'list-meta' }, h('span', {}, commit.email), h('span', { title: fullDate(commit.date) }, `committed ${timeAgo(commit.date)}`))),
           ),
           this.#actions(commit),
         ),
@@ -266,7 +276,6 @@ export class HistoryView {
         h(
           'dl',
           { class: 'meta-grid' },
-          h('dt', {}, 'Author'), h('dd', {}, `${commit.author} <${commit.email}>`),
           h('dt', {}, 'Commit'), h('dd', { class: 'mono' }, commit.sha),
           commit.parents.length ? [h('dt', {}, commit.parents.length > 1 ? 'Parents' : 'Parent'), h('dd', { class: 'mono' }, commit.parents.map((parent) => parent.slice(0, 10)).join('  '))] : null,
         ),

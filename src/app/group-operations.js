@@ -92,7 +92,7 @@ export class GroupOperations {
     if (blocker) return { status: 'skipped', message: blocker.replace('pull into', 'push') };
     const counts = await repo.remotes.aheadBehind();
     if (!counts.ahead) return { status: 'skipped', message: 'Nothing to push.' };
-    if (counts.behind) return { status: 'skipped', message: `The upstream has ${counts.behind} commit${counts.behind === 1 ? '' : 's'} this branch lacks. Pull first; git-workflow never force-pushes.` };
+    if (counts.behind) return { status: 'skipped', message: `The upstream has ${counts.behind} commit${counts.behind === 1 ? '' : 's'} this branch lacks. Pull first; Prism never force-pushes.` };
     const branch = await repo.currentBranch();
     const remote = (await repo.git.output(['config', '--get', `branch.${branch}.remote`])).trim();
     const merge = (await repo.git.output(['config', '--get', `branch.${branch}.merge`])).trim();

@@ -131,7 +131,7 @@ export class SnapshotService {
       }
       const sha = (await temp.output(['commit-tree', '--no-gpg-sign', tree, ...parents, '-F', '-'], { input: message })).trim();
       const ref = await this.#freeRef();
-      await this.#check(['update-ref', '-m', 'git-workflow snapshot', ref, sha, ''], 'Could not store the snapshot');
+      await this.#check(['update-ref', '-m', 'Prism snapshot', ref, sha, ''], 'Could not store the snapshot');
       await this.prune();
       return { created: true, snapshot: { sha, ref, reason, branch, skipped: skipped.length } };
     } finally {

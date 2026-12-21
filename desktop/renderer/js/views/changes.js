@@ -40,6 +40,19 @@ function unstagedChip(file) {
   return chip(statusLetter(file.change), file.change);
 }
 
+const CATEGORIES = [['all', 'All changes', ''], ['conflicts', 'Conflicts', 'red'], ['staged', 'Staged', 'green'], ['unstaged', 'Unstaged', 'accent'], ['untracked', 'Untracked', '']];
+
+function categoryOf(file) {
+  if (file.conflicted) return 'conflicts';
+  return file.kind === 'untracked' ? 'untracked' : 'unstaged';
+}
+
+const changeable = (file) => !file.nested && !file.conflicted;
+
+function targetId(component) {
+  return component.name ? `area:${component.name}` : `paths:${component.label}`;
+}
+
 function selectionKey(selection) {
   return selection ? `${selection.kind}:${selection.area ?? ''}:${selection.path ?? ''}` : '';
 }
@@ -50,6 +63,8 @@ export class ChangesView {
   #diffBody = null;
   #diffHead = null;
   #diffToken = 0;
+  #category = 'all';
+  #syncCommit = null;
 
   constructor(app) {
     this.#app = app;
@@ -66,9 +81,15 @@ export class ChangesView {
 
     this.#diffHead = h('div', { class: 'diff-head' });
     this.#diffBody = h('div', { class: 'pane-body' });
-    const left = h('div', { class: 'pane changes-left' }, this.#unstagedSection(unstaged), this.#stagedSection(state));
-    const right = h('div', { class: 'pane diff-pane changes-right' }, h('div', { class: 'pane-head diff-bar' }, this.#diffHead), this.#diffBody, this.#commitBox(state));
-    replace(root, h('div', { class: 'split-view changes-layout' }, left, right));
+    const files = Object.fromEntries(['conflicts', 'unstaged', 'untracked'].map((category) => [category, unstaged.filter((file) => categoryOf(file) === category)]));
+    const counts = { conflicts: files.conflicts.length, unstaged: files.unstaged.length, untracked: files.untracked.length, staged: this.#stagedCount(state) };
+    counts.all = counts.conflicts + counts.unstaged + counts.untracked + counts.staged;
+    if (!counts[this.#category]) this.#category = 'all';
+    const list = h('div', { class: 'pane-body' });
+    const right = h('div', { class: 'pane diff-pane changes-right' }, h('div', { class: 'pane-head diff-bar' }, this.#diffHead), this.#diffBody);
+    replace(root, h('div', { class: 'changes-layout' }, this.#categories(counts, () => this.render(root)), h('div', { class: 'pane changes-left' }, this.#listHead(unstaged, counts), list), right, this.#commitBox(state)));
+    this.#fillList(list, state, files, counts);
+    this.#syncCommit?.();
     this.#loadDiff();
   }
 
@@ -99,7 +120,7 @@ export class ChangesView {
       replace(this.#diffHead, h('span', { class: 'pane-title muted' }, 'No file selected'));
       replace(
         this.#diffBody,
-        h('div', { class: 'empty-state' }, icon('changes'), h('strong', {}, 'Pick a file to review'), 'Its changes appear here. Click the circle next to a file to stage it.'),
+        h('div', { class: 'empty-state' }, icon('changes'), h('strong', {}, 'Pick a file to review'), 'Its changes appear here. Tick the box beside a file to stage it.'),
       );
       return;
     }
@@ -182,89 +203,102 @@ export class ChangesView {
     return { actions, run };
   }
 
-  #unstagedSection(files) {
-    const stageAll = button('Stage all', {
-      small: true,
-      disabled: files.filter((file) => !file.conflicted).length === 0,
-      onClick: () => this.#stage(files.filter((file) => !file.nested && !file.conflicted).map((file) => file.path)),
-    });
-    const body = h('div', { class: 'pane-body' });
-    if (files.length === 0) {
-      body.append(h('div', { class: 'empty-state' }, icon('check'), h('strong', {}, 'Working tree clean'), 'There is nothing new to stage.'));
-    } else {
-      for (const file of files) {
-        const key = selectionKey({ kind: 'worktree', path: file.path });
-        body.append(
-          h(
-            'div',
-            {
-              class: `file-row${key === selectionKey(this.#selection) ? ' active' : ''}`,
-              dataset: { key },
-              onClick: () => (file.conflicted ? this.#app.resolveConflict(file.path) : this.#select({ kind: 'worktree', path: file.path })),
-              onDblclick: () => !file.nested && !file.conflicted && this.#stage([file.path]),
-              title: file.conflicted ? 'Conflict: click to resolve' : undefined,
-            },
-            file.nested || file.conflicted
-              ? h('span', { class: 'stage-toggle placeholder' })
-              : h('button', { type: 'button', class: 'stage-toggle', title: 'Stage this file', onClick: (event) => (event.stopPropagation(), this.#stage([file.path])) }, icon('plus')),
-            unstagedChip(file),
-            fileLabel(file.path),
-            file.conflicted ? h('span', { class: 'tag red' }, 'conflict') : null,
-            ...(file.areas ?? []).slice(0, 2).map((area) => h('span', { class: 'tag' }, area)),
-            h(
-              'span',
-              { class: 'row-actions' },
-              file.nested
-                ? null
-                : file.conflicted
-                  ? button('Resolve…', { small: true, kind: 'primary', onClick: (event) => (event.stopPropagation(), this.#app.resolveConflict(file.path)) })
-                  : button('', { small: true, kind: 'ghost danger', iconName: 'trash', title: file.kind === 'untracked' ? 'Move this new file to the Trash' : 'Discard these changes', onClick: (event) => (event.stopPropagation(), this.#app.git.discard([this.#discardable(file)])) }),
-            ),
-          ),
-        );
-      }
+  #stagedCount({ staging }) {
+    return staging.mode === 'isolated' ? staging.areas.reduce((sum, area) => sum + area.files.length, 0) : staging.files.length;
+  }
+
+  #categories(counts, redraw) {
+    const shown = CATEGORIES.filter(([id]) => id !== 'conflicts' || counts.conflicts);
+    return h('nav', { class: 'pane changes-categories', 'aria-label': 'Kinds of changes' }, h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, 'Changes')), h('div', { class: 'pane-body' }, shown.map(([id, label, tone]) => h('button', { type: 'button', class: `category ${id === this.#category ? 'active' : ''}`, 'aria-current': id === this.#category ? 'true' : null, dataset: { category: id }, disabled: id !== 'all' && !counts[id], onClick: () => {
+      this.#category = id;
+      redraw();
+      document.querySelector(`.category[data-category="${id}"]`)?.focus();
+    } }, h('span', { class: 'grow' }, label), h('span', { class: `badge ${tone}` }, counts[id])))));
+  }
+
+  #listHead(unstaged, counts) {
+    const category = this.#category;
+    const label = CATEGORIES.find(([id]) => id === category)[1];
+    const eligible = unstaged.filter((file) => changeable(file) && (category === 'all' || categoryOf(file) === category));
+    const actions = ['staged', 'conflicts'].includes(category) ? null : h('span', { class: 'pane-actions' },
+      button('Discard all', { small: true, kind: 'ghost danger', disabled: !eligible.length, title: `Throw away ${plural(eligible.length, 'change')} that ${eligible.length === 1 ? 'is' : 'are'} not staged`, onClick: () => this.#app.git.discard(eligible.map((file) => this.#discardable(file))) }),
+      button('Stage all', { small: true, disabled: !eligible.length, onClick: () => this.#stage(eligible.map((file) => file.path)) }));
+    return h('div', { class: 'pane-head' }, h('span', { class: 'pane-title' }, label, h('span', { class: 'badge' }, counts[category])), actions);
+  }
+
+  #fillList(list, state, files, counts) {
+    const wanted = (category) => counts[category] && ['all', category].includes(this.#category);
+    if (!counts.all) {
+      list.append(h('div', { class: 'empty-state' }, icon('check'), h('strong', {}, 'Working tree clean'), 'There is nothing to stage or commit.'));
+      return;
     }
+    if (wanted('conflicts')) list.append(this.#section('Conflicts', files.conflicts));
+    if (wanted('staged')) list.append(this.#stagedSection(state, counts.staged));
+    if (wanted('unstaged')) list.append(this.#section('Unstaged', files.unstaged));
+    if (wanted('untracked')) list.append(this.#section('Untracked', files.untracked));
+  }
+
+  #section(label, files) {
+    return h('section', { class: 'changes-section' }, h('h3', { class: 'group-head' }, h('span', {}, label), h('span', { class: 'muted' }, files.length)), files.map((file) => this.#unstagedRow(file)));
+  }
+
+  #unstagedRow(file) {
+    const key = selectionKey({ kind: 'worktree', path: file.path });
     return h(
-      'section',
-      { class: 'changes-section' },
+      'div',
+      {
+        class: `file-row${key === selectionKey(this.#selection) ? ' active' : ''}`,
+        dataset: { key },
+        onClick: () => (file.conflicted ? this.#app.resolveConflict(file.path) : this.#select({ kind: 'worktree', path: file.path })),
+        onDblclick: () => !file.nested && !file.conflicted && this.#stage([file.path]),
+        title: file.conflicted ? 'Conflict: click to resolve' : undefined,
+      },
+      file.nested || file.conflicted
+        ? h('span', { class: 'stage-toggle placeholder' })
+        : this.#checkbox(false, file.path, () => this.#stage([file.path])),
+      unstagedChip(file),
+      this.#name(file.path),
+      file.conflicted ? h('span', { class: 'tag red' }, 'conflict') : null,
+      ...(file.areas ?? []).slice(0, 2).map((area) => h('span', { class: 'tag' }, area)),
       h(
-        'div',
-        { class: 'pane-head' },
-        h('span', { class: 'pane-title' }, h('span', { class: 'section-dot amber' }), 'Unstaged', h('span', { class: 'badge' }, files.length)),
-        h(
-          'span',
-          { class: 'pane-actions' },
-          button('Discard all', {
-            small: true,
-            kind: 'ghost danger',
-            disabled: !files.some((file) => !file.nested && !file.conflicted),
-            title: 'Throw away every change that is not staged',
-            onClick: () => this.#app.git.discard(files.filter((file) => !file.nested && !file.conflicted).map((file) => this.#discardable(file))),
-          }),
-          stageAll,
-        ),
+        'span',
+        { class: 'row-actions' },
+        file.nested
+          ? null
+          : file.conflicted
+            ? button('Resolve…', { small: true, kind: 'primary', onClick: (event) => (event.stopPropagation(), this.#app.resolveConflict(file.path)) })
+            : button('', { small: true, kind: 'ghost', iconName: 'trash', title: file.kind === 'untracked' ? 'Move this new file to the Trash' : 'Discard these changes', onClick: (event) => (event.stopPropagation(), this.#app.git.discard([this.#discardable(file)])) }),
       ),
-      body,
     );
+  }
+
+  #checkbox(staged, path, toggle) {
+    return h('button', { type: 'button', role: 'checkbox', 'aria-checked': String(staged), 'aria-label': `${path} is staged`, class: `stage-toggle ${staged ? 'on' : ''}`, title: staged ? 'Unstage this file' : 'Stage this file', onClick: (event) => {
+      event.stopPropagation();
+      void toggle();
+    } }, icon('check'));
+  }
+
+  #name(path) {
+    return h('button', { type: 'button', class: 'link file-open' }, fileLabel(path));
   }
 
   #discardable(file) {
     return { path: file.path, untracked: file.kind === 'untracked' };
   }
 
-  #stagedSection(state) {
+  #stagedSection(state, total) {
     const isolated = state.staging.mode === 'isolated';
-    const body = h('div', { class: 'pane-body' });
-    let total = 0;
+    const body = h('div', { class: 'staged-files' });
     if (isolated) {
       for (const area of state.staging.areas.filter((entry) => entry.files.length || entry.error)) {
-        total += area.files.length;
         body.append(
           h(
             'div',
-            { class: 'group-head' },
+            { class: 'group-head sub' },
             h('span', {}, area.name),
             h('span', { class: 'muted' }, plural(area.files.length, 'file')),
+            h('span', { class: 'commit-mark', dataset: { target: `area:${area.name}` } }),
             h('span', { class: 'spacer' }),
             button('Unstage all', { small: true, kind: 'ghost', onClick: () => this.#unstage({ area: area.name }) }),
           ),
@@ -280,69 +314,57 @@ export class ChangesView {
                 dataset: { key },
                 onClick: () => this.#select({ kind: 'area', area: area.name }),
               },
-              h('button', { type: 'button', class: 'stage-toggle on', title: 'Unstage this file', onClick: (event) => (event.stopPropagation(), this.#unstage({ area: area.name, paths: [file.path] })) }, icon('check')),
+              this.#checkbox(true, file.path, () => this.#unstage({ area: area.name, paths: [file.path] })),
               chip(statusLetter(file.status), file.status),
-              fileLabel(file.path),
+              this.#name(file.path),
               area.conflicts.includes(file.path) ? h('span', { class: 'tag amber' }, 'also changed') : null,
             ),
           );
         }
       }
     } else {
-      const byPath = new Map((state.staging.components ?? []).flatMap((component) => component.paths.map((file) => [file, component.label])));
-      total = state.staging.files.length;
-      for (const file of state.staging.files) {
-        const key = selectionKey({ kind: 'staged', path: file.path });
-        body.append(
-          h(
-            'div',
-            {
-              class: `file-row${key === selectionKey(this.#selection) ? ' active' : ''}`,
-              dataset: { key },
-              onClick: () => this.#select({ kind: 'staged', path: file.path }),
-              onDblclick: () => this.#unstage({ paths: [file.path] }),
-            },
-            h('button', { type: 'button', class: 'stage-toggle on', title: 'Unstage this file', onClick: (event) => (event.stopPropagation(), this.#unstage({ paths: [file.path] })) }, icon('check')),
-            chip(statusLetter(file.status), file.status),
-            fileLabel(file.path),
-            byPath.has(file.path) ? h('span', { class: 'tag accent' }, byPath.get(file.path)) : null,
-          ),
-        );
+      const components = state.staging.components ?? [];
+      const split = components.length > 1 ? components : [];
+      const grouped = new Set(split.flatMap((component) => component.paths));
+      for (const component of split) {
+        const paths = new Set(component.paths);
+        body.append(h('h4', { class: 'group-head sub' }, h('span', {}, component.label), h('span', { class: 'muted' }, plural(component.count, 'file')), h('span', { class: 'commit-mark', dataset: { target: targetId(component) } })), ...state.staging.files.filter((file) => paths.has(file.path)).map((file) => this.#stagedRow(file)));
       }
+      body.append(...state.staging.files.filter((file) => !grouped.has(file.path)).map((file) => this.#stagedRow(file)));
     }
-    if (total === 0) {
-      body.append(
-        h(
-          'div',
-          { class: 'empty-state' },
-          icon('inbox'),
-          h('strong', {}, 'Nothing staged'),
-          isolated ? 'Stage files to put them in their component’s staging area.' : 'Stage files to include them in the next commit.',
-        ),
-      );
-    }
-    const unstageAll =
-      !isolated && total
-        ? button('Unstage all', { small: true, onClick: () => this.#unstage({ paths: state.staging.files.map((file) => file.path) }) })
-        : null;
+    const unstageAll = isolated ? null : button('Unstage all', { small: true, kind: 'ghost', onClick: () => this.#unstage({ paths: state.staging.files.map((file) => file.path) }) });
+    return h('section', { class: 'changes-section staged-section' }, h('h3', { class: 'group-head' }, h('span', {}, isolated ? 'Staging areas' : 'Staged'), h('span', { class: 'muted' }, total), h('span', { class: 'spacer' }), unstageAll), body);
+  }
+
+  #stagedRow(file) {
+    const key = selectionKey({ kind: 'staged', path: file.path });
     return h(
-      'section',
-      { class: 'changes-section staged-section' },
-      h(
-        'div',
-        { class: 'pane-head' },
-        h('span', { class: 'pane-title' }, h('span', { class: 'section-dot green' }), isolated ? 'Staging areas' : 'Staged', h('span', { class: 'badge' }, total)),
-        unstageAll,
-      ),
-      body,
+      'div',
+      {
+        class: `file-row${key === selectionKey(this.#selection) ? ' active' : ''}`,
+        dataset: { key },
+        onClick: () => this.#select({ kind: 'staged', path: file.path }),
+        onDblclick: () => this.#unstage({ paths: [file.path] }),
+      },
+      this.#checkbox(true, file.path, () => this.#unstage({ paths: [file.path] })),
+      chip(statusLetter(file.status), file.status),
+      this.#name(file.path),
     );
+  }
+
+  #markTargets(target, amending) {
+    for (const mark of document.querySelectorAll('.commit-mark')) {
+      const included = amending || mark.dataset.target === target?.id;
+      mark.classList.toggle('included', included);
+      replace(mark, icon(included ? 'check' : 'circle'), included ? 'In this commit' : 'Stays staged');
+    }
   }
 
   #targets(state) {
     if (state.staging.mode === 'isolated') {
       return state.staging.areas
         .filter((area) => area.files.length && !area.error)
-        .map((area) => ({ id: `area:${area.name}`, label: area.name, scope: area.scope, count: area.files.length, suggestion: area.suggestion?.type ?? null, reason: area.suggestion?.reason, request: { area: area.name } }));
+        .map((area) => ({ id: `area:${area.name}`, name: area.name, label: `${area.name} (${plural(area.files.length, 'file')})`, scope: area.scope, count: area.files.length, suggestion: area.suggestion?.type ?? null, reason: area.suggestion?.reason, request: { area: area.name } }));
     }
     const components = state.staging.components ?? [];
     const suggestion = state.staging.suggestion;
@@ -353,7 +375,8 @@ export class ChangesView {
     }
     const scopes = Object.fromEntries(state.areas.map((area) => [area.name, area.scope]));
     return components.map((component) => ({
-      id: component.name ? `area:${component.name}` : `paths:${component.label}`,
+      id: targetId(component),
+      name: component.label,
       label: `${component.label} (${plural(component.count, 'file')})`,
       scope: component.name ? scopes[component.name] ?? component.name : null,
       count: component.count,
@@ -427,6 +450,11 @@ export class ChangesView {
     const commitButton = button('', { kind: 'primary commit-button', onClick: () => commit() });
     const reason = h('div', { class: 'commit-reason' });
     const amendNote = h('div', { class: 'amend-note' });
+    const excludedNote = h('div', { class: 'excluded-note' });
+    const unregistered = !state.repository.registered && state.repository.mode === 'configured';
+    const registerNote = unregistered && !draft.amend
+      ? h('div', { class: 'banner info' }, icon('info'), h('span', { class: 'grow' }, 'Register this repository before you commit here. Its settings are kept outside the repository.'), button('Register', { small: true, onClick: () => this.#app.act(() => this.#app.call('session.register'), 'Registered.') }))
+      : null;
     const canAmend = Boolean(state.repository.head) && state.staging.mode !== 'isolated';
     if (!canAmend) draft.amend = null;
 
@@ -459,7 +487,7 @@ export class ChangesView {
                 { type: 'button', class: `popover-item type-item${entry.type === draft.type ? ' active' : ''}`, onClick: () => pick(entry.type) },
                 h('code', { class: 'type-code' }, entry.type),
                 h('span', { class: 'grow' }, entry.description ?? ''),
-                entry.type === suggestion ? h('span', { class: 'tag accent', title: current()?.reason ?? '' }, icon('sparkle'), 'suggested') : null,
+                entry.type === suggestion ? h('span', { class: 'tag accent', title: current()?.reason ?? '' }, 'fits the files') : null,
                 entry.type === draft.type ? icon('check') : null,
               ),
             ),
@@ -495,8 +523,8 @@ export class ChangesView {
 
     const sync = () => {
       const target = current();
-      replace(typeButton, h('code', { class: 'type-code' }, draft.type ?? 'type'), h('span', { class: 'type-desc' }, describeType(draft.type)), target?.suggestion === draft.type ? icon('sparkle') : null, icon('chevron'));
-      typeButton.title = `${draft.type}: ${describeType(draft.type)}${target?.suggestion === draft.type && target.reason ? `\nSuggested: ${target.reason}` : ''}`;
+      replace(typeButton, h('code', { class: 'type-code' }, draft.type ?? 'type'), icon('chevron'));
+      typeButton.title = `${draft.type}: ${describeType(draft.type)}${target?.suggestion === draft.type && target.reason ? `\nChosen from the files: ${target.reason}` : ''}`;
       scopeInput.disabled = draft.noScope;
       scopeInput.value = draft.noScope ? '' : draft.scope;
       scopeInput.placeholder = draft.noScope ? 'left out' : target?.scope ?? 'optional';
@@ -534,13 +562,13 @@ export class ChangesView {
           ? h('div', { class: 'commit-tip' }, icon('info'), h('span', { class: 'grow' }, tip.text), h('button', { type: 'button', class: 'link-button', onClick: () => ((draft.description = tip.fix()), (summary.value = draft.description), sync(), summary.focus()) }, 'Fix'))
           : null,
         suggestion
-          ? h('div', { class: 'commit-tip' }, icon('sparkle'), h('span', { class: 'grow' }, `Looks like ${suggestion}${target.reason ? `: ${target.reason}` : ''}`), h('button', { type: 'button', class: 'link-button', onClick: () => ((draft.type = suggestion), sync()) }, `Use ${suggestion}`))
+          ? h('div', { class: 'commit-tip' }, icon('info'), h('span', { class: 'grow' }, `The files fit ${suggestion}${target.reason ? `: ${target.reason}` : ''}`), h('button', { type: 'button', class: 'link-button', onClick: () => ((draft.type = suggestion), sync()) }, `Use ${suggestion}`))
           : null,
       );
 
       const filled = [draft.body.trim() && 'description', draft.footer.trim() && 'references', draft.breaking && 'breaking change'].filter(Boolean);
       detailsBody.hidden = !draft.showDetails;
-      replace(detailsToggle, icon('chevron', draft.showDetails ? 'open' : ''), draft.showDetails ? 'Hide details' : 'Add details', filled.length && !draft.showDetails ? h('span', { class: 'muted' }, ` · ${filled.join(', ')}`) : h('span', { class: 'muted' }, ' · description, references, breaking change'));
+      replace(detailsToggle, icon('chevron', draft.showDetails ? 'open' : ''), draft.showDetails ? 'Hide details' : 'Add details', filled.length && !draft.showDetails ? h('span', { class: 'muted' }, ` · ${filled.join(', ')}`) : h('span', { class: 'muted' }, ' · optional'));
       breakingText.hidden = !draft.breaking;
       if (draft.showDetails) requestAnimationFrame(() => autoGrow(body));
 
@@ -553,10 +581,16 @@ export class ChangesView {
             ? 'Write a short summary of the change.'
             : left < 0
               ? `The first line is ${-left} character${-left === 1 ? '' : 's'} too long (limit ${max}).`
-              : null;
+              : registerNote
+                ? 'Register the repository to commit.'
+                : null;
       const label = draft.amend
         ? `Amend ${draft.amend.short}${state.staging.files.length ? ` with ${plural(state.staging.files.length, 'staged file')}` : ''}`
-        : target && files ? `Commit ${plural(files, 'file')} to ${branch}` : `Commit to ${branch}`;
+        : target && files ? `Commit ${plural(files, 'file')}${targets.length > 1 ? ` of ${target.name}` : ''} to ${branch}` : `Commit to ${branch}`;
+      const excluded = targets.filter((entry) => entry.id !== target?.id).reduce((sum, entry) => sum + entry.count, 0);
+      excludedNote.hidden = Boolean(draft.amend) || !target || !excluded;
+      excludedNote.textContent = excluded ? `${plural(excluded, 'other staged file')} ${excluded === 1 ? 'is' : 'are'} not part of this commit and ${excluded === 1 ? 'stays' : 'stay'} staged.` : '';
+      this.#markTargets(target, Boolean(draft.amend));
       replace(commitButton, h('span', {}, label), problem ? null : h('kbd', {}, '⌘↵'));
       commitButton.disabled = Boolean(problem);
       amendNote.hidden = !draft.amend;
@@ -574,13 +608,18 @@ export class ChangesView {
       return parts.join('\n\n');
     };
 
+    const send = async (operation, args) => {
+      const result = await this.#app.call(operation, args);
+      if (result?.ok !== false) Object.assign(draft, EMPTY_DRAFT);
+      return result;
+    };
+
     const commit = async () => {
       if (commitButton.disabled) return;
       if (!(await this.#secretCheck(draft.amend ? {} : current()?.request ?? {}))) return;
       if (!(await this.#app.automation.gate('pre-commit'))) return;
       if (draft.amend) {
-        const ok = await this.#app.act(() => this.#app.call('amend', { message: message() }), 'Amended.');
-        if (ok) Object.assign(draft, EMPTY_DRAFT);
+        await this.#app.act(() => send('amend', { message: message() }), 'Amended.');
         return;
       }
       const target = current();
@@ -595,8 +634,7 @@ export class ChangesView {
         breaking: draft.breaking || undefined,
         breakingDescription: draft.breaking ? draft.breakingDescription.trim() || undefined : undefined,
       };
-      const ok = await this.#app.act(() => this.#app.call('commit', request), 'Committed.');
-      if (ok) Object.assign(draft, EMPTY_DRAFT);
+      await this.#app.act(() => send('commit', request), 'Committed.');
     };
 
     const toggleAmend = async (on) => {
@@ -617,7 +655,7 @@ export class ChangesView {
     const amendToggle = canAmend
       ? h('label', { class: 'check amend-check', title: 'Change the message or add staged files to the last commit instead of making a new one' }, h('input', { type: 'checkbox', checked: Boolean(draft.amend), onChange: (event) => toggleAmend(event.target.checked) }), 'Amend last commit')
       : null;
-    const undoButton = state.repository.head && !draft.amend ? button('', { small: true, kind: 'ghost', iconName: 'arrowLeft', title: 'Undo the last commit (its changes go back to Staged)', onClick: () => this.#app.git.undoLastCommit() }) : null;
+    const undoButton = state.repository.head && !draft.amend ? button('Undo last commit', { small: true, kind: 'ghost', iconName: 'arrowLeft', title: 'Undo the last commit (its changes go back to Staged)', onClick: () => this.#app.git.undoLastCommit() }) : null;
 
     const templateButton = draft.amend
       ? null
@@ -647,17 +685,18 @@ export class ChangesView {
     const box = h(
       'div',
       { class: 'commit-box' },
-      h('div', { class: 'commit-head' }, icon(draft.amend ? 'edit' : 'sparkle', 'commit-head-icon'), h('span', { class: 'pane-title' }, draft.amend ? 'Amend last commit' : `Commit to ${branch}`), draft.amend ? null : targetPicker, h('span', { class: 'commit-head-tools' }, templateButton, amendToggle, undoButton)),
+      registerNote,
       amendNote,
-      h('div', { class: 'commit-line' }, typeButton, h('div', { class: 'scope-wrap', title: 'Scope: the part of the project this change is about' }, h('span', { class: 'scope-label' }, 'scope'), scopeInput, scopeToggle, scopeList), h('div', { class: 'summary-wrap' }, summary, counter)),
+      excludedNote,
       tips,
-      preview,
       detailsBody,
-      h('div', { class: 'commit-foot' }, detailsToggle, reason, commitButton),
+      h('div', { class: 'commit-line' }, draft.amend ? null : targetPicker, typeButton, h('div', { class: 'scope-wrap', title: 'Scope: the part of the project this change is about' }, h('span', { class: 'scope-label' }, 'scope'), scopeInput, scopeToggle, scopeList), h('div', { class: 'summary-wrap' }, summary, counter), commitButton),
+      h('div', { class: 'commit-foot' }, detailsToggle, preview, reason, h('span', { class: 'commit-head-tools' }, templateButton, amendToggle, undoButton)),
     );
     if (targets.length === 0 && !draft.amend) {
       for (const control of box.querySelectorAll('input, select, textarea, .type-picker, .scope-toggle')) if (!control.closest('.commit-head-tools')) control.disabled = true;
     }
+    this.#syncCommit = sync;
     sync();
     return box;
   }

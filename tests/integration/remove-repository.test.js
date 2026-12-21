@@ -17,8 +17,8 @@ async function setUp() {
   return { session, repo };
 }
 
-describe('removing a repository from git-workflow', () => {
-  it('reports where git-workflow keeps it', async () => {
+describe('removing a repository from Prism', () => {
+  it('reports where Prism keeps it', async () => {
     const { session, repo } = await setUp();
     const usage = await session.repositoryUsage(repo.dir);
     expect(usage).toMatchObject({ path: repo.dir, exists: true, open: true, recent: true, groups: ['Shop', 'Admin'] });

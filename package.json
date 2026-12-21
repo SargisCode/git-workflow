@@ -2,7 +2,7 @@
   "name": "git-workflow",
   "version": "1.5.0",
   "private": true,
-  "description": "git-workflow: a desktop app for component-based staging, Conventional Commits, branches, history, stashes and repository groups.",
+  "description": "Prism: a desktop developer workspace with component-based staging, Conventional Commits, branches, history, stashes and repository groups.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -11,10 +11,15 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "vitest run --config vitest.e2e.config.js",
+    "test:coverage": "vitest run --coverage --coverage.include=src/**/*.js",
     "desktop": "npm --prefix desktop start",
     "desktop:dist": "npm --prefix desktop run dist"
   },
   "devDependencies": {
-    "vitest": "5.1.2"
+    "@vitest/coverage-v8": "5.1.2",
+    "node-pty": "1.2.0-beta.19",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   }
 }
