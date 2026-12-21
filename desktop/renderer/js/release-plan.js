@@ -66,7 +66,7 @@ export class ReleasePlanner {
           'div',
           { class: 'release-head' },
           h('label', { class: 'field release-version' }, 'New version', version),
-          h('div', { class: 'release-reason' }, icon(plan.level ? 'sparkle' : 'info'), h('div', {}, h('div', {}, reason), plan.reasons.length ? h('div', { class: 'muted' }, `Because of ${plan.reasons.slice(0, 3).map((entry) => `${entry.short} “${entry.subject}”`).join(', ')}${plan.reasons.length > 3 ? ` and ${plan.reasons.length - 3} more` : ''}.`) : null)),
+          h('div', { class: 'release-reason' }, icon(plan.level ? 'arrowUp' : 'info'), h('div', {}, h('div', {}, reason), plan.reasons.length ? h('div', { class: 'muted' }, `Because of ${plan.reasons.slice(0, 3).map((entry) => `${entry.short} “${entry.subject}”`).join(', ')}${plan.reasons.length > 3 ? ` and ${plan.reasons.length - 3} more` : ''}.`) : null)),
         ),
         h('label', { class: 'field' }, 'Release notes', notes),
         h(

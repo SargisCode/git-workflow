@@ -89,7 +89,7 @@ export function readRelease(release, { current, kind }) {
 }
 
 function apiError(response) {
-  if (response.status === 404) return new UsageError('No release of git-workflow has been published yet.');
+  if (response.status === 404) return new UsageError('No release of Prism has been published yet.');
   if (response.status === 403 || response.status === 429) return new UsageError('GitHub is limiting requests right now.', { hint: 'Try again in an hour.' });
   return new UsageError(`GitHub answered ${response.status} while checking for updates.`);
 }
@@ -204,7 +204,7 @@ export class UpdateService {
 
   async download() {
     const latest = this.latest;
-    if (!this.kind) throw new UsageError('This copy of git-workflow cannot install updates.', { hint: 'Updates install only in the packaged app.' });
+    if (!this.kind) throw new UsageError('This copy of Prism cannot install updates.', { hint: 'Updates install only in the packaged app.' });
     if (!latest?.newer) throw new UsageError('No newer version is available.');
     if (!latest.asset || !latest.checksums) throw new UsageError(`Version ${latest.version} has no installer for this system.`, { hint: 'Open the release page to see what it offers.' });
     if (this.#busy) throw new UsageError('An update is already downloading.');

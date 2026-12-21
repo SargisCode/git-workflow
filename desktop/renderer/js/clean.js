@@ -36,7 +36,7 @@ export class CleanDialog {
     if (!preview.trash) {
       await dialog({
         title: 'Cleaning is not available',
-        description: 'git-workflow only moves files to the Trash and never deletes them, and the Trash is not available here.',
+        description: 'Prism only moves files to the Trash and never deletes them, and the Trash is not available here.',
         actions: [{ label: 'Close', primary: true, value: () => true }],
       });
       return;

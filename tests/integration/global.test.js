@@ -185,7 +185,7 @@ describe('global and repository settings', () => {
 });
 
 describe('repositories stay untouched', () => {
-  it('a full add → commit → push leaves no git-workflow files in the repository or its .git', async () => {
+  it('a full add → commit → push leaves no Prism files in the repository or its .git', async () => {
     const dir = namedRepo('clean');
     const remote = createRemote();
     git(dir, ['remote', 'add', 'origin', remote]);

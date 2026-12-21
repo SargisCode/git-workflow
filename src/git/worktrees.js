@@ -192,7 +192,7 @@ export class WorktreeService {
       }
     }
     if (method === 'stash' && preview.total > 0) {
-      const message = `git-workflow: backup of worktree ${folder}${preview.branch ? ` (${preview.branch})` : ''}`;
+      const message = `Prism: backup of worktree ${folder}${preview.branch ? ` (${preview.branch})` : ''}`;
       const saved = await this.#git.at(folder).run(['stash', 'push', '--include-untracked', '-m', message]);
       if (saved.code !== 0) throw new WorkflowError(`Could not stash the worktree’s changes: ${saved.stderr.trim()}. Nothing was removed.`);
       stash = message;

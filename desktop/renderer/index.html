@@ -6,62 +6,83 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
-    <title>git-workflow</title>
+    <title>Prism</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="components.css" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="/vendor/xterm.css" />
+    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="views.css" />
     <script type="module" src="js/main.js"></script>
   </head>
   <body>
     <div id="app" class="app" hidden>
-      <header class="topbar">
-        <div class="topbar-left">
-          <button id="repo-switcher" class="repo-switcher" type="button" title="Switch repository">
-            <span class="repo-icon" data-icon="repo"></span>
-            <span class="repo-text">
-              <span id="repo-name" class="repo-name"></span>
-              <span id="repo-path" class="repo-path"></span>
-            </span>
-            <span class="chevron" data-icon="chevron"></span>
-          </button>
-          <span class="crumb-sep repo-tool" aria-hidden="true">/</span>
-          <button id="branch-button" class="tool branch-tool repo-tool" type="button" title="Switch branch"><span data-icon="branch"></span><span id="branch-label">main</span><span data-icon="chevron"></span></button>
-          <button id="group-button" class="tool group-tool repo-tool" type="button" title="Groups of this repository"><span data-icon="apps"></span><span id="group-label">No group</span><span data-icon="chevron"></span></button>
+      <aside class="sidebar" aria-label="Sidebar">
+        <div class="sidebar-head">
+          <span class="sidebar-mark"><span data-icon="logo"></span></span>
+          <span class="sidebar-name">Prism</span>
         </div>
-        <nav id="repo-nav" class="tabs" aria-label="Views">
-          <button class="nav-item tab" data-view="changes" type="button"><span data-icon="changes"></span><span>Changes</span><span class="badge" id="badge-changes" hidden></span></button>
-          <button class="nav-item tab" data-view="history" type="button"><span data-icon="history"></span><span>History</span></button>
-          <button class="nav-item tab" data-view="branches" type="button"><span data-icon="branch"></span><span>Branches</span><span class="badge" id="badge-branches" hidden></span></button>
-          <button class="nav-item tab" data-view="stashes" type="button"><span data-icon="stash"></span><span>Stashes</span><span class="badge" id="badge-stashes" hidden></span></button>
-        </nav>
-        <h1 id="view-title" class="view-title">Changes</h1>
-        <div class="topbar-right">
-          <button id="forecast-button" class="tool forecast-tool repo-tool" type="button" hidden><span data-icon="alert"></span><span id="forecast-label" class="count"></span></button>
-          <div class="sync-group repo-tool">
-            <button id="fetch-button" class="tool" type="button" title="Fetch (⇧⌘F)"><span data-icon="fetch"></span><span class="tool-label">Fetch</span></button>
-            <button id="pull-button" class="tool" type="button" title="Pull (⇧⌘P)"><span data-icon="pull"></span><span class="tool-label">Pull</span><span id="pull-count" class="count" hidden></span></button>
-            <button id="pull-mode" class="tool tool-caret" type="button" title="Pull options"><span data-icon="chevron"></span></button>
-          </div>
-          <button id="push-button" class="tool primary-tool repo-tool" type="button" title="Push (⌘P)"><span data-icon="push"></span><span class="tool-label">Push</span><span id="push-count" class="count" hidden></span></button>
-          <button id="refresh-button" class="tool icon-only" type="button" title="Refresh (⌘R)"><span data-icon="refresh"></span></button>
-          <button id="update-button" class="tool update-tool" type="button" hidden><span data-icon="sparkle"></span><span class="tool-label">Update</span></button>
-          <button id="account-button" class="account-button" type="button" title="Account (⌘,)"></button>
+        <nav id="sidebar-nav" class="sidebar-nav" aria-label="Main"></nav>
+        <nav id="sidebar-foot" class="sidebar-foot" aria-label="State"></nav>
+      </aside>
+      <header class="header">
+        <button id="sidebar-toggle" class="header-button" type="button" aria-controls="sidebar-nav"><span data-icon="sidebar"></span></button>
+        <div class="header-title">
+          <nav id="breadcrumb" class="breadcrumb" aria-label="Breadcrumb"></nav>
+          <h1 id="view-title" class="view-title">Home</h1>
+        </div>
+        <button id="quick-open" class="header-search" type="button" title="Search projects, repositories, containers and actions"><span data-icon="search"></span><span class="header-search-label">Search anything…</span><kbd id="quick-open-key"></kbd></button>
+        <div class="header-actions">
+          <button id="update-button" class="header-chip" type="button" hidden><span data-icon="download"></span><span>Update</span></button>
+          <button id="docker-status" class="header-chip" type="button"><span data-icon="container"></span><span id="docker-status-label"></span></button>
+          <button id="new-terminal-button" class="header-button" type="button" title="New terminal" aria-label="New terminal"><span data-icon="terminal"></span></button>
+          <button id="refresh-button" class="header-button" type="button" title="Refresh" aria-label="Refresh"><span data-icon="refresh"></span></button>
+          <button id="notifications-button" class="header-button" type="button" title="Notifications" aria-label="Notifications"><span data-icon="bell"></span><span id="notifications-count" class="unread-dot" hidden></span></button>
+          <button id="account-button" class="account-button" type="button" title="Account"></button>
         </div>
       </header>
-      <aside class="rail">
-        <nav id="home-nav" class="rail-nav" aria-label="Home">
-          <button class="nav-item rail-item" data-view="home" type="button" title="Home"><span class="rail-tile"><span data-icon="home"></span></span><span class="rail-label">Home</span></button>
-        </nav>
-        <div class="rail-sep"></div>
-        <nav id="group-nav" class="rail-nav" aria-label="Groups"></nav>
-        <button id="new-group" class="rail-item rail-add" type="button" title="New group (⌥⌘N)"><span class="rail-tile"><span data-icon="plus"></span></span><span class="rail-label">Group</span></button>
-        <div class="sidebar-fill"></div>
-      </aside>
       <main class="main">
+        <div id="repo-bar" class="repo-bar" hidden>
+          <div class="repo-context">
+            <button id="repo-switcher" class="repo-switcher" type="button" title="Switch repository">
+              <span class="repo-icon" data-icon="repo"></span>
+              <span class="repo-text">
+                <span id="repo-name" class="repo-name"></span>
+                <span id="repo-path" class="repo-path"></span>
+              </span>
+              <span class="chevron" data-icon="chevron"></span>
+            </button>
+            <button id="branch-button" class="tool branch-tool repo-tool" type="button" title="Switch branch"><span data-icon="branch"></span><span id="branch-label">main</span><span data-icon="chevron"></span></button>
+            <button id="group-button" class="tool group-tool repo-tool" type="button" title="Groups of this repository"><span data-icon="apps"></span><span id="group-label">No group</span><span data-icon="chevron"></span></button>
+            <span id="tree-state" class="tree-state"></span>
+            <span class="grow"></span>
+            <button id="forecast-button" class="tool forecast-tool repo-tool" type="button" hidden><span data-icon="alert"></span><span id="forecast-label" class="count"></span></button>
+            <button id="fetch-button" class="tool repo-tool" type="button" title="Fetch (⇧⌘F)"><span data-icon="fetch"></span><span class="tool-label">Fetch</span></button>
+            <span class="split repo-tool">
+              <button id="pull-button" class="tool" type="button" title="Pull (⇧⌘P)"><span data-icon="pull"></span><span class="tool-label">Pull</span><span id="pull-count" class="count" hidden></span></button>
+              <button id="pull-mode" class="tool tool-caret" type="button" title="Pull options" aria-label="Pull options"><span data-icon="chevron"></span></button>
+            </span>
+            <button id="push-button" class="tool primary-tool repo-tool" type="button" title="Push (⌘P)"><span data-icon="push"></span><span class="tool-label">Push</span><span id="push-count" class="count" hidden></span></button>
+          </div>
+          <nav id="repo-nav" class="tabs" aria-label="Repository">
+            <button class="nav-item tab" data-view="repository" type="button">Overview</button>
+            <button class="nav-item tab" data-view="changes" type="button">Changes<span class="badge" id="badge-changes" hidden></span></button>
+            <button class="nav-item tab" data-view="history" type="button">History</button>
+            <button class="nav-item tab" data-view="branches" type="button">Branches<span class="badge" id="badge-branches" hidden></span></button>
+            <button class="nav-item tab" data-view="remotes" type="button">Remotes</button>
+            <button class="nav-item tab" data-view="stashes" type="button">Stashes<span class="badge" id="badge-stashes" hidden></span></button>
+            <button class="nav-item tab" data-view="tags" type="button">Tags</button>
+          </nav>
+        </div>
         <div id="banners" class="banners"></div>
         <section id="view" class="view"></section>
+        <section id="workspace-view" class="view" hidden></section>
       </main>
       <footer class="statusbar">
-        <div id="sidebar-status" class="sidebar-status"></div>
-        <div class="sidebar-fill"></div>
+        <div id="sidebar-status" class="status-group"></div>
+        <span class="grow"></span>
+        <div id="workspace-status" class="status-group"></div>
         <div id="activity" class="activity" aria-live="polite" hidden></div>
       </footer>
     </div>

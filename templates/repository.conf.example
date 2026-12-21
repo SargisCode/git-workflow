@@ -1,4 +1,4 @@
-# git-workflow — example repository configuration.
+# Prism — example repository configuration.
 #
 # Copy to ~/.git-workflow/config/repositories/<any-name>.conf, or register the repository
 # in the app to generate one. Nothing is stored inside the repository.

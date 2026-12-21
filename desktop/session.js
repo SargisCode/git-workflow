@@ -288,6 +288,10 @@ export class DesktopSession {
     return this.#overview.describe(this.#groups.get(name));
   }
 
+  inspectFolder(dir) {
+    return this.#overview.inspect(dir);
+  }
+
   groupPlan(name) {
     return this.#groupOperations.plan(this.#groups.get(name));
   }

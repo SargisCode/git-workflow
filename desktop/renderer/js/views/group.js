@@ -1,8 +1,9 @@
 import { button, h, icon, replace } from '../dom.js';
 import { colorFor, initials, plural } from '../format.js';
+import { draggableRepository, groupTarget } from '../group-drop.js';
 import { GroupTools } from '../group-tools.js';
-import { popover } from '../ui.js';
 import { STATES, changeChips, repoCard } from '../repo-card.js';
+import { menu, menuButton } from '../workspace/widgets.js';
 
 export { STATES, changeChips };
 
@@ -20,6 +21,10 @@ export class GroupView {
 
   title() {
     return this.#app.group ?? 'Group';
+  }
+
+  trail() {
+    return [{ label: 'Git', run: () => this.#app.show('home') }];
   }
 
   invalidate() {
@@ -62,30 +67,13 @@ export class GroupView {
     const header = h(
       'div',
       { class: 'hero group-hero' },
-      h('div', { class: 'group-title' }, h('span', { class: 'group-mark monogram', style: `--tile:${colorFor(overview.name)}` }, initials(overview.name)), h('div', { class: 'hero-text' }, h('span', { class: 'hero-eyebrow' }, 'Group'), h('h2', {}, overview.name), h('div', { class: 'sub' }, subtitle))),
+      h('div', { class: 'group-title' }, h('span', { class: 'group-mark monogram', style: `--tile:${colorFor(overview.name)}` }, initials(overview.name)), h('div', { class: 'hero-text' }, h('h2', {}, overview.name), h('div', { class: 'sub' }, subtitle))),
       h(
         'div',
         { class: 'toolbar-right' },
-        overview.repositories.length
-          ? button('Run…', {
-              iconName: 'refresh',
-              title: 'Run an operation in every repository of the group',
-              onClick: (event) => {
-                const anchor = event.currentTarget;
-                popover(anchor, (node, close) =>
-                  node.append(h('div', { class: 'popover-list' }, this.#tools.menu(overview.name).map((item) => h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), item.run().then(() => this.invalidate())) }, icon(item.icon), h('span', { class: 'grow' }, item.label))))),
-                );
-              },
-            })
-          : null,
-        overview.repositories.length ? button('Commits', { iconName: 'history', onClick: () => this.#tools.commits(overview.name) }) : null,
-        overview.repositories.length > 1 ? button('Dependencies', { iconName: 'apps', onClick: () => this.#tools.dependencies(overview.name).then(() => this.#app.refresh()) }) : null,
-        canAddCurrent ? button(`Add ${this.#app.state.repository.name}`, { iconName: 'plus', onClick: () => this.#app.addToGroup(overview.name, current) }) : null,
-        button('Clone…', { iconName: 'fetch', title: 'Clone a repository into this group', onClick: () => this.#app.cloneRepository('', { group: overview.name }) }),
+        overview.repositories.length ? button('Run…', { iconName: 'play', title: 'Run an operation in every repository of the group', onClick: (event) => menu(event.currentTarget, this.#tools.menu(overview.name).map((item) => ({ ...item, run: () => item.run().then(() => this.invalidate()) }))) }) : null,
         button('Add repositories…', { kind: 'primary', iconName: 'folder', onClick: () => this.#app.chooseGroupRepositories(overview.name) }),
-        this.#app.groups.length > 1 ? button('', { kind: 'ghost', iconName: 'move', title: 'Move group', onClick: (event) => this.#app.moveGroupMenu(event.currentTarget, overview.name) }) : null,
-        button('', { kind: 'ghost', iconName: 'edit', title: 'Rename group', onClick: () => this.#app.renameGroup(overview.name) }),
-        button('', { kind: 'ghost danger', iconName: 'trash', title: 'Delete group', onClick: () => this.#app.deleteGroup(overview.name) }),
+        this.#more(overview, canAddCurrent ? current : null),
       ),
     );
 
@@ -115,7 +103,29 @@ export class GroupView {
         )
       : null;
 
-    replace(root, h('div', { class: 'group-page' }, header, stats, body));
+    replace(root, h('div', { class: 'group-page' }, this.#strip(), header, stats, body));
+  }
+
+  #strip() {
+    const app = this.#app;
+    if (app.groups.length < 2) return null;
+    const names = app.groups.map((group) => groupTarget(app, h('button', { type: 'button', class: `group-chip ${group.name === app.group ? 'active' : ''}`, 'aria-current': group.name === app.group ? 'page' : null, onClick: () => app.showGroup(group.name) }, icon('apps'), group.name, h('span', { class: 'badge' }, group.repositories.length)), group));
+    return h('nav', { class: 'group-strip-nav', 'aria-label': 'Groups' }, names, button('', { small: true, kind: 'ghost', iconName: 'plus', title: 'New group', onClick: () => app.newGroup() }));
+  }
+
+  #more({ name, repositories }, current) {
+    const app = this.#app;
+    const node = menuButton('More for this group', () => [
+      current ? { label: `Add ${app.state.repository.name}`, icon: 'plus', run: () => app.addToGroup(name, current) } : null,
+      { label: 'Clone into this group…', icon: 'fetch', run: () => app.cloneRepository('', { group: name }) },
+      repositories.length ? { label: 'Commits', icon: 'history', run: () => this.#tools.commits(name) } : null,
+      repositories.length > 1 ? { label: 'Dependencies', icon: 'apps', run: () => this.#tools.dependencies(name).then(() => app.refresh()) } : null,
+      '-',
+      app.groups.length > 1 ? { label: 'Change position…', icon: 'move', run: () => app.moveGroupMenu(node, name) } : null,
+      { label: 'Rename…', icon: 'edit', run: () => app.renameGroup(name) },
+      { label: 'Delete…', icon: 'trash', danger: true, run: () => app.deleteGroup(name) },
+    ].filter(Boolean));
+    return node;
   }
 
   #card(item) {
@@ -128,16 +138,9 @@ export class GroupView {
       missingNote: 'The folder no longer exists. Remove it from the group, or restore the folder.',
     });
     if (app.groups.length > 1) {
-      card.draggable = true;
-      card.title = [card.title, 'Drag onto a group on the left to move it there'].filter(Boolean).join('. ');
-      card.addEventListener('dragstart', (event) => {
-        event.dataTransfer.setData('application/x-git-workflow-repository', JSON.stringify({ group, path: item.path }));
-        event.dataTransfer.effectAllowed = 'copyMove';
-        document.body.classList.add('dragging-repository');
-      });
-      card.addEventListener('dragend', () => document.body.classList.remove('dragging-repository'));
+      card.title = [card.title, 'Drag onto another group above to move it there'].filter(Boolean).join('. ');
+      draggableRepository(card, group, item.path);
     }
     return card;
   }
-
 }

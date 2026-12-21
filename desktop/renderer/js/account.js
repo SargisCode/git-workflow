@@ -117,7 +117,7 @@ export class AccountSettings {
         onChange: async () => {
           try {
             this.#account = await call('account.setAutoLock', { minutes: Number(select.value) });
-            toast('success', `git-workflow now locks after ${select.value} minutes of inactivity.`);
+            toast('success', `Prism now locks after ${select.value} minutes of inactivity.`);
           } catch (error) {
             this.#app.error(error);
           }
@@ -125,7 +125,7 @@ export class AccountSettings {
       },
       account.autoLockChoices.map((minutes) => h('option', { value: String(minutes), selected: minutes === account.autoLockMinutes }, `After ${minutes} minutes of inactivity`)),
     );
-    return this.#section('Automatic lock', 'lock', 'git-workflow also locks when the computer sleeps or the screen is locked.', h('label', { class: 'field' }, 'Lock', select));
+    return this.#section('Automatic lock', 'lock', 'Prism also locks when the computer sleeps or the screen is locked.', h('label', { class: 'field' }, 'Lock', select));
   }
 
   #touchId(account) {
@@ -134,7 +134,7 @@ export class AccountSettings {
       return this.#section(
         'Touch ID',
         'fingerprint',
-        'Touch ID can unlock git-workflow instead of your password.',
+        'Touch ID can unlock Prism instead of your password.',
         h(
           'div',
           { class: 'settings-actions' },
@@ -158,7 +158,7 @@ export class AccountSettings {
       async () => {
         try {
           this.#account = await call('account.setTouchId', { enabled: true, password: password.input.value });
-          toast('success', 'Touch ID can now unlock git-workflow.');
+          toast('success', 'Touch ID can now unlock Prism.');
           this.#draw();
         } catch (error) {
           password.input.value = '';
@@ -168,7 +168,7 @@ export class AccountSettings {
       h('div', { class: 'settings-inline' }, h('label', { class: 'field grow' }, 'Confirm with your password', password.node), h('button', { type: 'submit', class: 'btn' }, 'Turn on Touch ID')),
       note,
     );
-    return this.#section('Touch ID', 'fingerprint', 'Unlock git-workflow with your fingerprint instead of your password.', form);
+    return this.#section('Touch ID', 'fingerprint', 'Unlock Prism with your fingerprint instead of your password.', form);
   }
 
   #github(account) {
@@ -188,7 +188,7 @@ export class AccountSettings {
           'div',
           { class: 'settings-profile' },
           h('span', { class: 'account-avatar github' }, icon('github')),
-          h('div', { class: 'grow' }, h('div', { class: 'repo-name' }, `@${github.login}`), h('div', { class: 'sub' }, github.active ? 'Git uses this account for https://github.com remotes while git-workflow is unlocked.' : 'Linked, but the token could not be read. Link again.')),
+          h('div', { class: 'grow' }, h('div', { class: 'repo-name' }, `@${github.login}`), h('div', { class: 'sub' }, github.active ? 'Git uses this account for https://github.com remotes while Prism is unlocked.' : 'Linked, but the token could not be read. Link again.')),
           button('Unlink', {
             kind: 'danger',
             onClick: async () => {
@@ -256,7 +256,7 @@ export class AccountSettings {
     return h(
       'div',
       { class: 'device-code' },
-      h('div', { class: 'device-steps' }, h('div', {}, '1. Copy this code'), h('div', { class: 'device-code-value', title: 'One-time code' }, userCode), h('div', {}, '2. Enter it on github.com/login/device and approve git-workflow.')),
+      h('div', { class: 'device-steps' }, h('div', {}, '1. Copy this code'), h('div', { class: 'device-code-value', title: 'One-time code' }, userCode), h('div', {}, '2. Enter it on github.com/login/device and approve Prism.')),
       h(
         'div',
         { class: 'settings-actions' },

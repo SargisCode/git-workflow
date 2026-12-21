@@ -5,10 +5,10 @@ import { dialog, showError, toast } from './ui.js';
 const megabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 const INSTALL_TEXT = {
-  'mac-arm64': 'replaces git-workflow in its current folder and restarts it',
-  'mac-x64': 'replaces git-workflow in its current folder and restarts it',
-  appimage: 'replaces the AppImage file and restarts git-workflow',
-  windows: 'closes git-workflow, runs the installer and opens the new version',
+  'mac-arm64': 'replaces Prism in its current folder and restarts it',
+  'mac-x64': 'replaces Prism in its current folder and restarts it',
+  appimage: 'replaces the AppImage file and restarts Prism',
+  windows: 'closes Prism, runs the installer and opens the new version',
   deb: 'saves the package in your Downloads folder; you install it with one command, because that needs your administrator password',
 };
 
@@ -56,7 +56,7 @@ export class Updates {
     const node = this.#button;
     if (node) {
       node.hidden = !latest;
-      node.title = latest ? `git-workflow ${latest.version} is available` : '';
+      node.title = latest ? `Prism ${latest.version} is available` : '';
       if (latest) {
         node.onclick = () => {
           void this.open();
@@ -81,11 +81,11 @@ export class Updates {
     this.#card = h(
       'div',
       { class: 'toast update-card', role: 'status' },
-      icon('sparkle'),
+      icon('download'),
       h(
         'div',
         { class: 'toast-body' },
-        h('div', { class: 'toast-title' }, `git-workflow ${latest.version} is available`),
+        h('div', { class: 'toast-title' }, `Prism ${latest.version} is available`),
         h('div', { class: 'toast-detail' }, `You have ${status.current}.`),
         h(
           'div',
@@ -111,7 +111,7 @@ export class Updates {
       const status = await call('updates.check');
       this.#render(status, false);
       if (status.latest?.newer) return this.open(status);
-      toast('success', `git-workflow ${status.current} is the latest version.`);
+      toast('success', `Prism ${status.current} is the latest version.`);
     } catch (error) {
       showError(error);
     }
@@ -128,7 +128,7 @@ export class Updates {
     const note = h('p', { class: 'muted' }, this.#explain(status));
     const released = latest.published ? ` Released ${new Date(latest.published).toLocaleDateString()}.` : '';
     const choice = await dialog({
-      title: `Update to git-workflow ${latest.version}`,
+      title: `Update to Prism ${latest.version}`,
       description: `You have ${status.current}.${released}`,
       wide: true,
       body: h('div', { class: 'update-dialog' }, h('h3', {}, "What's new"), h('div', { class: 'remote-text' }, latest.notes.trim() ? latest.notes : h('span', { class: 'muted' }, 'No release notes.')), note),
@@ -154,7 +154,7 @@ export class Updates {
       return `Update now downloads ${megabytes(latest.asset.size)} from GitHub, checks it against the release's published SHA-256 checksum, and ${INSTALL_TEXT[status.kind]}. Your repositories and settings are kept.`;
     }
     if (status.kind) return `Version ${latest.version} has no installer for this system. Open the release page to see what it offers.`;
-    return 'This copy of git-workflow runs from source, so it cannot update itself. Pull the new version instead, or install the app from the release page.';
+    return 'This copy of Prism runs from source, so it cannot update itself. Pull the new version instead, or install the app from the release page.';
   }
 
   #phaseLabel(status) {
@@ -184,8 +184,8 @@ export class Updates {
     };
     show(null);
     const shown = dialog({
-      title: `Updating to git-workflow ${latest.version}`,
-      description: 'Keep git-workflow open until the update finishes.',
+      title: `Updating to Prism ${latest.version}`,
+      description: 'Keep Prism open until the update finishes.',
       body,
       actions: [],
       bind: (close) => {
@@ -200,7 +200,7 @@ export class Updates {
       const result = await call('updates.install');
       clearInterval(timer);
       if (result.restarting) {
-        replace(body, h('div', { class: 'banner success' }, icon('check'), h('span', { class: 'grow' }, `Version ${result.version} is installed. git-workflow is restarting…`)));
+        replace(body, h('div', { class: 'banner success' }, icon('check'), h('span', { class: 'grow' }, `Version ${result.version} is installed. Prism is restarting…`)));
         return shown;
       }
       finish?.(null);
@@ -217,9 +217,9 @@ export class Updates {
 
   #manual(result) {
     return dialog({
-      title: `git-workflow ${result.version} is downloaded`,
+      title: `Prism ${result.version} is downloaded`,
       description: 'The package matches its published checksum. Installing it needs your administrator password, so run this command in a terminal:',
-      body: h('div', { class: 'update-dialog' }, h('pre', { class: 'remote-text' }, `cd "${result.file.replace(/[/\\][^/\\]*$/, '')}"\n${result.command}`), h('p', { class: 'muted' }, `Saved as ${result.file}. Restart git-workflow afterwards.`)),
+      body: h('div', { class: 'update-dialog' }, h('pre', { class: 'remote-text' }, `cd "${result.file.replace(/[/\\][^/\\]*$/, '')}"\n${result.command}`), h('p', { class: 'muted' }, `Saved as ${result.file}. Restart Prism afterwards.`)),
       actions: [
         { label: 'Copy command', value: () => call('clipboard.writeText', { text: result.command }).then(() => void toast('success', 'Copied the command.'), showError) },
         { label: 'Done', primary: true, value: () => true },

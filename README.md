@@ -1,6 +1,11 @@
-# git-workflow
+# Prism
 
-A desktop app for Git that understands the components of your repositories and the
+> Prism was called **git-workflow** before. The settings folder (`~/.git-workflow`), the app-data
+> folder, the Linux package (`git-workflow-desktop`), the releases repository and the published
+> installer names keep the old name, so existing data and in-app updates carry on working.
+
+A desktop workspace for developers: projects, processes, terminals, Docker and
+development environments in one window, next to a Git client that understands the components of your repositories and the
 applications they make up.
 
 - **Stage and commit by component.** Files are grouped by project area (frontend,
@@ -12,8 +17,12 @@ applications they make up.
 - **Everyday Git around it:** fetch and pull, branches, history with diffs, and stashes.
 - **Groups.** Collect the repositories of one application (for example a web client, an
   API and an admin panel) and see them together on one dashboard.
-- **A signed-in home.** The app opens to a sign-in screen and then to a Home dashboard of
-  all your groups and repositories; no repository has to be opened first. A linked GitHub
+- **Developer Workspace.** Register projects, run and watch their commands, open
+  terminals, manage Docker and Compose, and start whole environments in the right order.
+  See [docs/developer-workspace.md](docs/developer-workspace.md).
+- **A signed-in start.** The app opens to a sign-in screen and then to Home (or
+  the page you choose in Settings); the Git page shows all your groups and repositories, and
+  no repository has to be opened first. A linked GitHub
   account lets fetch, pull and push sign in without prompts.
 
 **Nothing changes in your repositories unless you ask.** The app's own configuration and
@@ -43,6 +52,7 @@ is ambiguous it asks; it never guesses.
 - macOS, Linux or Windows (see [Platform support](#platform-support) for what is verified
   on each)
 - Git 2.31 or newer
+- Docker with Compose, only for the Docker features
 - Node.js 24 or newer and npm, to install and start the app (Electron brings its own
   runtime)
 
@@ -64,23 +74,23 @@ Ready-made installers for macOS, Windows and Linux are on the
 Installed copies tell you when a new version is out and can update themselves (see
 **Updates** in [Using the app](#4-using-the-app)). To build an installer yourself:
 
-To open git-workflow from Launchpad, the Start menu or the applications list like any other
+To open Prism from Launchpad, the Start menu or the applications list like any other
 program, build an installer once and install it. The installed app includes Electron, so
 it doesn't need Node, npm or this folder. Build each installer on its own system:
 
 ```bash
 cd ~/.git-workflow/desktop
 npm install
-npm run dist:mac      # macOS:   dist/git-workflow-<version>.dmg
-npm run dist:linux    # Linux:   dist/git-workflow-<version>.AppImage and dist/git-workflow-desktop_<version>_amd64.deb
-npm run dist:win      # Windows: dist/git-workflow Setup <version>.exe
+npm run dist:mac      # macOS:   dist/Prism-<version>.dmg
+npm run dist:linux    # Linux:   dist/Prism-<version>.AppImage and dist/git-workflow-desktop_<version>_amd64.deb
+npm run dist:win      # Windows: dist/Prism Setup <version>.exe
 ```
 
-- **macOS:** open the `.dmg` and drag **git-workflow** to Applications. The app is not
+- **macOS:** open the `.dmg` and drag **Prism** to Applications. The app is not
   signed with an Apple Developer ID, so the first time macOS says it "could not verify"
   the app. Click **Done**, open **System Settings → Privacy & Security**, click
-  **Open Anyway** next to the git-workflow message, confirm with your password and click
-  **Open Anyway** again. Or run `xattr -dr com.apple.quarantine /Applications/git-workflow.app`
+  **Open Anyway** next to the Prism message, confirm with your password and click
+  **Open Anyway** again. Or run `xattr -dr com.apple.quarantine /Applications/Prism.app`
   once in Terminal. After that it opens normally, and later versions install through the
   app's own update notification without this warning.
 - **Ubuntu / Debian:** `sudo apt install ./dist/git-workflow-desktop_<version>_amd64.deb`
@@ -96,18 +106,21 @@ data. After pulling a new version, run the `dist` command again and reinstall.
 `npm run pack` builds the app folder without an installer, which is quicker for trying out
 a build. `npm run icon` re-renders `build/icon.png` from `build/icon.svg`.
 
-After signing in you land on **Home** (⌘0):
+**The Git page** (⌘0, or **Git** in the sidebar):
 
 - every group with a bar of its repositories' states
 - a **Needs attention** list across all repositories: merges or rebases in progress,
   conflicts, commits to push or pull, missing folders
-- recently opened and registered repositories with their branch, changes and state
+- recently opened and registered repositories, and registered projects that use Git, with
+  their branch, changes and state
 
-**Open repository…** (⌘O) accepts any folder inside a Git working tree; Home stays one
-click away in the sidebar.
+**Open repository…** (⌘O) accepts any folder inside a Git working tree; the Git page stays one
+click away in the sidebar. An open repository has its own tabs: **Overview** (branch, working
+tree, incoming and outgoing commits, latest commit, remotes), **Changes**, **History**,
+**Branches**, **Remotes**, **Stashes** and **Tags**.
 
-**Removing a repository.** **Remove from git-workflow…** (the trash button on a Home
-row, the repository menu, or Repository → Remove from git-workflow…) lets you choose what
+**Removing a repository.** **Remove from Prism…** (the trash button on a row of
+the Git page, the repository menu, or Repository → Remove from Prism…) lets you choose what
 the app forgets: the recent-list entry, the registration (its components and settings in
 `~/.git-workflow`), and its group memberships. A repository whose folder was deleted can
 be removed the same way. The folder, its files and its Git history are never touched.
@@ -129,7 +142,7 @@ and every unlock asks for it.
   keyboard or mouse activity, when the computer sleeps, when the screen locks, and on
   **Lock** (⌘L). Locking clears the window and stops Git from using the GitHub token.
 - **Touch ID** (macOS) can unlock the app once you turn it on in **Account settings**
-  (⌘,), confirmed with your password.
+  (in the account menu at the top right), confirmed with your password.
 - **Changing the password** needs the current one.
 - **Forgot your password?** It cannot be recovered. **Reset account** on the sign-in
   screen deletes the account and the GitHub token; groups, registrations and
@@ -206,15 +219,15 @@ asks for confirmation and explains what will happen.
 | Commit notes | Each commit in History has a **Note** card to add, edit or remove a note, such as a review result or a ticket, without changing the commit or its ID. Notes live under `refs/notes/commits` and are not pushed unless you push that ref. |
 | Export archive | **Repository → Export Archive…**, or **Export archive…** on a commit in History, saves the committed files of a branch, tag or commit as ZIP, tar.gz or tar, optionally inside a top folder, to a place you choose outside the repository. History, uncommitted changes and ignored files are not included. |
 | Git settings | **Repository → Git Settings…** lists every Git setting in effect with its scope (this repository, this worktree, all your repositories, system) and the file it comes from. Settings can be added, edited and removed in the repository, worktree (when `extensions.worktreeConfig` is on) and user scopes; a setting with several values is changed one value at a time. Every change names the scope and file and asks for confirmation. System settings are shown read only, because changing them needs administrator rights. Needs Git 2.30 or later for multi-valued settings. |
-| .gitignore and .gitattributes | **Repository → Edit .gitignore…** and **Edit .gitattributes…** open the file at the top of the repository in an editor with syntax highlighting, common lines to add, and an explanation of ignore patterns. While you type, the .gitignore editor previews which untracked files the rules would ignore and which tracked files match but stay tracked: git-workflow never untracks files. The .gitattributes editor checks each line as you type and refuses to save invalid lines. **Check a file** shows whether a path is tracked, which rule ignores it, and its attributes. Saving shows how many lines change and asks for confirmation; if the file changed on disk in the meantime, nothing is overwritten. |
-| Hooks | **Repository → Hooks…** lists the hooks folder (including one set by `core.hooksPath`), and for each hook whether it exists, is turned on, is executable and will actually be run by Git. Hooks can be created (from Git's sample when there is one), edited, turned off and on again by renaming to `<name>.disabled` (nothing is deleted), and made executable on macOS and Linux. Every change is confirmed. git-workflow never runs a hook itself. Hooks in a folder outside the repository, links and binary files are shown but cannot be changed here. On Windows, Git for Windows runs any hook file that exists, so there is no executable flag to change. |
+| .gitignore and .gitattributes | **Repository → Edit .gitignore…** and **Edit .gitattributes…** open the file at the top of the repository in an editor with syntax highlighting, common lines to add, and an explanation of ignore patterns. While you type, the .gitignore editor previews which untracked files the rules would ignore and which tracked files match but stay tracked: Prism never untracks files. The .gitattributes editor checks each line as you type and refuses to save invalid lines. **Check a file** shows whether a path is tracked, which rule ignores it, and its attributes. Saving shows how many lines change and asks for confirmation; if the file changed on disk in the meantime, nothing is overwritten. |
+| Hooks | **Repository → Hooks…** lists the hooks folder (including one set by `core.hooksPath`), and for each hook whether it exists, is turned on, is executable and will actually be run by Git. Hooks can be created (from Git's sample when there is one), edited, turned off and on again by renaming to `<name>.disabled` (nothing is deleted), and made executable on macOS and Linux. Every change is confirmed. Prism never runs a hook itself. Hooks in a folder outside the repository, links and binary files are shown but cannot be changed here. On Windows, Git for Windows runs any hook file that exists, so there is no executable flag to change. |
 | Submodules | **Repository → Submodules…** lists the submodules, nested ones included, with their state (up to date, not initialized, at a different commit, conflict), recorded commit, address, followed branch and uncommitted changes. You can add a submodule, initialize and update (recursively), synchronize addresses from `.gitmodules`, deinitialize, and remove one safely: deinitializing and removing are confirmed and refused while the submodule has uncommitted changes, and removing keeps its Git data under `.git/modules`. Nested submodules are managed from inside their parent submodule. Git blocks local-folder submodule addresses unless `protocol.file.allow` allows them. |
 | Git LFS | **Repository → Git LFS…** shows whether Git LFS is installed and set up for the repository, the tracked patterns and where they come from, the files in the current commit that are stored in LFS (kept apart from normal Git objects, with whether each is downloaded) and the size of the local LFS storage. Track and stop tracking patterns, set LFS up for the repository, and download, check out or upload LFS files, each after confirmation where it changes something. Without Git LFS installed, the screen says so and changes nothing. Tested on CI where Git LFS is installed; on machines without it only the "not installed" path is tested. |
 | Diagnostics | **Repository → Diagnostics…** shows the size of `.git`, loose and packed objects, garbage files and references, plus branches whose remote branch is gone. On request it checks integrity with `git fsck` (problems, plus unreachable objects that can still be recovered) and finds remote-tracking branches deleted on the remote. Cleanups (`git remote prune`, `git gc`) only run when you choose them and confirm. |
 | Back up and restore | **Repository → Back Up or Restore…** saves a full copy of the repository folder (working files, uncommitted changes, stashes, settings, hooks) or a bare mirror of every reference (`git clone --mirror`) into a new dated folder outside the repository, then verifies it with `git fsck` and compares branches and tags. Restoring checks the backup first, refuses a damaged one, and only restores into a new or empty folder, so nothing is overwritten. |
-| Automation | **Repository → Automation…** keeps, per repository, **commands**, **checks** and **workflows**, plus commit **templates** shared by all repositories, in `~/.git-workflow/config/automation.json`. A **command** is a program with its arguments (`npm test`, `./scripts/lint.sh`), run in the repository or a folder inside it, with a time limit. It runs **without a shell** by default, so `;`, `|`, `&&` and `$( )` are passed on literally and cannot start other programs. Running through the shell must be turned on for each command, with a warning about the risk; shell commands are marked in red. Running a command is confirmed and shows its exit code and output. **Checks** run in git-workflow before a commit or a push: protected branches (such as `main` or `release/*`), a file size limit, forbidden text in added lines, or a command that must succeed. Blocking checks stop the commit or push; others warn and let you continue. Git hooks still run as usual. A **workflow** runs steps in order (commands, pre-commit or pre-push checks, fetch, fast-forward pull, and push after the pre-push checks), stops at the first failure unless told to keep going, and shows each step's progress and output; finished steps are not undone. **Templates** fill the commit form (type, scope, summary, description, references); `{branch}` and `{ticket}` (such as `ABC-123` from `feature/ABC-123-login`) are filled in. Git's own `commit.template` is offered too. On Windows, batch files such as `npm` (`npm.cmd`) can only run with the shell turned on. |
+| Automation | **Repository → Automation…** keeps, per repository, **commands**, **checks** and **workflows**, plus commit **templates** shared by all repositories, in `~/.git-workflow/config/automation.json`. A **command** is a program with its arguments (`npm test`, `./scripts/lint.sh`), run in the repository or a folder inside it, with a time limit. It runs **without a shell** by default, so `;`, `|`, `&&` and `$( )` are passed on literally and cannot start other programs. Running through the shell must be turned on for each command, with a warning about the risk; shell commands are marked in red. Running a command is confirmed and shows its exit code and output. **Checks** run in Prism before a commit or a push: protected branches (such as `main` or `release/*`), a file size limit, forbidden text in added lines, or a command that must succeed. Blocking checks stop the commit or push; others warn and let you continue. Git hooks still run as usual. A **workflow** runs steps in order (commands, pre-commit or pre-push checks, fetch, fast-forward pull, and push after the pre-push checks), stops at the first failure unless told to keep going, and shows each step's progress and output; finished steps are not undone. **Templates** fill the commit form (type, scope, summary, description, references); `{branch}` and `{ticket}` (such as `ABC-123` from `feature/ABC-123-login`) are filled in. Git's own `commit.template` is offered too. On Windows, batch files such as `npm` (`npm.cmd`) can only run with the shell turned on. |
 | GitHub | The **GitHub** menu works with the GitHub repository of the open repository's remote (the remote the branch tracks, else `origin`), through the GitHub account linked in Account Settings. The token stays in the main process and is only sent to `api.github.com`. **Pull Requests…**: list open, closed or all; view one with its description, CI state, reviews and comments; open a new one from a pushed branch (optionally as a draft); comment; merge (merge, squash or rebase, confirmed, with warnings for failing checks, conflicts or requested changes; only the head you reviewed is merged). **Issues…**: list (optionally only those assigned to you), view with comments, create, comment, close and reopen. **CI Status…**: check runs and statuses of the current commit and the latest GitHub Actions runs of the branch, with a confirmed re-run of failed jobs. **Releases…**: list, and create a release (draft by default) from a tag and a branch or commit, with notes generated by GitHub on request; publishing is confirmed. **Notifications…**: your account's unread or all notifications, opened on github.com or marked read. Text from GitHub is shown as plain text. Pages only open on `https://github.com`. GitLab and Bitbucket remotes are recognized and reported as not supported yet; the provider layer is built so they can be added. |
-| Updates | The installed app checks the public [releases repository](https://github.com/Smart-Git-Workflow/git-workflow-releases/releases) about 20 seconds after it starts, then every hour, and again when you switch back to the app or wake the computer if the last check was over 30 minutes ago. When a newer version is out, a system notification and a card in the corner say so, and an **Update** button stays in the toolbar. Clicking any of them shows the version, its release notes and what will happen; **Update now** downloads the installer for your system, checks it against the release's published SHA-256 checksum (a mismatch deletes it and installs nothing), installs it and restarts git-workflow. On macOS the app replaces itself in its folder (it must be able to write there; an app run from the `.dmg` or a translocated copy asks you to move it to Applications first). On Windows the installer runs silently and opens the new version. An AppImage replaces its own file. A `.deb` cannot be installed without your administrator password, so it is saved to Downloads with the `sudo apt install` command to run. If the connection drops or changes during the download (for example `net::ERR_NETWORK_CHANGED` when Wi-Fi or a VPN reconnects), the download restarts by itself up to three times. If an update still fails, a notification says so right away (click it to try again) and the update is announced again 15 minutes later and at later checks until it succeeds. **Skip this version** stops reminders for that version; **Help → Check for Updates…** checks right away, and **Help → Check for Updates Automatically** turns the checks off. Updating waits while a Git operation or a clone is running. Copies run with `npm start` check but cannot install. |
+| Updates | The installed app checks the public [releases repository](https://github.com/Smart-Git-Workflow/git-workflow-releases/releases) about 20 seconds after it starts, then every hour, and again when you switch back to the app or wake the computer if the last check was over 30 minutes ago. When a newer version is out, a system notification and a card in the corner say so, and an **Update** button stays in the toolbar. Clicking any of them shows the version, its release notes and what will happen; **Update now** downloads the installer for your system, checks it against the release's published SHA-256 checksum (a mismatch deletes it and installs nothing), installs it and restarts Prism. On macOS the app replaces itself in its folder (it must be able to write there; an app run from the `.dmg` or a translocated copy asks you to move it to Applications first). On Windows the installer runs silently and opens the new version. An AppImage replaces its own file. A `.deb` cannot be installed without your administrator password, so it is saved to Downloads with the `sudo apt install` command to run. If the connection drops or changes during the download (for example `net::ERR_NETWORK_CHANGED` when Wi-Fi or a VPN reconnects), the download restarts by itself up to three times. If an update still fails, a notification says so right away (click it to try again) and the update is announced again 15 minutes later and at later checks until it succeeds. **Skip this version** stops reminders for that version; **Help → Check for Updates…** checks right away, and **Help → Check for Updates Automatically** turns the checks off. Updating waits while a Git operation or a clone is running. Copies run with `npm start` check but cannot install. |
 | History | Pick any branch in the header. A commit can be cherry-picked onto your branch (commits already on it are marked *on current*), reverted, reset to (soft, mixed or hard), branched from or tagged. Right-click a commit for the same menu. |
 | Branches | Right-click a branch, or open its details, to **merge it into** your branch, **rebase** your branch onto it, tag it, or **delete it on the remote**. |
 | Conflict forecast | After every fetch, the app works out whether merging the default branch (such as `origin/main`), your branch's remote copy, or a teammate's recent branch that changed the same files would conflict with your commits. It uses `git merge-tree`, which changes no files, staging area or branches (it only adds unreferenced objects that Git cleans up later). When something would conflict, a red ⚠ with the number of branches appears next to Fetch. Click it to see each branch, the conflicting files, who last changed them and in which commit, then **Compare…** or **Pull it in now…**. Repositories that would conflict with their default branch are marked on Home and in group overviews. Only committed work is compared; uncommitted changes are not included. Needs Git 2.38 or newer; with older Git it says it is not available rather than guessing. |
@@ -338,7 +351,7 @@ agent or a credential helper.
 ## 5. Groups
 
 A group collects the repositories that make up one application. Create one with
-**New group…** in the sidebar, on Home or with ⌥⌘N. Add repositories with
+**New group…** on the Git page or with ⌥⌘N. Add repositories with
 **Add repositories…** (several folders at once), with **Add \<repository\>** for the one
 that is open, or from the repository menu (**Add to group**). A repository can belong to
 several groups.
@@ -373,13 +386,13 @@ overwritten.
 
 ### Finding a repository or group
 
-The search box on the Home page (**⌘F** / **Ctrl+F**, or **View → Search Repositories and Groups…**) filters every repository git-workflow knows about: recent, registered and grouped ones. It matches the repository name, folder path, current branch and the groups it belongs to; with several words, each must match. It also lists groups, by their name or the names of their repositories; when a group's name matches, groups are listed first. **Enter** opens the first match and **Esc** clears the search. It does not scan the disk for repositories it has never seen; open those once with **Open repository**.
+The search box on the Git page (**⌘F** / **Ctrl+F** on that page, or **View → Find on This Page…**) filters every repository Prism knows about: recent, registered and grouped ones. It matches the repository name, folder path, current branch and the groups it belongs to; with several words, each must match. It also lists groups, by their name or the names of their repositories; when a group's name matches, groups are listed first. **Enter** opens the first match and **Esc** clears the search. It does not scan the disk for repositories it has never seen; open those once with **Open repository**.
 
-Clicking the repository that is already open, on the Home page or in a group, takes you back to it.
+Clicking the repository that is already open, on the Git page or in a group, takes you back to it.
 
 ### Putting repositories in groups
 
-- **From the Home page:** the →| button on a repository's card adds a repository that is in no group to a group (or a new one), or moves one that is already in a group.
+- **From the Git page:** the →| button on a repository's card adds a repository that is in no group to a group (or a new one), or moves one that is already in a group.
 - **From the repository itself:** the group button next to the branch name shows which group the open repository is in. Click it to add it to a group, move it to another group, or create a new group for it.
 - **Cloning straight into a group:** **Clone…** on a group's page clones a repository and adds it to that group. The location starts at the folder where most of the group's repositories live.
 
@@ -389,11 +402,11 @@ Choose **System**, **Light** or **Dark** in the account menu (the round button a
 
 ### Arranging groups
 
-- **Order of groups:** drag a group up or down in the sidebar, or use the move button
+- **Order of groups:** drag a group along the strip above a group page, or use the move button
   (→|) on the group page: **Move to top**, **Move up**, **Move down**, **Move to bottom**.
   The order is saved in `groups.json`.
 - **Moving a repository to another group:** use the move button (→|) on its card in the
-  group page and pick a group, or drag the card onto a group in the sidebar. **Also add**
+  group page and pick a group, or drag the card onto a group in the strip above. **Also add**
   in the menu (or holding ⌥ while dropping) keeps it in the current group as well.
   Dependencies only apply inside one group, so the ones it had in the old group are
   removed; the app lists them and asks first. Moving never touches the repository folder.
@@ -631,10 +644,13 @@ output and an error category (`conflict`, `dirty`, `auth`, `network`, `busy`, `s
   with Git's message. Executables are looked up on `PATH` with the platform's separator
   and, on Windows, its `PATHEXT` extensions.
 
+The Developer Workspace has its own rules, described under
+[Security](docs/developer-workspace.md#security).
+
 ## 9. Known limitations
 
 - **The account protects the app, not the disk.** It keeps other people at this computer
-  out of git-workflow and protects the GitHub token, but repositories and
+  out of Prism and protects the GitHub token, but repositories and
   `~/.git-workflow` remain ordinary files. Use FileVault or disk encryption for those.
 - **One account per user of the computer.**
 - **Platform support** is described in [Platform support](#platform-support).
@@ -668,7 +684,12 @@ hand before a merge. Only what those tests exercise counts as verified:
 | Area | macOS | Linux | Windows |
 |---|---|---|---|
 | Git services, workflow actions, engine (automated tests) | verified by CI | verified by CI | verified by CI |
+| Developer Workspace services (automated tests) | Intel: run by hand, also against a real Docker Engine | run by hand in a Debian container | not verified |
+| Developer Workspace in the app (end-to-end tests) | Intel: run by hand | run by hand in a Debian container with a virtual display | not verified |
 | Desktop app (window, menus, Trash, Touch ID, installers) | checked by hand | not verified | not verified |
+
+The Linux runs had no desktop session, so the keyring, system notifications, folder
+dialogs and Linux packages are not verified there.
 
 On Windows, Git hooks, `ext::` remotes and the GitHub credential helper run through the
 `sh` that Git for Windows installs.
@@ -740,6 +761,9 @@ templates/                   global.config, repository.conf.example
 uninstall.sh                 removes the shell block of earlier versions
 ```
 
+The Developer Workspace (`src/workspace/`) is separate from the Git modules and described
+in [its own architecture section](docs/developer-workspace.md#architecture).
+
 - Each workflow action is an `Action` subclass that declares what it needs
   (`Needs.REGISTRY`, `REPOSITORY` or `CONFIGURATION`). `WorkflowRunner.run(id, options)`
   loads the repository and its configuration, checks the registration, and returns an
@@ -773,3 +797,17 @@ To check the app itself, `npm run smoke` in `desktop/` starts with an empty, tem
 app data folder, creates an account with a random password, switches through Home, every
 view and the first group's dashboard, locks the app and checks that a repository request
 is refused, and reports renderer errors.
+
+The Developer Workspace has more suites:
+
+```bash
+npm run test:e2e                          # the real app in Electron; needs npm install in desktop/
+npm run test:coverage                     # line and branch coverage of src/
+TEST_DOCKER_ENGINE=1 npm test             # also the tests that use your Docker Engine
+```
+
+The end-to-end tests use temporary folders and a fake Docker. The Docker Engine tests need
+the image `redis:7`, create only objects named `gwtest…`, and remove them. To
+check a packaged app, run `npm run pack` in `desktop/` and start the result with
+`--smoke=<repository> --screenshots=<folder>`. Use a clone you can throw away: the smoke
+run creates branches, commits and tags in it.

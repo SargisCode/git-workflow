@@ -5,7 +5,7 @@ import { AuthScreen } from './auth.js';
 import { CloneDialog } from './clone.js';
 import { ConflictDialog } from './conflicts.js';
 import { GitActions } from './git-actions.js';
-import { button, h, icon, replace } from './dom.js';
+import { button, h, icon, monogram, replace } from './dom.js';
 import { colorFor, initials, plural, timeAgo } from './format.js';
 import { hydrateIcons } from './icons.js';
 import { CleanDialog } from './clean.js';
@@ -34,14 +34,38 @@ import { GroupView } from './views/group.js';
 import { HistoryView } from './views/history.js';
 import { ForecastBadge } from './forecast.js';
 import { HomeView } from './views/home.js';
+import { NoRepositoryView, RemotesView, RepositoryView, TagsView } from './views/repository.js';
+import { LogsView } from './views/workspace/logs.js';
+import { Sidebar } from './navigation.js';
+import { problemsOf } from './workspace/problems.js';
 import { StashesView } from './views/stashes.js';
+import { DockerView } from './views/workspace/docker.js';
+import { EnvironmentsView } from './views/workspace/environments.js';
+import { MonitoringView } from './views/workspace/monitoring.js';
+import { OverviewView } from './views/workspace/overview.js';
+import { ProjectsView } from './views/workspace/projects.js';
+import { RunsView } from './views/workspace/runs.js';
+import { SettingsView } from './views/workspace/settings.js';
+import { TerminalView } from './views/workspace/terminal.js';
+import { WorkspaceActions } from './workspace/actions.js';
+import { editConfiguration } from './workspace/configuration-editor.js';
+import { GitStates } from './workspace/git-states.js';
+import { notificationMenu } from './workspace/notifications.js';
+import { registerProject } from './workspace/project-dialogs.js';
+import { quickOpen } from './workspace/quick-open.js';
+import { LIVE, WorkspaceStore } from './workspace/store.js';
+import { ws } from './workspace/api.js';
 
 const $ = (id) => document.getElementById(id);
+const WORKSPACE_VIEWS = new Set(['overview', 'projects', 'runs', 'terminal', 'docker', 'environments', 'monitoring', 'logs', 'settings']);
+const REPOSITORY_VIEWS = new Set(['repository', 'changes', 'history', 'branches', 'remotes', 'stashes', 'tags']);
 const PULL_MODES = {
   'ff-only': { label: 'Fast-forward only', detail: 'Safest: refuses if your branch has diverged.' },
   rebase: { label: 'Rebase', detail: 'Replay your local commits on top of the remote ones.' },
   merge: { label: 'Merge', detail: 'Create a merge commit when both sides have new commits.' },
 };
+
+const wsQuiet = (operation, args) => ws(operation, args).catch(() => null);
 
 class App {
   state = null;
@@ -49,7 +73,7 @@ class App {
   stacks = [];
   stashes = [];
   summary = null;
-  view = 'home';
+  view = 'overview';
   group = null;
   groups = [];
   account = null;
@@ -61,8 +85,27 @@ class App {
     history: new HistoryView(this),
     branches: new BranchesView(this),
     stashes: new StashesView(this),
+    repository: new RepositoryView(this),
+    remotes: new RemotesView(this),
+    tags: new TagsView(this),
     group: new GroupView(this),
+    overview: new OverviewView(this),
+    projects: new ProjectsView(this),
+    runs: new RunsView(this),
+    terminal: new TerminalView(this),
+    docker: new DockerView(this),
+    environments: new EnvironmentsView(this),
+    monitoring: new MonitoringView(this),
+    logs: new LogsView(this),
+    settings: new SettingsView(this),
   };
+  #shown = null;
+  #returnTo = null;
+  #noRepository = new NoRepositoryView(this);
+  sidebar = new Sidebar(this, { nav: document.getElementById('sidebar-nav'), foot: document.getElementById('sidebar-foot') });
+  store = new WorkspaceStore();
+  gitStates = new GitStates(this);
+  actions = new WorkspaceActions(this);
   #busy = 0;
   #fetching = false;
   #fetchTimer = null;
@@ -94,6 +137,22 @@ class App {
   fetchStatus = { running: false, error: null, lastFetched: null };
   autoFetch = localStorage.getItem('autoFetch') !== 'off';
 
+  get activeView() {
+    return this.needsRepository ? this.#noRepository : this.#views[this.view];
+  }
+
+  get needsRepository() {
+    return REPOSITORY_VIEWS.has(this.view) && !this.state;
+  }
+
+  get inRepository() {
+    return REPOSITORY_VIEWS.has(this.view) && Boolean(this.state);
+  }
+
+  get inWorkspace() {
+    return WORKSPACE_VIEWS.has(this.view);
+  }
+
   call(method, args) {
     return call(method, args);
   }
@@ -108,6 +167,10 @@ class App {
     this.#bindChrome();
     window.gitWorkflow.onCommand((command) => this.command(command));
     this.updates.listen();
+    this.store.listen(() => !this.locked);
+    this.store.subscribe(() => this.#renderWorkspaceStatus());
+    this.store.subscribe(({ docker }) => this.#dockerChanged(docker.available));
+    this.#watchDocker();
     this.activity.start();
     expectRepositoryState(() => (this.state ? { head: this.state.repository.head ?? null } : null));
     this.#startAutoFetch();
@@ -125,19 +188,37 @@ class App {
     this.groups = this.summary.groups.groups;
     if (this.summary.groups.error) showError(this.summary.groups.error);
     this.state = null;
-    this.view = this.summary.repository ? 'changes' : 'home';
+    await this.store.refresh();
+    if (this.locked) return;
+    void this.#loadDocker();
+    this.view = this.#firstView();
     this.#views.home.invalidate();
     await this.refresh();
     await this.updates.refresh();
   }
 
+  #firstView() {
+    if (this.#returnTo) return this.#returnTo;
+    if (this.summary.repository) return 'changes';
+    const page = this.store.data.settings?.general.startupPage ?? 'overview';
+    return page === 'git' ? 'home' : page;
+  }
+
   async #lockScreen(reason) {
+    if (!this.locked) this.#returnTo = this.view === 'group' ? null : this.view;
     this.locked = true;
+    this.#leaveView();
+    for (const view of WORKSPACE_VIEWS) this.#views[view].reset?.();
+    this.store.reset();
+    this.gitStates.reset();
     closePopover();
     replace($('overlay-root'));
     replace($('toasts'));
     replace($('view'));
-    Object.assign(this, { state: null, summary: null, account: null, branches: { local: [], remote: [] }, stashes: [], groups: [] });
+    replace($('workspace-view'));
+    replace($('workspace-status'));
+    this.#dockerWasAvailable = false;
+    Object.assign(this, { gitOverview: null, dockerContainers: [], state: null, summary: null, account: null, branches: { local: [], remote: [] }, stashes: [], groups: [] });
     $('app').hidden = true;
     this.#auth.show(await call('auth.status'), { reason });
   }
@@ -184,7 +265,6 @@ class App {
       this.state = null;
     }
     if (this.locked) return;
-    if (!this.state && this.view !== 'group') this.view = 'home';
     $('app').hidden = false;
     this.#renderChrome();
     await this.#renderView();
@@ -192,7 +272,17 @@ class App {
   }
 
   async show(view) {
-    if (this.locked || !this.#views[view] || view === 'group' || (view !== 'home' && !this.state)) return;
+    if (this.locked || !this.#views[view] || view === 'group') return;
+    this.#views[view].home?.();
+    await this.#go(view);
+  }
+
+  routed() {
+    if (!this.locked) this.#renderChrome();
+  }
+
+  async #go(view) {
+    if (this.locked) return;
     if (view === 'home') this.#views.home.invalidate();
     this.view = view;
     closePopover();
@@ -336,9 +426,149 @@ class App {
     await this.refresh();
   }
 
+  async openTerminal(id) {
+    const opened = this.#views.terminal.open(id);
+    if (this.view !== 'terminal') await this.#go('terminal');
+    await opened;
+  }
+
+  openMonitoring(tab) {
+    this.#views.monitoring.open(tab);
+    return this.#go('monitoring');
+  }
+
+  async openProject(id, tab = 'overview') {
+    this.#views.projects.open(id, tab);
+    await this.#go('projects');
+    await wsQuiet('projects.open', { id });
+  }
+
+  openExecution(id) {
+    this.#views.runs.open(id);
+    return this.#go('runs');
+  }
+
+  openRuns(tab, configurationId = null) {
+    this.#views.runs.show(tab, configurationId);
+    return this.#go('runs');
+  }
+
+  async openConfiguration(id) {
+    const configuration = this.store.data.configurations.find((entry) => entry.id === id);
+    if (configuration) await editConfiguration(this, { configuration });
+  }
+
+  openEnvironment(id) {
+    this.#views.environments.open(id);
+    return this.#go('environments');
+  }
+
+  openContainer(id) {
+    this.openDocker('containers');
+    this.#views.docker.inspect(id);
+  }
+
+  openDocker(tab) {
+    this.#views.docker.open(tab);
+    return this.#go('docker');
+  }
+
+  openSettings(category) {
+    this.#views.settings.open(category);
+    return this.#go('settings');
+  }
+
+  openLogs(source) {
+    this.#views.logs.open(source);
+    return this.#go('logs');
+  }
+
+  openActivity(entry) {
+    const { kind, id, executionId, projectId } = entry.source ?? {};
+    if (executionId && this.store.execution(executionId)) return this.openExecution(executionId);
+    if (kind === 'environment' && this.store.data.environments.some((item) => item.id === id)) return this.openEnvironment(id);
+    if (kind === 'terminal' && this.store.data.terminals.some((item) => item.id === id)) return this.openTerminal(id);
+    if (kind === 'container' || kind === 'docker') return this.openDocker('containers');
+    if (kind === 'job') return this.openDocker('jobs');
+    if (projectId && this.store.project(projectId)) return this.openProject(projectId);
+    if (kind === 'project' && this.store.project(id)) return this.openProject(id);
+    return this.openLogs({ kind: 'application', id: 'git-workflow', name: 'Application events' });
+  }
+
+  gitOverview = null;
+  dockerSummary = null;
+  dockerContainers = [];
+  #dockerTimer = null;
+  #dockerLoading = false;
+  #dockerWasAvailable = false;
+
+  #dockerChanged(available) {
+    if (this.#dockerWasAvailable === available) return;
+    this.#dockerWasAvailable = available;
+    void this.#loadDocker();
+  }
+
+  async #loadDocker() {
+    if (this.locked || this.#dockerLoading) return;
+    if (!this.store.data.docker.available) {
+      this.dockerSummary = null;
+      return;
+    }
+    this.#dockerLoading = true;
+    try {
+      const [containers, images] = await Promise.all([ws('containers.list'), ws('images.list').catch(() => [])]);
+      const running = containers.filter((entry) => entry.state === 'running').length;
+      const changed = JSON.stringify([running, containers.length, images.length]) !== JSON.stringify([this.dockerSummary?.running, this.dockerSummary?.total, this.dockerSummary?.images]);
+      this.dockerSummary = { running, stopped: containers.length - running, total: containers.length, images: images.length };
+      this.dockerContainers = containers;
+      if (changed && this.view === 'overview') this.#views.overview.update();
+    } catch {
+      this.dockerSummary = null;
+    } finally {
+      this.#dockerLoading = false;
+    }
+  }
+
+  #watchDocker() {
+    clearInterval(this.#dockerTimer);
+    this.#dockerTimer = setInterval(() => document.visibilityState === 'visible' && void this.#loadDocker(), 20_000);
+    this.store.onEvent((event) => /^(container|docker|compose)\./.test(event.type) && void this.#loadDocker());
+    this.store.onEvent((event) => {
+      if (event.type !== 'environment.failed' || !this.store.data.settings?.environments?.openLogOnFailure || this.locked) return;
+      this.openLogs({ kind: 'environment', id: event.source.id, name: event.source.name });
+    });
+  }
+
+  toggleSidebar() {
+    this.sidebar.collapsed = !this.sidebar.collapsed;
+  }
+
+  async find() {
+    if (this.activeView.focusSearch) return this.activeView.focusSearch();
+    return this.searchRepositories();
+  }
+
+  async openNotification(entry) {
+    void wsQuiet('notifications.markRead', { id: entry.id });
+    const { executionId, environmentId, projectId, kind } = entry.target ?? {};
+    if (executionId && this.store.execution(executionId)) return this.openExecution(executionId);
+    if (environmentId) return this.openEnvironment(environmentId);
+    if (projectId && this.store.project(projectId)) return this.openProject(projectId);
+    return kind === 'docker' || entry.type.startsWith('docker') || entry.type.startsWith('container') ? this.openDocker('containers') : this.show('overview');
+  }
+
   #globalCommands() {
     return {
-      home: () => this.show('home'),
+      'quick-open': () => quickOpen(this),
+      'register-project': () => registerProject(this),
+      'new-terminal': () => this.actions.openTerminal(),
+      'stop-all': () => this.actions.stopAll(),
+      quitting: () => toast('info', 'Stopping processes…', { detail: 'Prism quits when they have ended.' }),
+      home: () => this.show('overview'),
+      repositories: () => this.show('home'),
+      'toggle-sidebar': () => this.toggleSidebar(),
+      settings: () => this.show('settings'),
+      find: () => this.find(),
       'search-repositories': () => this.searchRepositories(),
       'appearance-changed': () => this.#appearanceChanged(),
       account: () => new AccountSettings(this).open(),
@@ -346,7 +576,7 @@ class App {
       clone: () => this.cloneRepository(),
       init: () => this.createRepository(),
       'new-group': () => this.newGroup(),
-      refresh: () => this.refresh(),
+      refresh: () => this.reload(),
       activity: () => this.activity.openLog(),
     };
   }
@@ -364,9 +594,9 @@ class App {
       'remove-repository': () => this.removeRepository(this.#mainDirectory()),
       'undo-commit': () => this.git.undoLastCommit(),
       'force-push': () => this.git.forcePush(),
-      tags: () => this.git.tagsDialog(),
+      tags: () => this.show('tags'),
       'new-tag': () => this.git.createTag(),
-      remotes: () => this.git.remotesDialog(),
+      remotes: () => this.show('remotes'),
       reflog: () => this.reflog.open(),
       clean: () => this.cleaner.open(),
       worktrees: () => this.worktreeList.open(),
@@ -397,7 +627,7 @@ class App {
   async #closeRepository() {
     this.summary = await call('session.close');
     this.state = null;
-    if (this.view !== 'group') this.view = 'home';
+    if (REPOSITORY_VIEWS.has(this.view)) this.view = 'home';
     return this.refresh();
   }
 
@@ -409,12 +639,19 @@ class App {
     }
     if (this.locked) return;
     if (command.startsWith('view:')) return this.show(command.slice(5));
+    if (command.startsWith('docker:')) return this.openDocker(command.slice(7));
+    if (command.startsWith('workspace:notification:')) {
+      await this.store.refresh();
+      const entry = this.store.data.notifications.find(({ id }) => id === command.slice(23));
+      return entry ? this.openNotification(entry) : undefined;
+    }
     if (command.startsWith('group:')) return this.showGroup(command.slice(6));
+    if (command.startsWith('open-path:')) return this.openRepository(command.slice(10));
     const global = this.#globalCommands();
     if (Object.hasOwn(global, command)) return global[command]();
     if (!this.state) return;
     if (command.startsWith('branch:')) {
-      await this.show('branches');
+      await this.#go('branches');
       return this.#views.branches.openDetails(command.slice(7));
     }
     const commands = this.#repositoryCommands();
@@ -474,13 +711,94 @@ class App {
   }
 
   async #renderView() {
-    const view = this.#views[this.view];
-    $('view-title').textContent = view.title();
-    await view.render($('view'));
+    const view = this.activeView;
+    if (this.#shown !== view) this.#leaveView();
+    this.#shown = view;
+    this.#renderTitle();
+    $('workspace-view').hidden = !this.inWorkspace;
+    $('view').hidden = this.inWorkspace;
+    await view.render($(this.inWorkspace ? 'workspace-view' : 'view'));
+    this.#renderTitle();
+  }
+
+  #leaveView() {
+    this.#shown?.unmount?.();
+    this.#shown = null;
+  }
+
+  async reload() {
+    await Promise.all([this.refresh(), this.store.refresh(), this.activeView.reload?.()]);
+  }
+
+  #renderTitle() {
+    const view = this.activeView;
+    const title = view.title();
+    $('view-title').textContent = title;
+    $('view-title').classList.toggle('visually-hidden', Boolean(view.headed));
+    document.title = `${title} · Prism`;
+    replace($('breadcrumb'), this.#trail(view).map((step) => [step.run ? h('button', { type: 'button', onClick: step.run }, step.label) : h('span', { class: 'crumb' }, step.label), icon('chevronRight')]));
+  }
+
+  #trail(view) {
+    if (!this.inRepository) return view.trail?.() ?? [];
+    const git = { label: 'Git', run: () => this.show('home') };
+    if (this.view === 'repository') return [git];
+    return [git, { label: this.state.repository.name, run: () => this.show('repository') }];
+  }
+
+  refreshStatus() {
+    this.#renderWorkspaceStatus();
+  }
+
+  retitle() {
+    if (!this.locked) this.#renderTitle();
+  }
+
+  #route() {
+    const { executions, environments, terminals } = this.store.data;
+    const live = executions.filter((entry) => LIVE.has(entry.state)).length;
+    const failed = this.store.failedRuns().length;
+    const active = environments.filter((entry) => !['idle', 'stopped'].includes(entry.status.state));
+    const broken = active.some((entry) => entry.status.state === 'failed');
+    const shells = terminals.filter((entry) => entry.status === 'active').length;
+    const badge = (count, tone, title) => (count ? { count: String(count), tone, title } : null);
+    const inGit = this.view === 'group' || REPOSITORY_VIEWS.has(this.view);
+    return {
+      active: inGit ? 'home' : this.view,
+      problems: this.store.loaded ? problemsOf(this).length : null,
+      badges: {
+        runs: badge(live || failed, !live && failed ? 'bad' : 'ok', `${live} running, ${failed} failed`),
+        environments: badge(active.length, broken ? 'bad' : 'ok', `${active.length} active${broken ? ', one or more failed' : ''}`),
+        terminal: badge(shells, '', plural(shells, 'open terminal')),
+        home: this.state ? badge(this.state.files.length, '', `${plural(this.state.files.length, 'change')} in ${this.state.repository.name}`) : null,
+        settings: $('update-button').hidden ? null : { count: '1', tone: 'ok', title: 'an update is available' },
+      },
+    };
+  }
+
+  #renderWorkspaceStatus() {
+    if (this.locked) return;
+    const { executions, notifications, docker } = this.store.data;
+    const live = executions.filter((entry) => LIVE.has(entry.state)).length;
+    const failed = this.store.failedRuns().length;
+    const unread = notifications.filter((entry) => !entry.readAt).length;
+    this.sidebar.render(this.#route());
+    $('notifications-count').hidden = !unread;
+    $('notifications-button').title = unread ? `${plural(unread, 'new notification')}` : 'Notifications';
+    $('notifications-button').setAttribute('aria-label', $('notifications-button').title);
+    const connected = docker.available;
+    $('docker-status').className = `header-chip ${connected ? 'ok' : 'off'}`;
+    $('docker-status-label').textContent = connected ? 'Docker' : 'Docker off';
+    $('docker-status').title = connected ? `Docker is connected${docker.engineVersion ? `, engine ${docker.engineVersion}` : ''}` : docker.message || 'Docker is not connected';
+    const item = (kind, label, run) => h('button', { type: 'button', class: 'status-line ws-status', onClick: run }, h('span', { class: `dot ${kind}` }), label);
+    replace($('workspace-status'), live ? item('ok', `${live} running`, () => this.show('runs')) : null, failed ? item('error', `${failed} failed`, () => this.openRuns('failed')) : null);
   }
 
   #bindChrome() {
-    for (const node of document.querySelectorAll('.nav-item')) node.addEventListener('click', () => this.show(node.dataset.view));
+    for (const node of document.querySelectorAll('#repo-nav .nav-item')) node.addEventListener('click', () => this.show(node.dataset.view));
+    $('sidebar-toggle').addEventListener('click', () => this.toggleSidebar());
+    $('docker-status').addEventListener('click', () => this.openDocker('containers'));
+    $('new-terminal-button').addEventListener('click', () => this.actions.openTerminal());
     $('repo-switcher').addEventListener('click', () => this.#repoMenu());
     $('branch-button').addEventListener('click', () => this.#branchMenu());
     $('group-button').addEventListener('click', (event) => this.state && this.groupMenu(event.currentTarget, this.state.repository.root));
@@ -488,71 +806,12 @@ class App {
     $('pull-button').addEventListener('click', () => this.command('pull'));
     $('pull-mode').addEventListener('click', () => this.#pullMenu());
     $('push-button').addEventListener('click', () => this.command('push'));
-    $('refresh-button').addEventListener('click', () => this.refresh());
-    $('new-group').addEventListener('click', () => this.newGroup());
+    $('refresh-button').addEventListener('click', () => this.reload());
+    $('quick-open').addEventListener('click', () => quickOpen(this));
+    $('quick-open-key').textContent = window.gitWorkflow.platform === 'darwin' ? '⌘K' : 'Ctrl K';
+    $('notifications-button').addEventListener('click', (event) => notificationMenu(this, event.currentTarget));
     $('account-button').addEventListener('click', () => this.#accountMenu());
     window.addEventListener('focus', () => !this.locked && this.#busy === 0 && $('overlay-root').childElementCount === 0 && this.refresh());
-  }
-
-  #renderGroupNav() {
-    const nav = $('group-nav');
-    const clear = () => nav.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((node) => node.classList.remove('drop-before', 'drop-after', 'drop-into'));
-    replace(
-      nav,
-      this.groups.map((group, index) => {
-        const node = h(
-          'button',
-          { type: 'button', draggable: 'true', class: `nav-item rail-item${this.view === 'group' && this.group === group.name ? ' active' : ''}`, title: `${group.name} · ${plural(group.repositories.length, 'repository', 'repositories')}. Drag to reorder.`, onClick: () => this.showGroup(group.name) },
-          h('span', { class: 'rail-tile monogram', style: `--tile:${colorFor(group.name)}` }, initials(group.name)),
-          h('span', { class: 'rail-label' }, group.name),
-        );
-        const after = (event) => {
-          const box = node.getBoundingClientRect();
-          return event.clientY > box.top + box.height / 2;
-        };
-        node.addEventListener('dragstart', (event) => {
-          event.dataTransfer.setData('application/x-git-workflow-group', group.name);
-          event.dataTransfer.effectAllowed = 'move';
-          node.classList.add('dragging');
-        });
-        node.addEventListener('dragend', () => {
-          node.classList.remove('dragging');
-          clear();
-        });
-        node.addEventListener('dragover', (event) => {
-          const types = event.dataTransfer.types;
-          if (types.includes('application/x-git-workflow-group')) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'move';
-            clear();
-            node.classList.add(after(event) ? 'drop-after' : 'drop-before');
-          } else if (types.includes('application/x-git-workflow-repository')) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = event.altKey ? 'copy' : 'move';
-            clear();
-            node.classList.add('drop-into');
-          }
-        });
-        node.addEventListener('dragleave', () => node.classList.remove('drop-before', 'drop-after', 'drop-into'));
-        node.addEventListener('drop', (event) => {
-          event.preventDefault();
-          clear();
-          const moving = event.dataTransfer.getData('application/x-git-workflow-group');
-          if (moving) {
-            const from = this.groups.findIndex((entry) => entry.name === moving);
-            let to = index + (after(event) ? 1 : 0);
-            if (from < to) to -= 1;
-            if (from !== -1 && from !== to) void this.moveGroup(moving, to);
-            return;
-          }
-          try {
-            const repository = JSON.parse(event.dataTransfer.getData('application/x-git-workflow-repository') || 'null');
-            if (repository?.group && repository.path && repository.group !== group.name) void this.moveRepository(repository.group, group.name, repository.path, { keep: event.altKey });
-          } catch {}
-        });
-        return node;
-      }),
-    );
   }
 
   async moveGroup(name, index) {
@@ -575,7 +834,7 @@ class App {
     ];
     popover(anchor, (node, close) =>
       node.append(
-        h('div', { class: 'popover-label' }, 'Position in the sidebar'),
+        h('div', { class: 'popover-label' }, 'Position of the group'),
         h('div', { class: 'popover-list' }, choices.map(([label, to, enabled]) => h('button', { type: 'button', class: 'popover-item', disabled: !enabled, onClick: () => {
           close();
           void this.moveGroup(name, to);
@@ -602,7 +861,7 @@ class App {
     if (memberOf.length === 1 && this.groups.length > 1) return this.moveRepositoryMenu(anchor, memberOf[0].name, dir);
     const movable = this.groups.length > 1 ? memberOf : [];
     const name = dir.split(/[\\/]/).at(-1);
-    const tile = (group) => h('span', { class: 'rail-tile monogram mini', style: `--tile:${colorFor(group.name)}` }, initials(group.name));
+    const tile = (group) => monogram(group.name, colorFor(group.name), initials(group.name));
     const item = (content, onClick, title = '') => h('button', { type: 'button', class: 'popover-item', title, onClick }, ...content);
     popover(anchor, (node, close) => {
       const run = (task) => () => {
@@ -641,7 +900,7 @@ class App {
                   close();
                   void this.moveRepository(from, group.name, dir);
                 } },
-                h('span', { class: 'rail-tile monogram mini', style: `--tile:${colorFor(group.name)}` }, initials(group.name)),
+                monogram(group.name, colorFor(group.name), initials(group.name)),
                 h('span', { class: 'grow' }, group.name),
                 there ? h('span', { class: 'muted' }, 'already there') : null,
               ),
@@ -687,7 +946,8 @@ class App {
   #renderAccount() {
     const account = this.account;
     if (!account) return replace($('account-button'));
-    $('account-button').title = `${account.username} · Account (⌘,)`;
+    $('account-button').title = `${account.username}: account and appearance`;
+    $('account-button').setAttribute('aria-label', $('account-button').title);
     replace($('account-button'), h('span', { class: 'account-avatar' }, account.username.slice(0, 1).toUpperCase()));
   }
 
@@ -700,13 +960,17 @@ class App {
         account
           ? h('div', { class: 'account-menu-head' }, h('span', { class: 'account-avatar large' }, account.username.slice(0, 1).toUpperCase()), h('span', { class: 'repo-text' }, h('span', { class: 'repo-name' }, account.username), h('span', { class: 'account-sub' }, account.github.linked ? `GitHub: @${account.github.login}` : 'Signed in on this computer')))
           : null,
-        this.#appearancePicker(),
-        h('div', { class: 'popover-list' }, item('user', 'Account settings…', '⌘,', () => this.command('account')), item('lock', 'Lock git-workflow', '⌘L', () => call('auth.lock'))),
+        this.appearancePicker(),
+        h('div', { class: 'popover-list' }, item('user', 'Account settings…', null, () => this.command('account')), item('settings', 'Settings', this.#keys(','), () => this.show('settings')), item('lock', 'Lock Prism', '⌘L', () => call('auth.lock'))),
       );
     });
   }
 
-  #appearancePicker() {
+  #keys(key) {
+    return window.gitWorkflow.platform === 'darwin' ? `⌘${key}` : `Ctrl+${key}`;
+  }
+
+  appearancePicker() {
     const choices = [
       ['system', 'monitor', 'System'],
       ['light', 'sun', 'Light'],
@@ -740,20 +1004,23 @@ class App {
   }
 
   #renderChrome() {
-    const grouped = this.view === 'group';
-    const overview = grouped || this.view === 'home';
-    document.body.classList.toggle('overview-mode', overview);
-    document.body.classList.toggle('has-repository', Boolean(this.state));
-    this.#renderGroupNav();
     this.#renderAccount();
-    $('repo-nav').hidden = !this.state;
-    for (const node of document.querySelectorAll('#home-nav .nav-item')) node.classList.toggle('active', this.view === 'home');
-    for (const node of document.querySelectorAll('#repo-nav .nav-item')) node.classList.toggle('active', !overview && node.dataset.view === this.view);
+    this.#renderWorkspaceStatus();
+    this.#renderTitle();
+    $('repo-bar').hidden = !this.inRepository;
+    for (const node of document.querySelectorAll('#repo-nav .nav-item')) {
+      const active = node.dataset.view === this.view;
+      node.classList.toggle('active', active);
+      if (active) node.setAttribute('aria-current', 'page');
+      else node.removeAttribute('aria-current');
+    }
     if (!this.state) {
       $('repo-name').textContent = 'Open a repository';
       $('repo-path').textContent = 'Recent, groups, clone…';
+      replace($('tree-state'));
+      $('tree-state').className = 'tree-state';
       replace($('banners'));
-      replace($('sidebar-status'), h('div', { class: 'status-line' }, h('span', { class: 'dot' }), 'No repository open'));
+      replace($('sidebar-status'));
       this.forecast.update();
       return;
     }
@@ -768,6 +1035,9 @@ class App {
       $(id).textContent = count;
     };
     badge('badge-changes', files.length);
+    const clean = files.length === 0;
+    $('tree-state').className = `tree-state status pill ${clean ? 'green' : 'amber'}`;
+    replace($('tree-state'), icon(clean ? 'circleCheck' : 'circleDot'), h('span', {}, clean ? 'Clean working tree' : plural(files.length, 'change')));
     badge('badge-branches', this.branches.local.length);
     badge('badge-stashes', this.stashes.length);
 
@@ -822,23 +1092,13 @@ class App {
         ),
       );
     }
-    if (!repository.registered && repository.mode === 'configured') {
-      banners.push(
-        h(
-          'div',
-          { class: 'banner' },
-          icon('info'),
-          h('span', { class: 'grow' }, 'This repository is not registered, so git-workflow runs with its defaults. Register it to give it its own components and rules.'),
-          button('Register', { small: true, onClick: () => this.act(() => call('session.register'), 'Registered.') }),
-        ),
-      );
-    }
     for (const warning of repository.warnings) banners.push(h('div', { class: 'banner' }, icon('alert'), h('span', { class: 'grow' }, warning)));
-    replace($('banners'), overview ? [] : banners);
+    replace($('banners'), this.inRepository ? banners : []);
 
     replace(
       $('sidebar-status'),
-      h('div', { class: 'status-line status-path', title: repository.root }, icon('folder'), `\u200e${repository.root}\u200e`),
+      h('button', { type: 'button', class: 'status-line', title: `${repository.root}\nShow the repository`, onClick: () => this.show('repository') }, icon('repo'), repository.name, repository.branch ? ` · ${repository.branch}` : ''),
+      this.inRepository ? h('div', { class: 'status-line status-path', title: repository.root }, `\u200e${repository.root}\u200e`) : null,
       h('div', { class: 'status-line' }, h('span', { class: `dot ${repository.registered ? 'ok' : 'warn'}` }), repository.registered ? 'Registered' : 'Not registered'),
       h('div', { class: 'status-line' }, h('span', { class: 'dot' }), `${repository.stagingMode === 'isolated' ? 'Isolated' : 'Shared'} staging`),
       repository.upstream ? h('div', { class: 'status-line' }, h('span', { class: 'dot ok' }), `Tracking ${repository.upstream}`) : null,
@@ -945,11 +1205,11 @@ class App {
         : null,
       usage.groups.length ? { key: 'groups', label: `${usage.groups.length === 1 ? 'Group' : 'Groups'}: ${usage.groups.join(', ')}`, detail: `Take it out of ${usage.groups.length === 1 ? 'this group' : 'these groups'}.` } : null,
     ].filter(Boolean);
-    if (!options.length) return toast('info', `${usage.name} is not kept anywhere in git-workflow.`);
+    if (!options.length) return toast('info', `${usage.name} is not kept anywhere in Prism.`);
     const boxes = Object.fromEntries(options.map((option) => [option.key, h('input', { type: 'checkbox', checked: true })]));
     const request = await dialog({
-      title: `Remove ${usage.name} from git-workflow?`,
-      description: usage.exists ? 'The folder, its files and its Git history are not touched.' : 'The folder no longer exists; this only removes what git-workflow remembers about it.',
+      title: `Remove ${usage.name} from Prism?`,
+      description: usage.exists ? 'The folder, its files and its Git history are not touched.' : 'The folder no longer exists; this only removes what Prism remembers about it.',
       body: [
         h('div', { class: 'remove-path', title: usage.path }, icon('repo'), h('span', {}, usage.path)),
         h(
@@ -978,7 +1238,7 @@ class App {
       if (parts.length) toast('success', `Removed ${usage.name} from ${parts.join(', ')}.`, { detail: 'The folder was not changed.' });
       if (result.closed) {
         this.state = null;
-        if (this.view !== 'group') this.view = 'home';
+        if (REPOSITORY_VIEWS.has(this.view)) this.view = 'home';
       }
       this.summary = await call('session.summary');
       this.#views.home.invalidate();
@@ -1405,10 +1665,10 @@ class App {
           h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.#openRepository()) }, icon('folder'), h('span', { class: 'grow' }, 'Open repository…')),
           h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.cloneRepository()) }, icon('fetch'), h('span', { class: 'grow' }, 'Clone repository…')),
           h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.createRepository()) }, icon('plus'), h('span', { class: 'grow' }, 'New repository…')),
-          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.git.remotesDialog()) }, icon('fetch'), h('span', { class: 'grow' }, 'Remotes…')) : null,
-          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.git.tagsDialog()) }, icon('tag'), h('span', { class: 'grow' }, 'Tags…')) : null,
+          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.show('remotes')) }, icon('remote'), h('span', { class: 'grow' }, 'Remotes')) : null,
+          current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), this.show('tags')) }, icon('tag'), h('span', { class: 'grow' }, 'Tags')) : null,
           current ? h('button', { type: 'button', class: 'popover-item', onClick: () => (close(), call('shell.reveal')) }, icon('repo'), h('span', { class: 'grow' }, 'Reveal in Finder')) : null,
-          current ? h('button', { type: 'button', class: 'popover-item danger', onClick: () => (close(), this.removeRepository(this.#mainDirectory())) }, icon('trash'), h('span', { class: 'grow' }, 'Remove from git-workflow…')) : null,
+          current ? h('button', { type: 'button', class: 'popover-item danger', onClick: () => (close(), this.removeRepository(this.#mainDirectory())) }, icon('trash'), h('span', { class: 'grow' }, 'Remove from Prism…')) : null,
         ),
       );
     });

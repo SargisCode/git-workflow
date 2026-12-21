@@ -18,7 +18,7 @@ export const COMMON_SETTINGS = Object.freeze([
 ]);
 
 function requireScope(scope) {
-  if (!EDITABLE.has(scope)) throw new UsageError(scope === 'system' ? 'System settings need administrator rights; change them outside git-workflow.' : 'Choose where to save the setting: this repository, this worktree or all your repositories.');
+  if (!EDITABLE.has(scope)) throw new UsageError(scope === 'system' ? 'System settings need administrator rights; change them outside Prism.' : 'Choose where to save the setting: this repository, this worktree or all your repositories.');
   return scope;
 }
 

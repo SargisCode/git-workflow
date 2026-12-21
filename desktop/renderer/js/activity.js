@@ -118,7 +118,7 @@ export class ActivityMonitor {
     await load();
     await dialog({
       title: 'Activity',
-      description: 'What git-workflow ran in this session, newest first. Only actions that change a repository, and anything that failed, are kept.',
+      description: 'What Prism ran in this session, newest first. Only actions that change a repository, and anything that failed, are kept.',
       body,
       wide: true,
       initialFocus: null,

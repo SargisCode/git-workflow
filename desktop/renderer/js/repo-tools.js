@@ -61,7 +61,7 @@ export class RepoTools {
     load();
     await dialog({
       title: 'Git hooks',
-      description: 'Scripts Git runs at certain moments, such as before a commit or a push. git-workflow never runs them itself: Git does, as part of its normal commands. Turning a hook off renames it to <name>.disabled, so its contents are kept.',
+      description: 'Scripts Git runs at certain moments, such as before a commit or a push. Prism never runs them itself: Git does, as part of its normal commands. Turning a hook off renames it to <name>.disabled, so its contents are kept.',
       size: 'xl',
       body: [head, body],
       actions: [{ label: 'Close', value: () => null }],

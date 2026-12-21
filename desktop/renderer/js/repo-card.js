@@ -1,13 +1,14 @@
-import { button, h, icon } from './dom.js';
+import { button, h, icon, statusMark } from './dom.js';
+import { onContextMenu } from './workspace/widgets.js';
 import { fullDate, plural, timeAgo } from './format.js';
 
 export const STATES = {
-  clean: { label: 'Clean', tone: 'green' },
-  changes: { label: 'Changes', tone: 'amber' },
-  sync: { label: 'Out of sync', tone: 'accent' },
-  attention: { label: 'Needs attention', tone: 'red' },
-  missing: { label: 'Folder missing', tone: 'muted' },
-  error: { label: 'Unreadable', tone: 'red' },
+  clean: { label: 'Clean', tone: 'green', icon: 'circleCheck' },
+  changes: { label: 'Changes', tone: 'amber', icon: 'circleDot' },
+  sync: { label: 'Out of sync', tone: 'accent', icon: 'refresh' },
+  attention: { label: 'Needs attention', tone: 'red', icon: 'alert' },
+  missing: { label: 'Folder missing', tone: 'muted', icon: 'circleOff' },
+  error: { label: 'Unreadable', tone: 'red', icon: 'circleX' },
 };
 
 export function changeChips(changes) {
@@ -32,7 +33,7 @@ function cardActions(item, { isCurrent, open, reveal, move, remove }) {
   return h(
     'div',
     { class: 'repo-card-actions' },
-    usable ? button(isCurrent ? 'Show' : 'Open', { small: true, kind: 'primary', title: isCurrent ? 'Go to this repository' : 'Open this repository', onClick: quiet(open) }) : null,
+    usable ? button(isCurrent ? 'Show' : 'Open', { small: true, title: isCurrent ? 'Go to this repository' : 'Open this repository', onClick: quiet(open) }) : null,
     !item.missing && reveal ? button('', { small: true, kind: 'ghost', iconName: 'folder', title: 'Show in the file manager', onClick: quiet(reveal) }) : null,
     move ? button('', { small: true, kind: 'ghost', iconName: 'move', title: move.title, onClick: quiet(move.run) }) : null,
     remove ? button('', { small: true, kind: 'ghost danger', iconName: remove.icon ?? 'trash', title: remove.title, onClick: quiet(remove.run) }) : null,
@@ -62,7 +63,7 @@ function branchRow(item) {
 
 function registrationTag(item, label, labelTitle) {
   if (label) return h('span', { class: 'tag mono', title: labelTitle }, label);
-  if (item.registered === false) return h('span', { class: 'tag', title: 'Not registered with git-workflow' }, 'not registered');
+  if (item.registered === false) return h('span', { class: 'tag', title: 'Not registered with Prism' }, 'not registered');
   return null;
 }
 
@@ -80,13 +81,21 @@ export function repoCard(app, item, { reveal, remove, move = null, missingNote, 
     { class: 'repo-card-head' },
     icon('repo', 'repo-icon'),
     h('div', { class: 'repo-text' }, h('span', { class: 'repo-name' }, item.name, isCurrent ? h('span', { class: 'tag accent', style: 'margin-left:8px' }, 'open') : null), h('span', { class: 'repo-path', title: item.path }, item.path)),
-    h('span', { class: `state-pill ${state.tone}` }, h('span', { class: 'dot' }), state.label),
+    statusMark(state.tone, state.icon, state.label),
   );
   const reasonRow = reasons?.length ? h('div', { class: 'repo-card-reasons' }, icon('alert'), reasons.join(' · ')) : null;
   if (item.missing || item.error) {
     return h('div', { class: `repo-card ${item.state}` }, head, reasonRow, h('div', { class: 'repo-card-note' }, item.missing ? missingNote ?? 'The folder no longer exists.' : item.error), actions);
   }
-  return h(
+  const menuItems = () => [
+    { label: isCurrent ? 'Go to it' : 'Open', icon: 'repo', run: open },
+    reveal ? { label: 'Show in file manager', icon: 'folder', run: () => reveal() } : null,
+    { label: 'Copy path', icon: 'copy', run: () => window.gitWorkflow.invoke('clipboard.writeText', { text: item.path }) },
+    move ? { label: move.title, icon: 'move', run: () => move.run() } : null,
+    remove ? '-' : null,
+    remove ? { label: `${remove.title}…`.replace('……', '…'), icon: remove.icon ?? 'trash', danger: true, run: () => remove.run() } : null,
+  ].filter(Boolean);
+  return onContextMenu(h(
     'div',
     { class: `repo-card ${item.state}${isCurrent ? ' current' : ''}`, onClick: open, title: isCurrent ? 'This repository is open. Click to go to it' : 'Open this repository' },
     head,
@@ -103,5 +112,5 @@ export function repoCard(app, item, { reveal, remove, move = null, missingNote, 
         )
       : h('div', { class: 'repo-card-commit' }, h('div', { class: 'list-meta' }, 'No commits yet')),
     actions,
-  );
+  ), menuItems);
 }

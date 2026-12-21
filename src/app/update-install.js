@@ -20,7 +20,7 @@ function writable(target, where) {
   try {
     accessSync(target, constants.W_OK);
   } catch {
-    throw new UsageError(`git-workflow cannot replace itself in ${where}.`, { hint: 'Download the installer from the release page and install it yourself.' });
+    throw new UsageError(`Prism cannot replace itself in ${where}.`, { hint: 'Download the installer from the release page and install it yourself.' });
   }
 }
 
@@ -36,9 +36,9 @@ export async function readBundle(bundle, run = execTool) {
 }
 
 export async function installMac({ dmg, bundle, version, run = execTool }) {
-  if (!bundle) throw new UsageError('git-workflow is not running from an app bundle.');
+  if (!bundle) throw new UsageError('Prism is not running from an app bundle.');
   if (bundle.includes('/AppTranslocation/')) {
-    throw new UsageError('macOS is running git-workflow from a temporary read-only copy.', { hint: 'Move git-workflow to the Applications folder, open it from there and update again.' });
+    throw new UsageError('macOS is running Prism from a temporary read-only copy.', { hint: 'Move Prism to the Applications folder, open it from there and update again.' });
   }
   const parent = path.dirname(bundle);
   writable(parent, parent);
@@ -55,7 +55,7 @@ export async function installMac({ dmg, bundle, version, run = execTool }) {
     if (apps.length !== 1) throw new UsageError('The downloaded disk image does not hold exactly one app.');
     const source = path.join(mount, apps[0]);
     const info = await readBundle(source, run);
-    if (info.id !== BUNDLE_ID) throw new UsageError('The downloaded app is not git-workflow.');
+    if (info.id !== BUNDLE_ID) throw new UsageError('The downloaded app is not Prism.');
     if (info.version !== version) throw new UsageError(`The downloaded app is version ${info.version}, not ${version}.`);
     await run('/usr/bin/ditto', [source, staged]);
   } catch (error) {
@@ -80,7 +80,7 @@ export async function installMac({ dmg, bundle, version, run = execTool }) {
 }
 
 export function installAppImage({ file, target }) {
-  if (!target || !existsSync(target)) throw new UsageError('git-workflow is not running from an AppImage.');
+  if (!target || !existsSync(target)) throw new UsageError('Prism is not running from an AppImage.');
   const dir = path.dirname(target);
   writable(dir, dir);
   const staged = path.join(dir, `.git-workflow-update-${randomBytes(4).toString('hex')}.AppImage`);

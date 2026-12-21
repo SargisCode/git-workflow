@@ -73,7 +73,7 @@ export class WorktreesDialog {
         h('div', { class: 'list-meta selectable' }, h('span', { class: 'mono' }, entry.path)),
       ),
       !entry.current && entry.exists
-        ? button('Open', { small: true, title: 'Open this worktree in git-workflow', onClick: () => (closeList(), this.#app.openRepository(entry.path)) })
+        ? button('Open', { small: true, title: 'Open this worktree in Prism', onClick: () => (closeList(), this.#app.openRepository(entry.path)) })
         : null,
       removable
         ? h('button', { type: 'button', class: 'btn small ghost danger', title: 'Remove this worktree', onClick: async () => (await this.#remove(entry)) && reload() }, icon('trash'))

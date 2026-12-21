@@ -329,7 +329,7 @@ describe('Scenario G: failures never lose staged work', () => {
     expect(repo.git(['rev-list', '--count', 'HEAD'])).toBe('3');
   });
 
-  it('refuses while another git-workflow process holds the lock; takes over a stale lock', async () => {
+  it('refuses while another Prism process holds the lock; takes over a stale lock', async () => {
     const repo = makeRepo();
     repo.write('back/src/users.ts', 'users 2\n');
     await gitAdd(repo, 'back');
@@ -338,7 +338,7 @@ describe('Scenario G: failures never lose staged work', () => {
     writeFileSync(lock, String(process.pid));
     const busy = await gitAdd(repo, 'front');
     expect(busy.code).not.toBe(0);
-    expect(busy.output).toContain('Another git-workflow staging operation is running');
+    expect(busy.output).toContain('Another Prism staging operation is running');
     expect((await commit(repo, 'back')).code).not.toBe(0);
     expect(repo.git(['rev-list', '--count', 'HEAD'])).toBe('1');
 
@@ -360,7 +360,7 @@ describe('Scenario G: failures never lose staged work', () => {
     writeFileSync(lock, '');
     const busy = await gitAdd(repo, 'front');
     expect(busy.code).not.toBe(0);
-    expect(busy.output).toContain('Another git-workflow staging operation is running');
+    expect(busy.output).toContain('Another Prism staging operation is running');
     const old = new Date(Date.now() - 60_000);
     utimesSync(lock, old, old);
     expect((await gitAdd(repo, 'front')).code).toBe(0);

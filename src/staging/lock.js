@@ -21,8 +21,8 @@ export class StagingLock {
         throw read;
       }
       if (owner.alive || attempt > 20) {
-        throw new WorkflowError(`Another git-workflow staging operation is running (process ${owner.pid || 'unknown'}).`, {
-          hint: `Wait for it to finish. If no git-workflow process is running, remove ${this.#file}.`,
+        throw new WorkflowError(`Another Prism staging operation is running (process ${owner.pid || 'unknown'}).`, {
+          hint: `Wait for it to finish. If no Prism process is running, remove ${this.#file}.`,
         });
       }
       StagingLock.removeStale(this.#file, owner.text);

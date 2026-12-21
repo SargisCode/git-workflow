@@ -50,7 +50,7 @@ describe.runIf(process.platform === 'darwin')('installMac', () => {
     const stranger = path.join(root, 'stranger');
     mkdirSync(stranger);
     fakeApp(stranger, { id: 'com.example.other', version: '1.2.0', marker: 'evil' });
-    await expect(installMac({ dmg: dmgOf(stranger, path.join(root, 'a.dmg')), bundle, version: '1.2.0' })).rejects.toThrow(/not git-workflow/);
+    await expect(installMac({ dmg: dmgOf(stranger, path.join(root, 'a.dmg')), bundle, version: '1.2.0' })).rejects.toThrow(/not Prism/);
     const older = path.join(root, 'older');
     mkdirSync(older);
     fakeApp(older, { version: '1.1.0', marker: 'older' });

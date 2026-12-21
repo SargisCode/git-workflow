@@ -42,7 +42,7 @@ export class RegisterSubcommand extends RepoSubcommand {
 
     if (home === root || home.startsWith(`${root}${path.sep}`)) {
       throw new WorkflowError(
-        `The git-workflow directory ${home} is inside this repository; registering it would write into the repository.`,
+        `The Prism directory ${home} is inside this repository; registering it would write into the repository.`,
         { hint: 'Set GIT_WORKFLOW_HOME to a directory outside the repository.' },
       );
     }
@@ -90,7 +90,7 @@ export class RegisterSubcommand extends RepoSubcommand {
       matches: [`path:${root}`],
       settings: { areas },
       comment:
-        'git-workflow repository registration (created by the git-workflow app).\n' +
+        'Prism repository registration (created by the Prism app).\n' +
         'Commit types and preferences default to ~/.git-workflow/config/global/config;\n' +
         'change this file in the app or with "git config --file <this file>".',
     });
